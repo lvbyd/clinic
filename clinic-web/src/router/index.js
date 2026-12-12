@@ -1,0 +1,61 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import MainLayout from '../layout/MainLayout.vue'
+
+const viewMap = {
+  '/dashboard': () => import('../views/dashboard/index.vue'),
+  '/basic/department': () => import('../views/basic/department.vue'),
+  '/basic/employee': () => import('../views/basic/employee.vue'),
+  '/basic/medicine': () => import('../views/basic/medicine.vue'),
+  '/basic/patient': () => import('../views/basic/patient.vue')
+}
+
+const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/login',
+      name: 'Login',
+      component: () => import('../views/login/index.vue')
+    },
+    {
+      path: '/',
+      name: 'Main',
+      component: MainLayout,
+      redirect: '/dashboard',
+      children: [
+        {
+          path: 'dashboard',
+          name: 'Dashboard',
+          component: () => import('../views/dashboard/index.vue'),
+          meta: { title: '工作台' }
+        }
+      ]
+    },
+    {
+      path: '/404',
+      name: 'NotFound',
+      component: () => import('../views/error/404.vue')
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/404'
+    }
+  ]
+})
+
+export function registerMenuRoutes(menus = []) {
+  menus.forEach((menu) => {
+    const name = `menu:${menu.path}`
+    if (router.hasRoute(name)) {
+      return
+    }
+    router.addRoute('Main', {
+      path: menu.path.replace(/^\//, ''),
+      name,
+      component: viewMap[menu.path] || (() => import('../views/common/Placeholder.vue')),
+      meta: { title: menu.title }
+    })
+  })
+}
+
+export default router

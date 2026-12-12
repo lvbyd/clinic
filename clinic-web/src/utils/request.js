@@ -1,0 +1,51 @@
+import axios from 'axios'
+import { ElMessage } from 'element-plus'
+
+const TOKEN_KEY = 'clinic_token'
+
+const service = axios.create({
+  baseURL: '/api',
+  timeout: 15000
+})
+
+service.interceptors.request.use((config) => {
+  const token = localStorage.getItem(TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+service.interceptors.response.use(
+  (response) => {
+    const body = response.data
+    if (body && typeof body.code === 'number') {
+      if (body.code === 0) {
+        return body.data
+      }
+      if (body.code === 401) {
+        redirectToLogin()
+      }
+      ElMessage.error(body.msg || '请求失败')
+      return Promise.reject(new Error(body.msg || '请求失败'))
+    }
+    return body
+  },
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      redirectToLogin()
+    }
+    const msg = error.response?.data?.msg || error.message || '网络异常'
+    ElMessage.error(msg)
+    return Promise.reject(error)
+  }
+)
+
+function redirectToLogin() {
+  localStorage.removeItem(TOKEN_KEY)
+  if (window.location.pathname !== '/login') {
+    window.location.href = '/login'
+  }
+}
+
+export default service

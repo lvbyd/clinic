@@ -1,0 +1,36 @@
+package com.clinic.module.auth.controller;
+
+import com.clinic.common.Result;
+import com.clinic.module.auth.dto.LoginDTO;
+import com.clinic.module.auth.dto.LoginVO;
+import com.clinic.module.auth.dto.UserVO;
+import com.clinic.module.auth.service.AuthService;
+import com.clinic.security.LoginUser;
+import jakarta.validation.Valid;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private final AuthService authService;
+
+    public AuthController(AuthService authService) {
+        this.authService = authService;
+    }
+
+    @PostMapping("/login")
+    public Result<LoginVO> login(@Valid @RequestBody LoginDTO dto) {
+        return Result.ok(authService.login(dto));
+    }
+
+    @GetMapping("/me")
+    public Result<UserVO> me(@AuthenticationPrincipal LoginUser loginUser) {
+        return Result.ok(authService.current(loginUser.getId()));
+    }
+}

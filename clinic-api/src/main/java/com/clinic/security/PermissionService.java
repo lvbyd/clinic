@@ -1,0 +1,85 @@
+package com.clinic.security;
+
+import com.clinic.module.auth.dto.MenuVO;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Map;
+
+@Component
+public class PermissionService {
+
+    public static final String ROLE_ADMIN = "admin";
+    public static final String ROLE_DOCTOR = "doctor";
+    public static final String ROLE_PHARMACIST = "pharmacist";
+    public static final String ROLE_CASHIER = "cashier";
+
+    public static final List<String> ALL_PERMISSIONS = List.of(
+            "basic:view", "basic:add", "basic:edit", "basic:delete",
+            "reg:view", "reg:add", "reg:cancel",
+            "clinic:view", "clinic:prescribe",
+            "pharmacy:view", "pharmacy:dispense", "stock:view",
+            "charge:view", "charge:add", "charge:refund",
+            "report:view", "system:view");
+
+    private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of(
+            ROLE_ADMIN, ALL_PERMISSIONS,
+            ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view"),
+            ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view"),
+            ROLE_CASHIER, List.of("reg:view", "reg:add", "reg:cancel",
+                    "charge:view", "charge:add", "charge:refund")
+    );
+
+    private static final List<MenuVO> ADMIN_MENUS = List.of(
+            new MenuVO("/dashboard", "工作台"),
+            new MenuVO("/registration", "挂号台"),
+            new MenuVO("/schedule", "排班号源"),
+            new MenuVO("/clinic/queue", "医生接诊"),
+            new MenuVO("/pharmacy/dispense", "药房发药"),
+            new MenuVO("/pharmacy/stock", "药品库存"),
+            new MenuVO("/charge", "收费结算"),
+            new MenuVO("/report", "统计报表"),
+            new MenuVO("/basic/department", "科室管理"),
+            new MenuVO("/basic/employee", "职工管理"),
+            new MenuVO("/basic/medicine", "药品目录"),
+            new MenuVO("/basic/patient", "患者档案"),
+            new MenuVO("/system", "系统管理")
+    );
+
+    private static final List<MenuVO> DOCTOR_MENUS = List.of(
+            new MenuVO("/dashboard", "工作台"),
+            new MenuVO("/clinic/queue", "医生接诊")
+    );
+
+    private static final List<MenuVO> PHARMACIST_MENUS = List.of(
+            new MenuVO("/dashboard", "工作台"),
+            new MenuVO("/pharmacy/dispense", "药房发药"),
+            new MenuVO("/pharmacy/stock", "药品库存")
+    );
+
+    private static final List<MenuVO> CASHIER_MENUS = List.of(
+            new MenuVO("/dashboard", "工作台"),
+            new MenuVO("/registration", "挂号台"),
+            new MenuVO("/charge", "收费结算")
+    );
+
+    public List<SimpleGrantedAuthority> permissionsOf(String roleCode) {
+        List<String> codes = ROLE_PERMISSIONS.getOrDefault(roleCode, List.of());
+        return codes.stream().map(SimpleGrantedAuthority::new).toList();
+    }
+
+    public List<String> permissionCodesOf(String roleCode) {
+        return ROLE_PERMISSIONS.getOrDefault(roleCode, List.of());
+    }
+
+    public List<MenuVO> menusOf(String roleCode) {
+        return switch (roleCode == null ? "" : roleCode) {
+            case ROLE_ADMIN -> ADMIN_MENUS;
+            case ROLE_DOCTOR -> DOCTOR_MENUS;
+            case ROLE_PHARMACIST -> PHARMACIST_MENUS;
+            case ROLE_CASHIER -> CASHIER_MENUS;
+            default -> List.of(new MenuVO("/dashboard", "工作台"));
+        };
+    }
+}
