@@ -12,9 +12,9 @@
     </parent>
 
     <groupId>com.clinic</groupId>
-    <artifactId>clinic-api</artifactId>
+    <artifactId>clinic</artifactId>
     <version>1.0.0</version>
-    <name>clinic-api</name>
+    <name>clinic</name>
     <description>community clinic outpatient system</description>
 
     <properties>

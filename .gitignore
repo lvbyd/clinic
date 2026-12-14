@@ -9,9 +9,6 @@ out/
 *.log
 hs_err_pid*
 replay_pid*
-.mvn/
-mvnw
-mvnw.cmd
 .flattened-pom.xml
 .mvn/timing.properties
 
@@ -48,6 +45,10 @@ application-local.properties
 .settings/
 .classpath
 .project
+.factorypath
+.apt_generated
+.springBeans
+.sts4-cache
 .history/
 *.swp
 *~
