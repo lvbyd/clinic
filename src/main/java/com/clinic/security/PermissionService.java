@@ -20,14 +20,14 @@ public class PermissionService {
             "schedule:view", "schedule:add", "schedule:edit", "schedule:delete",
             "reg:view", "reg:add", "reg:cancel",
             "clinic:view", "clinic:prescribe",
-            "pharmacy:view", "pharmacy:dispense", "stock:view",
+            "pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit",
             "charge:view", "charge:add", "charge:refund",
             "report:view", "system:view");
 
     private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of(
             ROLE_ADMIN, ALL_PERMISSIONS,
             ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view", "schedule:view"),
-            ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view"),
+            ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit"),
             ROLE_CASHIER, List.of("reg:view", "reg:add", "reg:cancel", "schedule:view",
                     "charge:view", "charge:add", "charge:refund")
     );
