@@ -14,6 +14,7 @@ public class PermissionService {
     public static final String ROLE_DOCTOR = "doctor";
     public static final String ROLE_PHARMACIST = "pharmacist";
     public static final String ROLE_CASHIER = "cashier";
+    public static final String ROLE_PATIENT = "patient";
 
     public static final List<String> ALL_PERMISSIONS = List.of(
             "basic:view", "basic:add", "basic:edit", "basic:delete",
@@ -22,14 +23,15 @@ public class PermissionService {
             "clinic:view", "clinic:prescribe",
             "pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit",
             "charge:view", "charge:add", "charge:refund",
-            "report:view", "system:view");
+            "report:view", "system:view", "patient:self");
 
     private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of(
             ROLE_ADMIN, ALL_PERMISSIONS,
             ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view", "schedule:view"),
             ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit"),
             ROLE_CASHIER, List.of("reg:view", "reg:add", "reg:cancel", "schedule:view",
-                    "charge:view", "charge:add", "charge:refund")
+                    "charge:view", "charge:add", "charge:refund"),
+            ROLE_PATIENT, List.of("patient:self")
     );
 
     private static final List<MenuVO> ADMIN_MENUS = List.of(
@@ -65,6 +67,14 @@ public class PermissionService {
             new MenuVO("/charge", "收费结算")
     );
 
+    private static final List<MenuVO> PATIENT_MENUS = List.of(
+            new MenuVO("/patient/home", "患者首页"),
+            new MenuVO("/patient/booking", "在线挂号"),
+            new MenuVO("/patient/appointments", "我的挂号"),
+            new MenuVO("/patient/prescriptions", "我的处方"),
+            new MenuVO("/patient/profile", "个人中心")
+    );
+
     public List<SimpleGrantedAuthority> permissionsOf(String roleCode) {
         List<String> codes = ROLE_PERMISSIONS.getOrDefault(roleCode, List.of());
         return codes.stream().map(SimpleGrantedAuthority::new).toList();
@@ -80,6 +90,7 @@ public class PermissionService {
             case ROLE_DOCTOR -> DOCTOR_MENUS;
             case ROLE_PHARMACIST -> PHARMACIST_MENUS;
             case ROLE_CASHIER -> CASHIER_MENUS;
+            case ROLE_PATIENT -> PATIENT_MENUS;
             default -> List.of(new MenuVO("/dashboard", "工作台"));
         };
     }

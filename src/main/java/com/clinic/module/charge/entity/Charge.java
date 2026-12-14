@@ -34,6 +34,8 @@ public class Charge {
 
     private Integer payType;
 
+    private Integer channel;
+
     private Integer payStatus;
 
     private Long cashierId;

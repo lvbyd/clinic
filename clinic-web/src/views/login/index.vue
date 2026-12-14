@@ -29,7 +29,8 @@ async function submit() {
   try {
     await store.login({ username: form.username, password: form.password })
     ElMessage.success('登录成功')
-    router.replace(route.query.redirect || '/dashboard')
+    const home = store.user?.roleCode === 'patient' ? '/patient/home' : '/dashboard'
+    router.replace(route.query.redirect || home)
   } finally {
     loading.value = false
   }
@@ -57,7 +58,14 @@ async function submit() {
           登录
         </el-button>
       </el-form>
-      <p class="accounts">测试账号：admin / doctor / pharmacist / cashier，密码均为 123456</p>
+      <div class="register-row">
+        <span>还没有账号？</span>
+        <router-link to="/register">患者注册</router-link>
+      </div>
+      <p class="accounts">
+        测试账号：admin / doctor / pharmacist / cashier，密码均为 123456<br />
+        患者账号：13900000001 / 123456（陈国强）
+      </p>
     </el-card>
   </div>
 </template>
@@ -102,5 +110,19 @@ async function submit() {
   font-size: 12px;
   color: #909399;
   line-height: 1.6;
+}
+
+.register-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  font-size: 13px;
+  color: #909399;
+}
+
+.register-row a {
+  color: #409eff;
+  text-decoration: none;
 }
 </style>

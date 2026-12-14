@@ -90,6 +90,15 @@ public class ChargeService {
 
     @Transactional
     public Long collect(CollectDTO dto, LoginUser user) {
+        return doCollect(dto, user, 1);
+    }
+
+    @Transactional
+    public Long collectSelf(CollectDTO dto, LoginUser user) {
+        return doCollect(dto, user, 2);
+    }
+
+    private Long doCollect(CollectDTO dto, LoginUser user, int channel) {
         Prescription pres = presMapper.selectById(dto.presId());
         if (pres == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "处方不存在");
@@ -132,6 +141,7 @@ public class ChargeService {
         charge.setPresAmount(presAmount);
         charge.setAmount(regFee.add(presAmount));
         charge.setPayType(dto.payType());
+        charge.setChannel(channel);
         charge.setPayStatus(2);
         charge.setCashierId(user == null ? null : user.getId());
         charge.setPayTime(LocalDateTime.now());
@@ -257,7 +267,7 @@ public class ChargeService {
                 patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(),
                 charge.getAmount(), charge.getRegFee(), charge.getPresAmount(),
-                charge.getPayType(), charge.getPayStatus(),
+                charge.getPayType(), charge.getChannel(), charge.getPayStatus(),
                 cashier == null ? null : cashier.getRealName(),
                 charge.getPayTime(), charge.getRefundTime(), charge.getRefundReason(),
                 refundUser == null ? null : refundUser.getRealName());

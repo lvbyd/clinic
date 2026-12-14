@@ -10,6 +10,11 @@ const viewMap = {
   '/pharmacy/stock': () => import('../views/pharmacy/stock.vue'),
   '/charge': () => import('../views/charge/index.vue'),
   '/report': () => import('../views/report/index.vue'),
+  '/patient/home': () => import('../views/patient/home.vue'),
+  '/patient/booking': () => import('../views/patient/booking.vue'),
+  '/patient/appointments': () => import('../views/patient/appointments.vue'),
+  '/patient/prescriptions': () => import('../views/patient/prescriptions.vue'),
+  '/patient/profile': () => import('../views/patient/profile.vue'),
   '/basic/department': () => import('../views/basic/department.vue'),
   '/basic/employee': () => import('../views/basic/employee.vue'),
   '/basic/medicine': () => import('../views/basic/medicine.vue'),
@@ -23,6 +28,11 @@ const router = createRouter({
       path: '/login',
       name: 'Login',
       component: () => import('../views/login/index.vue')
+    },
+    {
+      path: '/register',
+      name: 'Register',
+      component: () => import('../views/register/index.vue')
     },
     {
       path: '/',

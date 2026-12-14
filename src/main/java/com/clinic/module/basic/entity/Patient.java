@@ -32,6 +32,8 @@ public class Patient {
 
     private String allergyHistory;
 
+    private Long userId;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 

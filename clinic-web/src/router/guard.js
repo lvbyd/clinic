@@ -5,7 +5,11 @@ router.beforeEach(async (to) => {
   const store = useUserStore()
 
   if (to.path === '/login') {
-    return store.token ? { path: '/dashboard' } : true
+    return store.token ? { path: store.homePath } : true
+  }
+
+  if (to.path === '/register') {
+    return true
   }
 
   if (!store.token) {
@@ -21,6 +25,10 @@ router.beforeEach(async (to) => {
       return { path: '/login' }
     }
     return { path: to.fullPath, replace: true }
+  }
+
+  if (store.isPatient && to.path === '/dashboard') {
+    return { path: '/patient/home' }
   }
 
   registerMenuRoutes(store.menus)

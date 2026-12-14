@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { login as loginApi, getMe } from '../api/auth'
+import { login as loginApi, register as registerApi, getMe } from '../api/auth'
 
 const TOKEN_KEY = 'clinic_token'
 
@@ -13,11 +13,19 @@ export const useUserStore = defineStore('user', {
   getters: {
     displayName: (state) => state.user?.realName || state.user?.username || '',
     roleName: (state) => state.user?.roleName || '',
-    hasPerm: (state) => (code) => state.permissions.includes(code)
+    isPatient: (state) => state.user?.roleCode === 'patient',
+    hasPerm: (state) => (code) => state.permissions.includes(code),
+    homePath: (state) => (state.user?.roleCode === 'patient' ? '/patient/home' : '/dashboard')
   },
   actions: {
     async login(form) {
       const data = await loginApi(form)
+      this.token = data.token
+      localStorage.setItem(TOKEN_KEY, data.token)
+      this.applyUser(data.user)
+    },
+    async register(form) {
+      const data = await registerApi(form)
       this.token = data.token
       localStorage.setItem(TOKEN_KEY, data.token)
       this.applyUser(data.user)

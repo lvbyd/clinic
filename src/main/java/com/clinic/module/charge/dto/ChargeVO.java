@@ -16,6 +16,7 @@ public record ChargeVO(
         BigDecimal regFee,
         BigDecimal presAmount,
         Integer payType,
+        Integer channel,
         Integer payStatus,
         String cashierName,
         LocalDateTime payTime,
