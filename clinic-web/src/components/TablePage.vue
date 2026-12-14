@@ -5,6 +5,7 @@ const props = defineProps({
   title: { type: String, default: '' },
   fetch: { type: Function, required: true },
   keywordPlaceholder: { type: String, default: '请输入关键字' },
+  showKeyword: { type: Boolean, default: true },
   showStatus: { type: Boolean, default: true }
 })
 
@@ -60,7 +61,7 @@ defineExpose({ load, search, reset })
     </template>
 
     <el-form inline class="search-bar" @submit.prevent>
-      <el-form-item>
+      <el-form-item v-if="showKeyword">
         <el-input
           v-model="query.keyword"
           :placeholder="keywordPlaceholder"

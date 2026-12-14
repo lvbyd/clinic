@@ -1,0 +1,596 @@
+<script setup>
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { registrationApi } from '../../api/registration'
+
+const date = ref(today())
+const departments = ref([])
+const deptId = ref(null)
+const doctors = ref([])
+const loadingDoctors = ref(false)
+
+const keyword = ref('')
+const patients = ref([])
+const patient = ref(null)
+const searching = ref(false)
+
+const picked = ref(null)
+const submitting = ref(false)
+
+const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
+const registrations = ref([])
+const loadingList = ref(false)
+
+const patientDialog = ref(false)
+const patientFormRef = ref()
+const patientForm = reactive({
+  name: '',
+  gender: 1,
+  birthday: '',
+  idCard: '',
+  phone: '',
+  address: '',
+  allergyHistory: ''
+})
+const patientRules = {
+  name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
+  phone: [{ pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }]
+}
+
+const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
+const canSubmit = computed(() => !!patient.value && !!picked.value)
+
+function today() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+async function loadDepartments() {
+  departments.value = (await registrationApi.departments()) || []
+  if (!deptId.value && departments.value.length) {
+    deptId.value = departments.value[0].id
+  }
+}
+
+async function loadDoctors() {
+  if (!deptId.value || !date.value) {
+    doctors.value = []
+    return
+  }
+  loadingDoctors.value = true
+  try {
+    doctors.value = (await registrationApi.schedules({ deptId: deptId.value, date: date.value })) || []
+  } finally {
+    loadingDoctors.value = false
+  }
+}
+
+async function loadSummary() {
+  summary.value = (await registrationApi.summary()) || { total: 0, waiting: 0, cancelled: 0 }
+}
+
+async function loadRegistrations() {
+  loadingList.value = true
+  try {
+    const data = await registrationApi.page({ page: 1, size: 50, date: date.value })
+    registrations.value = data?.records || []
+  } finally {
+    loadingList.value = false
+  }
+}
+
+async function searchPatients() {
+  if (!keyword.value.trim()) {
+    ElMessage.warning('请输入姓名、手机号或身份证号')
+    return
+  }
+  searching.value = true
+  try {
+    patients.value = (await registrationApi.searchPatients(keyword.value.trim())) || []
+  } finally {
+    searching.value = false
+  }
+}
+
+function choosePatient(row) {
+  patient.value = row
+}
+
+function chooseSlot(doctor, slot) {
+  picked.value = { doctor, slot }
+}
+
+function isPicked(slot) {
+  return picked.value?.slot?.id === slot.id
+}
+
+async function submitRegistration() {
+  if (!canSubmit.value) {
+    return
+  }
+  submitting.value = true
+  try {
+    const vo = await registrationApi.create({
+      patientId: patient.value.id,
+      scheduleId: picked.value.slot.id,
+      source: 1
+    })
+    ElMessage.success(`挂号成功，挂号单号 ${vo.regNo}`)
+    picked.value = null
+    await Promise.all([loadDoctors(), loadRegistrations(), loadSummary()])
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function cancelRegistration(row) {
+  const result = await ElMessageBox.prompt('请填写退号原因', `退号：${row.patientName} / ${row.regNo}`, {
+    inputValue: '患者取消就诊',
+    confirmButtonText: '确认退号',
+    cancelButtonText: '取消'
+  }).catch(() => null)
+  if (!result) {
+    return
+  }
+  await registrationApi.cancel(row.id, result.value)
+  ElMessage.success('退号成功，号源已回补')
+  await Promise.all([loadDoctors(), loadRegistrations(), loadSummary()])
+}
+
+function openPatientDialog() {
+  Object.assign(patientForm, {
+    name: '',
+    gender: 1,
+    birthday: '',
+    idCard: '',
+    phone: '',
+    address: '',
+    allergyHistory: ''
+  })
+  patientDialog.value = true
+}
+
+async function submitPatient() {
+  const valid = await patientFormRef.value.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+  const id = await registrationApi.createPatient({ ...patientForm, birthday: patientForm.birthday || null })
+  ElMessage.success('建档成功，已选中该患者')
+  patientDialog.value = false
+  keyword.value = patientForm.name
+  patients.value = (await registrationApi.searchPatients(patientForm.name)) || []
+  patient.value = patients.value.find((p) => p.id === id) || patients.value[0] || null
+}
+
+watch([deptId, date], () => {
+  picked.value = null
+  loadDoctors()
+})
+
+watch(date, () => {
+  loadRegistrations()
+})
+
+onMounted(async () => {
+  await loadDepartments()
+  await Promise.all([loadDoctors(), loadRegistrations(), loadSummary()])
+})
+</script>
+
+<template>
+  <div class="workbench">
+    <div class="col col-left">
+      <el-card shadow="never" class="panel">
+        <template #header>
+          <div class="panel-header">
+            <span>患者检索</span>
+            <el-button v-permission="'reg:add'" link type="primary" @click="openPatientDialog">快速建档</el-button>
+          </div>
+        </template>
+        <el-input
+          v-model="keyword"
+          placeholder="姓名 / 手机号 / 身份证号"
+          clearable
+          @keyup.enter="searchPatients"
+        >
+          <template #append>
+            <el-button :loading="searching" @click="searchPatients">查询</el-button>
+          </template>
+        </el-input>
+
+        <div v-if="patients.length" v-loading="searching" class="patient-list">
+          <div
+            v-for="p in patients"
+            :key="p.id"
+            class="patient-item"
+            :class="{ active: patient?.id === p.id }"
+            @click="choosePatient(p)"
+          >
+            <div class="line">
+              <strong>{{ p.name }}</strong>
+              <span class="muted">{{ p.gender === 1 ? '男' : '女' }}</span>
+            </div>
+            <div class="line muted">{{ p.phone || '无手机号' }} · {{ p.idCard || '无身份证' }}</div>
+            <div v-if="p.allergyHistory" class="allergy">过敏：{{ p.allergyHistory }}</div>
+          </div>
+        </div>
+        <el-empty v-else :description="searching ? '查询中' : '输入关键字检索患者'" :image-size="60" />
+      </el-card>
+    </div>
+
+    <div class="col col-center">
+      <el-card shadow="never" class="panel">
+        <template #header>
+          <div class="panel-header">
+            <span>选择科室与号源</span>
+            <el-date-picker
+              v-model="date"
+              type="date"
+              value-format="YYYY-MM-DD"
+              :clearable="false"
+              style="width: 150px"
+            />
+          </div>
+        </template>
+
+        <div class="dept-row">
+          <div
+            v-for="d in departments"
+            :key="d.id"
+            class="dept-card"
+            :class="{ active: d.id === deptId }"
+            @click="deptId = d.id"
+          >
+            <div class="dept-name">{{ d.name }}</div>
+            <div class="dept-loc">{{ d.location || '门诊' }}</div>
+          </div>
+          <el-empty v-if="!departments.length" description="暂无可挂号科室" :image-size="50" />
+        </div>
+
+        <div v-loading="loadingDoctors" class="doctor-area">
+          <div v-for="doctor in doctors" :key="doctor.doctorId" class="doctor-card">
+            <div class="doctor-head">
+              <span class="doctor-name">{{ doctor.doctorName }}</span>
+              <el-tag size="small" type="info">{{ doctor.title || '医师' }}</el-tag>
+              <span class="muted">擅长：{{ doctor.specialty || '普通门诊' }}</span>
+            </div>
+            <div class="slots">
+              <el-button
+                v-for="s in doctor.slots"
+                :key="s.id"
+                size="small"
+                :type="isPicked(s) ? 'primary' : 'default'"
+                :disabled="s.status !== 1 || s.remainNum === 0"
+                @click="chooseSlot(doctor, s)"
+              >
+                {{ s.timeSlot }}（余 {{ s.remainNum }}）
+              </el-button>
+            </div>
+          </div>
+          <el-empty
+            v-if="!loadingDoctors && !doctors.length"
+            :description="`${selectedDept?.name || ''} 该日暂无号源`"
+            :image-size="70"
+          />
+        </div>
+      </el-card>
+
+      <el-card shadow="never" class="panel list-panel">
+        <template #header>
+          <div class="panel-header">
+            <span>当日挂号（{{ date }}）</span>
+            <div class="summary">
+              <el-tag size="small">挂号 {{ summary.total }}</el-tag>
+              <el-tag size="small" type="warning">待接诊 {{ summary.waiting }}</el-tag>
+              <el-tag size="small" type="info">已退号 {{ summary.cancelled }}</el-tag>
+            </div>
+          </div>
+        </template>
+
+        <el-table v-loading="loadingList" :data="registrations" border stripe size="small">
+          <el-table-column prop="regNo" label="挂号单号" width="180" />
+          <el-table-column prop="patientName" label="患者" width="100" />
+          <el-table-column prop="deptName" label="科室" width="90" />
+          <el-table-column prop="doctorName" label="医生" width="90" />
+          <el-table-column prop="timeSlot" label="时段" width="120" />
+          <el-table-column label="挂号费" width="90">
+            <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="100">
+            <template #default="{ row }">
+              <el-tag :type="row.visitStatus === 1 ? 'warning' : 'info'" size="small">
+                {{ row.visitStatus === 1 ? '待接诊' : '已退号' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="regTime" label="挂号时间" min-width="160" />
+          <el-table-column label="操作" width="90" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.visitStatus === 1"
+                v-permission="'reg:cancel'"
+                link
+                type="danger"
+                @click="cancelRegistration(row)"
+              >
+                退号
+              </el-button>
+              <span v-else class="muted">—</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-card>
+    </div>
+
+    <div class="col col-right">
+      <el-card shadow="never" class="panel">
+        <template #header>挂号确认</template>
+
+        <div class="confirm-block">
+          <div class="field">
+            <span class="label">患者</span>
+            <span v-if="patient" class="value">{{ patient.name }}（{{ patient.gender === 1 ? '男' : '女' }}）</span>
+            <span v-else class="placeholder">未选择</span>
+          </div>
+          <div v-if="patient?.allergyHistory" class="allergy-box">过敏史：{{ patient.allergyHistory }}</div>
+
+          <div class="field">
+            <span class="label">科室</span>
+            <span v-if="selectedDept" class="value">{{ selectedDept.name }}</span>
+            <span v-else class="placeholder">未选择</span>
+          </div>
+
+          <div class="field">
+            <span class="label">医生</span>
+            <span v-if="picked" class="value">{{ picked.doctor.doctorName }}（{{ picked.doctor.title || '医师' }}）</span>
+            <span v-else class="placeholder">未选择号源</span>
+          </div>
+
+          <div class="field">
+            <span class="label">时段</span>
+            <span v-if="picked" class="value">{{ picked.slot.timeSlot }}</span>
+            <span v-else class="placeholder">未选择号源</span>
+          </div>
+
+          <div class="field">
+            <span class="label">挂号费</span>
+            <span class="money">{{ picked ? `¥${Number(picked.slot.regFee).toFixed(2)}` : '—' }}</span>
+          </div>
+        </div>
+
+        <el-button
+          type="primary"
+          size="large"
+          style="width: 100%"
+          :loading="submitting"
+          :disabled="!canSubmit"
+          @click="submitRegistration"
+        >
+          确认挂号
+        </el-button>
+        <div class="muted tip">挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。</div>
+      </el-card>
+    </div>
+  </div>
+
+  <el-dialog v-model="patientDialog" title="快速建档" width="520px">
+    <el-form ref="patientFormRef" :model="patientForm" :rules="patientRules" label-width="80px">
+      <el-form-item label="姓名" prop="name">
+        <el-input v-model="patientForm.name" />
+      </el-form-item>
+      <el-form-item label="性别">
+        <el-radio-group v-model="patientForm.gender">
+          <el-radio :value="1">男</el-radio>
+          <el-radio :value="2">女</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="出生日期">
+        <el-date-picker v-model="patientForm.birthday" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+      </el-form-item>
+      <el-form-item label="身份证号">
+        <el-input v-model="patientForm.idCard" maxlength="18" />
+      </el-form-item>
+      <el-form-item label="手机号" prop="phone">
+        <el-input v-model="patientForm.phone" maxlength="11" />
+      </el-form-item>
+      <el-form-item label="住址">
+        <el-input v-model="patientForm.address" />
+      </el-form-item>
+      <el-form-item label="过敏史">
+        <el-input v-model="patientForm.allergyHistory" placeholder="如 青霉素过敏" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="patientDialog = false">取消</el-button>
+      <el-button type="primary" @click="submitPatient">保存并选中</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<style scoped>
+.workbench {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.col-left {
+  width: 280px;
+  flex: none;
+}
+
+.col-center {
+  flex: 1;
+  min-width: 0;
+}
+
+.col-right {
+  width: 300px;
+  flex: none;
+}
+
+.panel {
+  margin-bottom: 12px;
+}
+
+.list-panel {
+  margin-bottom: 0;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.summary {
+  display: flex;
+  gap: 6px;
+}
+
+.patient-list {
+  margin-top: 10px;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.patient-item {
+  padding: 8px 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.patient-item.active {
+  border-color: #409eff;
+  background: #ecf5ff;
+}
+
+.line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.allergy {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #f56c6c;
+}
+
+.muted {
+  color: #909399;
+  font-size: 12px;
+}
+
+.dept-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.dept-card {
+  width: 110px;
+  padding: 10px;
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.dept-card.active {
+  border-color: #409eff;
+  background: #ecf5ff;
+}
+
+.dept-name {
+  font-weight: 600;
+}
+
+.dept-loc {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #909399;
+}
+
+.doctor-area {
+  margin-top: 12px;
+  min-height: 160px;
+}
+
+.doctor-card {
+  border: 1px solid #ebeef5;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+
+.doctor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.doctor-name {
+  font-weight: 600;
+}
+
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slots .el-button {
+  margin-left: 0;
+}
+
+.confirm-block {
+  margin-bottom: 16px;
+}
+
+.field {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px dashed #ebeef5;
+  font-size: 13px;
+}
+
+.label {
+  color: #909399;
+}
+
+.value {
+  font-weight: 500;
+}
+
+.placeholder {
+  color: #c0c4cc;
+}
+
+.money {
+  color: #f56c6c;
+  font-weight: 600;
+}
+
+.allergy-box {
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fef0f0;
+  color: #f56c6c;
+  font-size: 12px;
+}
+
+.tip {
+  margin-top: 10px;
+  line-height: 18px;
+}
+</style>

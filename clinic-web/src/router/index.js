@@ -3,6 +3,8 @@ import MainLayout from '../layout/MainLayout.vue'
 
 const viewMap = {
   '/dashboard': () => import('../views/dashboard/index.vue'),
+  '/registration': () => import('../views/registration/index.vue'),
+  '/schedule': () => import('../views/schedule/index.vue'),
   '/basic/department': () => import('../views/basic/department.vue'),
   '/basic/employee': () => import('../views/basic/employee.vue'),
   '/basic/medicine': () => import('../views/basic/medicine.vue'),
