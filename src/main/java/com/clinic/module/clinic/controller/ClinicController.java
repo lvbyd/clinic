@@ -1,0 +1,91 @@
+package com.clinic.module.clinic.controller;
+
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.clinic.common.Result;
+import com.clinic.module.clinic.dto.MedicineOptionVO;
+import com.clinic.module.clinic.dto.PrescriptionDTO;
+import com.clinic.module.clinic.dto.PrescriptionVO;
+import com.clinic.module.clinic.dto.QueueVO;
+import com.clinic.module.clinic.dto.VisitVO;
+import com.clinic.module.clinic.service.ClinicService;
+import com.clinic.security.LoginUser;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/clinic")
+public class ClinicController {
+
+    private final ClinicService service;
+
+    public ClinicController(ClinicService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/queue")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<IPage<QueueVO>> queue(@RequestParam(defaultValue = "1") long page,
+                                        @RequestParam(defaultValue = "10") long size,
+                                        @RequestParam(required = false) Integer visitStatus,
+                                        @RequestParam(required = false) Long deptId,
+                                        @RequestParam(required = false)
+                                        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                        @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.queue(page, size, visitStatus, deptId, date, user));
+    }
+
+    @GetMapping("/visit/{regId}")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<VisitVO> visit(@PathVariable Long regId, @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.visit(regId, user));
+    }
+
+    @PostMapping("/visit/{regId}/start")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<Void> start(@PathVariable Long regId, @AuthenticationPrincipal LoginUser user) {
+        service.start(regId, user);
+        return Result.ok();
+    }
+
+    @PostMapping("/prescription")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<Long> prescribe(@Valid @RequestBody PrescriptionDTO dto,
+                                  @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.prescribe(dto, user));
+    }
+
+    @GetMapping("/prescription/page")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<IPage<PrescriptionVO>> page(@RequestParam(defaultValue = "1") long page,
+                                              @RequestParam(defaultValue = "10") long size,
+                                              @RequestParam(required = false) Integer status,
+                                              @RequestParam(required = false)
+                                              @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+                                              @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.page(page, size, status, date, user));
+    }
+
+    @GetMapping("/prescription/{id}")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<PrescriptionVO> prescription(@PathVariable Long id) {
+        return Result.ok(service.prescription(id));
+    }
+
+    @GetMapping("/medicines")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<List<MedicineOptionVO>> medicines(@RequestParam(required = false) String keyword) {
+        return Result.ok(service.medicines(keyword));
+    }
+}

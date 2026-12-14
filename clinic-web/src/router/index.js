@@ -5,6 +5,7 @@ const viewMap = {
   '/dashboard': () => import('../views/dashboard/index.vue'),
   '/registration': () => import('../views/registration/index.vue'),
   '/schedule': () => import('../views/schedule/index.vue'),
+  '/clinic/queue': () => import('../views/clinic/queue.vue'),
   '/basic/department': () => import('../views/basic/department.vue'),
   '/basic/employee': () => import('../views/basic/employee.vue'),
   '/basic/medicine': () => import('../views/basic/medicine.vue'),
@@ -30,6 +31,12 @@ const router = createRouter({
           name: 'Dashboard',
           component: () => import('../views/dashboard/index.vue'),
           meta: { title: '工作台' }
+        },
+        {
+          path: 'clinic/visit/:regId',
+          name: 'ClinicVisit',
+          component: () => import('../views/clinic/visit.vue'),
+          meta: { title: '接诊详情' }
         }
       ]
     },
