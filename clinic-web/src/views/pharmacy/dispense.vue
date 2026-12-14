@@ -67,8 +67,8 @@ async function doDispense() {
     <template #search="{ query }">
       <el-form-item>
         <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
-          <el-option label="待缴费" :value="1" />
-          <el-option label="已缴费" :value="2" />
+          <el-option label="已缴费（待发药）" :value="2" />
+          <el-option label="已发药" :value="3" />
         </el-select>
       </el-form-item>
     </template>

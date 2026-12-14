@@ -88,7 +88,7 @@ public class PharmacyService {
         if (status != null) {
             wrapper.eq(Prescription::getStatus, status);
         } else {
-            wrapper.in(Prescription::getStatus, 1, 2);
+            wrapper.eq(Prescription::getStatus, 2);
         }
         if (StringUtils.hasText(keyword)) {
             List<Long> patientIds = patientMapper.selectList(Wrappers.<Patient>lambdaQuery()
@@ -166,7 +166,10 @@ public class PharmacyService {
         if (pres.getStatus() == 4) {
             throw new BizException(ErrorCode.BIZ_ERROR, "该处方已退药，不能发药");
         }
-        if (pres.getStatus() != 1 && pres.getStatus() != 2) {
+        if (pres.getStatus() == 1) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "处方尚未缴费，请先到收费窗口完成收费");
+        }
+        if (pres.getStatus() != 2) {
             throw new BizException(ErrorCode.BIZ_ERROR, "该处方当前状态不可发药");
         }
         List<PrescriptionItem> items = itemMapper.selectList(Wrappers.<PrescriptionItem>lambdaQuery()

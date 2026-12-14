@@ -3,10 +3,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useUserStore } from '../../store/user'
 import { registrationApi } from '../../api/registration'
 import { pharmacyApi } from '../../api/pharmacy'
+import { chargeApi } from '../../api/charge'
 
 const store = useUserStore()
 const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
 const dispenseCount = ref(0)
+const todayRevenue = ref(0)
 
 onMounted(async () => {
   if (store.hasPerm('reg:view')) {
@@ -15,6 +17,10 @@ onMounted(async () => {
   if (store.hasPerm('pharmacy:view')) {
     const data = await pharmacyApi.dispensePage({ page: 1, size: 1 }).catch(() => null)
     dispenseCount.value = Number(data?.total || 0)
+  }
+  if (store.hasPerm('charge:view')) {
+    const data = await chargeApi.today().catch(() => null)
+    todayRevenue.value = Number(data?.amount || 0)
   }
 })
 
@@ -34,17 +40,21 @@ const cards = computed(() => [
     value: store.hasPerm('pharmacy:view') ? dispenseCount.value : '—',
     hint: 'M5 已接入'
   },
-  { label: '近效期药品', value: '—', hint: '库存页可查' }
+  {
+    label: '今日收入',
+    value: store.hasPerm('charge:view') ? `¥${todayRevenue.value.toFixed(2)}` : '—',
+    hint: 'M6 已接入'
+  }
 ])
 </script>
 
 <template>
   <div>
     <el-alert
-      title="M5 发药与批次库存已上线"
+      title="M6 收费与报表已上线"
       type="success"
       :closable="false"
-      description="药师端可按处方发药，发药按有效期升序扣减批次并同步扣减汇总库存，处方状态、批次、流水与挂号状态同事务；库存支持批次入库、近效期与过期预警、库存流水追溯。"
+      description="收费台按「挂号费 + 处方金额」合并收费，收费后处方转为已缴费并解锁发药；支持未发药处方退费；报表提供门诊量、收入、科室、药品消耗与时段热度统计。"
       style="margin-bottom: 16px"
     />
 
