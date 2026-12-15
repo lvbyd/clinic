@@ -25,12 +25,14 @@ public class Charge {
     private Long regId;
 
     private Long presId;
+    private Long examOrderId;
 
     private BigDecimal amount;
 
     private BigDecimal regFee;
 
     private BigDecimal presAmount;
+    private BigDecimal examAmount;
 
     private Integer payType;
 

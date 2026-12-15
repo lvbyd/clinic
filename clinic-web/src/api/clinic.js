@@ -2,6 +2,9 @@ import request from '../utils/request'
 
 export const clinicApi = {
   queue: (params) => request.get('/clinic/queue', { params }),
+  scheduleSummary: (params, config = {}) => request.get('/clinic/my-schedule/summary', { params, ...config }),
+  scheduleDay: (params, config = {}) => request.get('/clinic/my-schedule/day', { params, ...config }),
+  scheduleDoctors: () => request.get('/clinic/my-schedule/doctors'),
   visit: (regId) => request.get(`/clinic/visit/${regId}`),
   start: (regId) => request.post(`/clinic/visit/${regId}/start`),
   prescribe: (data) => request.post('/clinic/prescription', data),

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
-import PatientPageIntro from '../../components/PatientPageIntro.vue'
+import bookingPhoto from '../../assets/images/generated/booking.jpg'
 
 const router = useRouter()
 
@@ -81,13 +81,14 @@ onMounted(async () => {
 
 <template>
   <div class="patient-booking">
-    <PatientPageIntro
-      eyebrow="Appointment"
-      title="选择医生与时间"
-      description="先选科室和就诊日期，再从有余号的时段中确认。挂号成功后会跳转到“我的挂号”。"
-    >
-      <el-button @click="router.push('/patient/appointments')">查看我的挂号</el-button>
-    </PatientPageIntro>
+    <section class="booking-banner">
+      <img :src="bookingPhoto" alt="患者在候诊区等待" width="1600" height="1066" loading="lazy" decoding="async" />
+      <div class="booking-banner-copy">
+        <h1>在线挂号</h1>
+        <p>先选科室与日期，再确认仍有号源的医生时段。</p>
+        <el-button @click="router.push('/patient/appointments')">查看我的挂号</el-button>
+      </div>
+    </section>
 
     <div class="layout">
     <div class="main">
@@ -383,6 +384,73 @@ onMounted(async () => {
   .slots .el-button {
     width: 100%;
     margin: 0;
+  }
+}
+
+.booking-banner {
+  position: relative;
+  height: 210px;
+  margin-bottom: 16px;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.booking-banner > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 30% center;
+}
+
+.booking-banner-copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  width: 48%;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px;
+  background: linear-gradient(90deg, transparent, rgba(255, 253, 248, 0.94) 24%, var(--patient-paper));
+}
+
+.booking-banner-copy h1 {
+  margin: 0;
+  color: var(--ink-primary);
+  font-family: var(--patient-title-font);
+  font-size: 28px;
+}
+
+.booking-banner-copy p {
+  margin: 8px 0 14px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+@media (max-width: 680px) {
+  .booking-banner {
+    height: 140px;
+  }
+
+  .booking-banner-copy {
+    width: 58%;
+    padding: 14px;
+  }
+
+  .booking-banner-copy h1 {
+    font-size: 22px;
+  }
+
+  .booking-banner-copy p {
+    margin: 4px 0 8px;
+    font-size: 13px;
   }
 }
 </style>

@@ -29,6 +29,8 @@ import com.clinic.module.pharmacy.dto.StockLogVO;
 import com.clinic.module.pharmacy.entity.MedicineBatch;
 import com.clinic.module.pharmacy.entity.StockLog;
 import com.clinic.module.pharmacy.mapper.MedicineBatchMapper;
+import com.clinic.module.pharmacy.mapper.DispenseDetailMapper;
+import com.clinic.module.pharmacy.entity.DispenseDetail;
 import com.clinic.module.pharmacy.mapper.StockLogMapper;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
@@ -63,6 +65,7 @@ public class PharmacyService {
     private final MedicineMapper medicineMapper;
     private final MedicineBatchMapper batchMapper;
     private final StockLogMapper logMapper;
+    private final DispenseDetailMapper dispenseDetailMapper;
     private final PatientMapper patientMapper;
     private final EmployeeMapper employeeMapper;
     private final DepartmentMapper departmentMapper;
@@ -72,7 +75,7 @@ public class PharmacyService {
 
     public PharmacyService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                            MedicineMapper medicineMapper, MedicineBatchMapper batchMapper,
-                           StockLogMapper logMapper, PatientMapper patientMapper,
+                           StockLogMapper logMapper, DispenseDetailMapper dispenseDetailMapper, PatientMapper patientMapper,
                            EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
                            RegistrationMapper registrationMapper, SysUserMapper userMapper,
                            AuditLogService auditLogService) {
@@ -81,6 +84,7 @@ public class PharmacyService {
         this.medicineMapper = medicineMapper;
         this.batchMapper = batchMapper;
         this.logMapper = logMapper;
+        this.dispenseDetailMapper = dispenseDetailMapper;
         this.patientMapper = patientMapper;
         this.employeeMapper = employeeMapper;
         this.departmentMapper = departmentMapper;
@@ -216,6 +220,18 @@ public class PharmacyService {
                     continue;
                 }
                 remaining -= take;
+                DispenseDetail detail = new DispenseDetail();
+                detail.setPrescriptionItemId(item.getId());
+                detail.setMedicineBatchId(batch.getId());
+                detail.setBatchNo(batch.getBatchNo());
+                detail.setExpireDate(batch.getExpireDate());
+                detail.setQuantity(take);
+                detail.setReturnedQuantity(0);
+                detail.setStatus(1);
+                detail.setDispensedBy(operatorId);
+                detail.setDispensedTime(LocalDateTime.now());
+                detail.setCreateBy("dispense:" + pres.getPresNo());
+                dispenseDetailMapper.insert(detail);
                 log(medicine.getId(), batch.getId(), TYPE_OUT, take, pres.getPresNo(),
                         operatorId, "发药扣减 " + batch.getBatchNo());
             }
@@ -336,6 +352,16 @@ public class PharmacyService {
             batchDetails.add((medicine == null ? "药品" : medicine.getMedName())
                     + " / 批号 " + batch.getBatchNo() + " +" + quantity);
             totalQuantity += quantity;
+        }
+
+        List<DispenseDetail> details = dispenseDetailMapper.selectList(
+                Wrappers.<DispenseDetail>lambdaQuery().in(DispenseDetail::getPrescriptionItemId,
+                        items.stream().map(PrescriptionItem::getId).toList()));
+        for (DispenseDetail detail : details) {
+            detail.setReturnedQuantity(detail.getQuantity());
+            detail.setStatus(3);
+            detail.setReturnedTime(LocalDateTime.now());
+            dispenseDetailMapper.updateById(detail);
         }
 
         if (pres.getRegId() != null) {
@@ -519,6 +545,40 @@ public class PharmacyService {
                 .collect(Collectors.toMap(SysUser::getId, Function.identity()));
         return result.convert(l -> toLogVO(l, medicines.get(l.getMedicineId()),
                 batches.get(l.getBatchId()), users.get(l.getOperatorId())));
+    }
+
+    public List<Map<String, Object>> traceByBatch(String batchNo) {
+        List<DispenseDetail> details = dispenseDetailMapper.selectList(
+                Wrappers.<DispenseDetail>lambdaQuery().eq(DispenseDetail::getBatchNo, batchNo)
+                        .orderByDesc(DispenseDetail::getDispensedTime));
+        if (details.isEmpty()) return List.of();
+        Map<Long, PrescriptionItem> items = itemMapper.selectBatchIds(
+                        details.stream().map(DispenseDetail::getPrescriptionItemId).distinct().toList())
+                .stream().collect(Collectors.toMap(PrescriptionItem::getId, Function.identity()));
+        List<Long> presIds = items.values().stream().map(PrescriptionItem::getPresId).distinct().toList();
+        Map<Long, Prescription> presMap = presMapper.selectBatchIds(presIds).stream()
+                .collect(Collectors.toMap(Prescription::getId, Function.identity()));
+        Map<Long, Patient> patients = patientMapper.selectBatchIds(
+                        presMap.values().stream().map(Prescription::getPatientId).distinct().toList())
+                .stream().collect(Collectors.toMap(Patient::getId, Function.identity()));
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (DispenseDetail detail : details) {
+            PrescriptionItem item = items.get(detail.getPrescriptionItemId());
+            Prescription pres = item == null ? null : presMap.get(item.getPresId());
+            Patient patient = pres == null ? null : patients.get(pres.getPatientId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", detail.getId()); row.put("batchNo", detail.getBatchNo());
+            row.put("presNo", pres == null ? null : pres.getPresNo());
+            String name = patient == null ? null : patient.getName();
+            row.put("patientName", name == null || name.isBlank() ? null
+                    : name.substring(0, 1) + "*".repeat(Math.max(1, name.length() - 1)));
+            String phone = patient == null ? null : patient.getPhone();
+            row.put("patientPhone", phone == null || phone.length() < 4 ? null : "****" + phone.substring(phone.length() - 4));
+            row.put("quantity", detail.getQuantity()); row.put("returnedQuantity", detail.getReturnedQuantity());
+            row.put("status", detail.getStatus()); row.put("dispensedTime", detail.getDispensedTime());
+            result.add(row);
+        }
+        return result;
     }
 
     private Map<Long, Integer> availableMap(List<Long> medicineIds) {

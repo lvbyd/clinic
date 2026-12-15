@@ -1,0 +1,3 @@
+package com.clinic.module.exam.entity;
+import com.baomidou.mybatisplus.annotation.*; import lombok.Data; import java.math.BigDecimal; import java.time.LocalDateTime;
+@Data @TableName("exam_order") public class ExamOrder { @TableId(type=IdType.AUTO) private Long id; private String orderNo; private Long regId; private Long recordId; private Long patientId; private Long doctorId; private BigDecimal totalAmount; private Integer status; private LocalDateTime orderedTime; private LocalDateTime paidTime; private LocalDateTime reportedTime; private String cancelReason; @TableField(fill=FieldFill.INSERT) private LocalDateTime createTime; @TableField(fill=FieldFill.INSERT_UPDATE) private LocalDateTime updateTime; private String createBy; @TableLogic private Integer deleted; }

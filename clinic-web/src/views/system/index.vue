@@ -10,6 +10,14 @@ const activeTab = ref('users')
 const tableRef = ref()
 const roles = ref([])
 const rolesLoading = ref(false)
+const permissionList = ref([])
+const permissionDialog = ref(false)
+const permissionSaving = ref(false)
+const permissionRole = ref(null)
+const permissionTreeRef = ref()
+const roleDialog = ref(false)
+const roleTarget = ref(null)
+const roleValue = ref(null)
 
 const pwdDialogVisible = ref(false)
 const pwdSaving = ref(false)
@@ -55,10 +63,48 @@ function fetchUsers(params) {
 async function loadRoles() {
   rolesLoading.value = true
   try {
-    roles.value = (await systemApi.roleList()) || []
+    const [roleRows, permissions] = await Promise.all([
+      systemApi.roleList(), systemApi.permissionList()
+    ])
+    roles.value = roleRows || []
+    permissionList.value = permissions || []
   } finally {
     rolesLoading.value = false
   }
+}
+
+async function openPermissions(role) {
+  permissionRole.value = role
+  const ids = await systemApi.rolePermissionIds(role.id)
+  permissionDialog.value = true
+  setTimeout(() => permissionTreeRef.value?.setCheckedKeys(ids || []), 0)
+}
+
+async function savePermissions() {
+  permissionSaving.value = true
+  try {
+    const ids = permissionTreeRef.value?.getCheckedKeys(false) || []
+    await systemApi.saveRolePermissions(permissionRole.value.id, { permissionIds: ids })
+    ElMessage.success('角色权限已保存，新请求立即生效')
+    permissionDialog.value = false
+    await loadRoles()
+  } finally {
+    permissionSaving.value = false
+  }
+}
+
+function openRoleDialog(row) {
+  roleTarget.value = row
+  roleValue.value = row.roleId
+  roleDialog.value = true
+}
+
+async function saveUserRole() {
+  await systemApi.updateUserRole(roleTarget.value.id, { roleId: roleValue.value })
+  ElMessage.success('用户角色已更新，重新登录后使用新角色权限')
+  roleDialog.value = false
+  tableRef.value?.load()
+  await loadRoles()
 }
 
 function openPasswordDialog(row) {
@@ -164,7 +210,7 @@ onMounted(loadRoles)
             </el-table-column>
             <el-table-column prop="createTime" label="创建时间" width="170" />
             <el-table-column prop="updateTime" label="更新时间" width="170" />
-            <el-table-column label="操作" width="160" fixed="right">
+            <el-table-column label="操作" width="240" fixed="right">
               <template #default="{ row }">
                 <el-button
                   text
@@ -173,6 +219,7 @@ onMounted(loadRoles)
                 >
                   修改密码
                 </el-button>
+                <el-button text type="primary" @click="openRoleDialog(row)">分配角色</el-button>
                 <el-button
                   plain
                   :type="row.status === 1 ? 'danger' : 'success'"
@@ -193,7 +240,7 @@ onMounted(loadRoles)
         <template #header>
           <div class="role-header">
             <span class="role-title">角色权限列表</span>
-            <el-button @click="loadRoles">刷新</el-button>
+            <div><el-button @click="loadRoles">刷新</el-button></div>
           </div>
         </template>
 
@@ -222,6 +269,11 @@ onMounted(loadRoles)
                   {{ perm }}
                 </el-tag>
               </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="110" fixed="right">
+            <template #default="{ row }">
+              <el-button v-permission="'system:edit'" text type="primary" @click="openPermissions(row)">配置权限</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -257,6 +309,35 @@ onMounted(loadRoles)
       <el-button type="primary" :loading="pwdSaving" @click="submitPassword">保存</el-button>
     </template>
   </el-dialog>
+
+  <el-dialog v-model="permissionDialog" :title="`配置权限 · ${permissionRole?.roleName || ''}`" width="620px">
+    <el-alert v-if="permissionRole?.roleCode === 'admin'" type="warning" :closable="false"
+      title="管理员角色必须保留“系统管理”菜单、查看和编辑权限。" style="margin-bottom:12px" />
+    <el-tree
+      ref="permissionTreeRef"
+      :data="permissionList"
+      node-key="id"
+      show-checkbox
+      default-expand-all
+      :props="{ label: item => `${item.permName}（${item.permCode}）`, children: 'children' }"
+    />
+    <template #footer>
+      <el-button @click="permissionDialog = false">取消</el-button>
+      <el-button type="primary" :loading="permissionSaving" @click="savePermissions">保存权限</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="roleDialog" title="分配用户角色" width="420px">
+    <p class="dialog-copy">账号：{{ roleTarget?.username }}（{{ roleTarget?.realName || '-' }}）</p>
+    <el-select v-model="roleValue" style="width:100%">
+      <el-option v-for="role in roles" :key="role.id" :label="role.roleName" :value="role.id" />
+    </el-select>
+    <p class="dialog-copy">角色变更在用户重新登录后生效；重新签发令牌不会改变当前页面状态。</p>
+    <template #footer>
+      <el-button @click="roleDialog = false">取消</el-button>
+      <el-button type="primary" @click="saveUserRole">保存角色</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <style scoped>
@@ -276,4 +357,5 @@ onMounted(loadRoles)
   flex-wrap: wrap;
   gap: 6px;
 }
+.dialog-copy { color: var(--ink-secondary); font-size: 13px; line-height: 1.6; }
 </style>

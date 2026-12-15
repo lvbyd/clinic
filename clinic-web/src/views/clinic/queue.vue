@@ -1,21 +1,139 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import TablePage from '../../components/TablePage.vue'
 import { clinicApi } from '../../api/clinic'
 import { departmentApi } from '../../api/basic'
 import { useUserStore } from '../../store/user'
+import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const router = useRouter()
 const store = useUserStore()
+const staffBadges = useStaffBadgesStore()
 const depts = ref([])
 const now = ref(new Date())
+const activeTab = ref('today')
+const selectedDate = ref(localDateKey(new Date()))
+const selectedDoctorId = ref(null)
+const adminDoctors = ref([])
+const weekSummary = ref([])
+const dayData = ref(null)
+const scheduleLoading = ref(false)
+const detailVisible = ref(false)
+const selectedPatient = ref(null)
+const scheduleFilters = reactive({ visitStatus: '', keyword: '' })
 let clockTimer
 
 const STATUS = {
   1: { text: '待接诊', tone: 'pending' },
   2: { text: '接诊中', tone: 'active' },
-  3: { text: '已开方', tone: 'done' }
+  3: { text: '已开方', tone: 'done' },
+  4: { text: '已完成', tone: 'done' },
+  5: { text: '已退号', tone: 'muted' },
+  6: { text: '已退费', tone: 'muted' },
+  8: { text: '待检查', tone: 'active' }
+}
+
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+function parseDate(value) {
+  return new Date(`${value}T00:00:00`)
+}
+function mondayOf(value) {
+  const date = parseDate(value)
+  const offset = (date.getDay() + 6) % 7
+  date.setDate(date.getDate() - offset)
+  return localDateKey(date)
+}
+const weekStart = ref(mondayOf(localDateKey(new Date())))
+const weekDays = computed(() => Array.from({ length: 7 }, (_, index) => {
+  const date = parseDate(weekStart.value)
+  date.setDate(date.getDate() + index)
+  const key = localDateKey(date)
+  const summary = weekSummary.value.find(item => item.date === key)
+  return {
+    key, date,
+    label: `${date.getMonth() + 1}月${date.getDate()}日`,
+    weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()],
+    today: key === localDateKey(new Date()),
+    selected: key === selectedDate.value,
+    hasSchedule: summary?.hasSchedule || false,
+    totalCount: summary?.totalCount || 0,
+    pendingCount: summary?.pendingCount || 0
+  }
+}))
+const filteredGroups = computed(() => {
+  const keyword = scheduleFilters.keyword.trim().toLowerCase()
+  return (dayData.value?.groups || []).map(group => ({
+    ...group,
+    patients: (group.patients || []).filter(patient => {
+      const statusOk = !scheduleFilters.visitStatus || (
+        scheduleFilters.visitStatus === 'pending'
+          ? [1, 2, 8].includes(patient.visitStatus)
+          : patient.visitStatus === 4
+      )
+      const nameOk = !keyword || (patient.patientName || '').toLowerCase().includes(keyword)
+      return statusOk && nameOk
+    })
+  })).filter(group => group.patients.length)
+})
+
+async function loadWeek() {
+  const end = parseDate(weekStart.value)
+  end.setDate(end.getDate() + 6)
+  weekSummary.value = await clinicApi.scheduleSummary({
+    startDate: weekStart.value,
+    endDate: localDateKey(end),
+    doctorId: store.user?.roleCode === 'admin' ? selectedDoctorId.value : undefined
+  }).catch(() => [])
+}
+async function loadDay() {
+  scheduleLoading.value = true
+  try {
+    dayData.value = await clinicApi.scheduleDay({
+      date: selectedDate.value,
+      doctorId: store.user?.roleCode === 'admin' ? selectedDoctorId.value : undefined
+    }).catch(() => null)
+  } finally {
+    scheduleLoading.value = false
+  }
+}
+async function selectDate(value) {
+  selectedDate.value = value
+  await loadDay()
+}
+async function shiftWeek(offset) {
+  const date = parseDate(weekStart.value)
+  date.setDate(date.getDate() + offset * 7)
+  weekStart.value = localDateKey(date)
+  await loadWeek()
+}
+async function backToThisWeek() {
+  const today = localDateKey(new Date())
+  selectedDate.value = today
+  weekStart.value = mondayOf(today)
+  await Promise.all([loadWeek(), loadDay()])
+}
+async function jumpDate(value) {
+  if (!value) return
+  selectedDate.value = value
+  weekStart.value = mondayOf(value)
+  await Promise.all([loadWeek(), loadDay()])
+}
+async function switchTab(tab) {
+  activeTab.value = tab
+  if (tab === 'schedule') await Promise.all([loadWeek(), loadDay()])
+}
+function sourceText(source) {
+  return source === 2 ? '线上' : '现场'
+}
+function canTreat(patient) {
+  return selectedDate.value === localDateKey(new Date()) && [1, 2].includes(patient.visitStatus)
+}
+function openPatientDetail(patient) {
+  selectedPatient.value = patient
+  detailVisible.value = true
 }
 
 function fetchData(params) {
@@ -51,11 +169,17 @@ function openVisit(row) {
 }
 
 onMounted(async () => {
+  if (store.hasPerm('clinic:view')) {
+    staffBadges.loadBadges({ force: true, withOldest: true })
+  }
   clockTimer = window.setInterval(() => {
     now.value = new Date()
   }, 60000)
   if (store.hasPerm('basic:view')) {
     depts.value = (await departmentApi.options().catch(() => [])) || []
+  }
+  if (store.user?.roleCode === 'admin' && store.hasPerm('clinic:view')) {
+    adminDoctors.value = await clinicApi.scheduleDoctors().catch(() => [])
   }
 })
 
@@ -65,7 +189,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div class="queue-page">
+    <div class="queue-tabs" role="tablist" aria-label="接诊视图">
+      <button type="button" :class="{ active: activeTab === 'today' }" @click="switchTab('today')">今日队列</button>
+      <button type="button" :class="{ active: activeTab === 'schedule' }" @click="switchTab('schedule')">日程总览</button>
+    </div>
+
   <TablePage
+    v-if="activeTab === 'today'"
     :fetch="fetchData"
     :show-status="false"
     keyword-placeholder="患者姓名 / 挂号号"
@@ -162,8 +293,15 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="操作" width="128" fixed="right" align="right">
           <template #default="{ row }">
+            <span
+              v-if="nextPatient(rows)?.regId === row.regId"
+              class="next-row-label"
+            >
+              下一位
+            </span>
             <el-button
               v-if="row.visitStatus === 1"
+              v-show="nextPatient(rows)?.regId !== row.regId"
               v-permission="'clinic:prescribe'"
               type="primary"
               class="core-action"
@@ -186,9 +324,331 @@ onBeforeUnmount(() => {
       </el-table>
     </template>
   </TablePage>
+
+  <section v-else class="schedule-overview" v-loading="scheduleLoading">
+    <div class="schedule-toolbar">
+      <div class="week-nav">
+        <el-button aria-label="上一周" @click="shiftWeek(-1)">←</el-button>
+        <strong>{{ weekStart }} 至 {{ weekDays[6].key }}</strong>
+        <el-button aria-label="下一周" @click="shiftWeek(1)">→</el-button>
+        <el-button @click="backToThisWeek">回到本周</el-button>
+      </div>
+      <div class="schedule-tools">
+        <el-date-picker :model-value="selectedDate" type="date" value-format="YYYY-MM-DD"
+          placeholder="跳到日期" @update:model-value="jumpDate" />
+        <el-select v-if="store.user?.roleCode === 'admin'" v-model="selectedDoctorId"
+          placeholder="全部医生" clearable style="width:150px"
+          @change="async () => { await loadWeek(); await loadDay() }">
+          <el-option v-for="doctor in adminDoctors" :key="doctor.id" :label="doctor.name" :value="doctor.id" />
+        </el-select>
+      </div>
+    </div>
+
+    <div class="week-strip" role="tablist" aria-label="本周日期">
+      <button v-for="day in weekDays" :key="day.key" type="button" class="week-day"
+        :class="{ today: day.today, selected: day.selected, empty: !day.hasSchedule }"
+        @click="selectDate(day.key)">
+        <span>{{ day.label }} · {{ day.weekday }}</span>
+        <template v-if="day.hasSchedule">
+          <strong>{{ day.totalCount }} 人</strong>
+          <small>待接诊 {{ day.pendingCount }}</small>
+        </template>
+        <template v-else><strong>无排班</strong><small>暂无号源</small></template>
+      </button>
+    </div>
+
+    <template v-if="dayData?.hasSchedule">
+      <div class="day-summary">
+        <span>当天总人数 <strong>{{ dayData.totalCount }}</strong></span>
+        <span>待接诊 <strong>{{ dayData.pendingCount }}</strong></span>
+        <span>已完成 <strong>{{ dayData.completedCount }}</strong></span>
+        <span>剩余号源 <strong>{{ dayData.remainNum }}</strong></span>
+      </div>
+      <div class="schedule-filters">
+        <el-input v-model="scheduleFilters.keyword" clearable placeholder="搜索患者姓名" style="width:220px" />
+        <el-radio-group v-model="scheduleFilters.visitStatus">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="pending">待接诊</el-radio-button>
+          <el-radio-button value="completed">已完成</el-radio-button>
+        </el-radio-group>
+        <span v-if="selectedDate !== localDateKey(new Date())" class="view-only-note">
+          非今天仅查看，不能开始接诊
+        </span>
+      </div>
+
+      <div v-if="filteredGroups.length" class="schedule-groups">
+        <section v-for="group in filteredGroups" :key="group.timeSlot" class="schedule-group">
+          <h3>{{ group.timeSlot }} <small>{{ group.patients.length }} 人</small></h3>
+          <div v-for="(patient, index) in group.patients" :key="patient.regId"
+            class="schedule-patient" role="button" tabindex="0"
+            @click="openPatientDetail(patient)" @keydown.enter="openPatientDetail(patient)">
+            <span class="order-number">{{ index + 1 }}</span>
+            <span class="schedule-patient-main">
+              <strong>{{ patient.patientName }}</strong>
+              <em v-if="patient.allergyHistory" class="risk-mark">过敏：{{ patient.allergyHistory }}</em>
+              <small>{{ patient.gender === 2 ? '女' : '男' }} · {{ patient.age ?? '年龄未知' }} 岁 ·
+                {{ sourceText(patient.source) }}挂号 · {{ patient.regFeePaid ? '挂号费已缴' : '挂号费未缴' }}</small>
+            </span>
+            <span class="status-pill" :class="`tone-${STATUS[patient.visitStatus]?.tone || 'pending'}`">
+              {{ STATUS[patient.visitStatus]?.text || '状态待确认' }}
+            </span>
+            <span class="schedule-row-action">
+              <el-button v-if="canTreat(patient) && patient.visitStatus === 1"
+                v-permission="'clinic:prescribe'" type="primary" @click.stop="openVisit(patient)">接诊</el-button>
+              <el-button v-else-if="canTreat(patient) && patient.visitStatus === 2"
+                v-permission="'clinic:prescribe'" type="primary" @click.stop="openVisit(patient)">继续接诊</el-button>
+              <span v-else>查看详情 →</span>
+            </span>
+          </div>
+        </section>
+      </div>
+      <el-empty v-else description="当天暂无符合条件的挂号病人" />
+    </template>
+    <div v-else class="no-schedule">
+      <el-empty description="当天无排班" />
+      <p v-if="dayData?.nextScheduleDate">下一次排班：{{ dayData.nextScheduleDate }}</p>
+    </div>
+  </section>
+
+  <el-drawer v-model="detailVisible" title="患者就诊信息" size="520px">
+    <template v-if="selectedPatient">
+      <el-descriptions :column="2" border>
+        <el-descriptions-item label="患者">{{ selectedPatient.patientName }}</el-descriptions-item>
+        <el-descriptions-item label="挂号号">{{ selectedPatient.regNo }}</el-descriptions-item>
+        <el-descriptions-item label="时段">{{ selectedPatient.timeSlot }}</el-descriptions-item>
+        <el-descriptions-item label="科室">{{ selectedPatient.deptName }}</el-descriptions-item>
+        <el-descriptions-item label="过敏史" :span="2">{{ selectedPatient.allergyHistory || '未记录' }}</el-descriptions-item>
+        <el-descriptions-item label="历史就诊次数">{{ selectedPatient.historyCount }} 次</el-descriptions-item>
+        <el-descriptions-item label="最近诊断">{{ selectedPatient.lastDiagnosis || '暂无病历' }}</el-descriptions-item>
+      </el-descriptions>
+    </template>
+  </el-drawer>
+  </div>
 </template>
 
 <style scoped>
+.queue-page {
+  display: grid;
+  gap: 12px;
+}
+
+.queue-tabs {
+  display: inline-flex;
+  justify-self: start;
+  padding: 3px;
+  background: var(--bg-subtle);
+  border-radius: 10px;
+}
+
+.queue-tabs button {
+  min-height: 38px;
+  padding: 0 16px;
+  color: var(--ink-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.queue-tabs button.active {
+  color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.schedule-overview {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.schedule-toolbar,
+.week-nav,
+.schedule-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.schedule-toolbar {
+  justify-content: space-between;
+}
+
+.week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.week-day {
+  display: flex;
+  min-height: 94px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  color: var(--ink-secondary);
+  text-align: left;
+  background: var(--bg-page);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.week-day strong {
+  color: var(--ink-primary);
+  font-size: 16px;
+}
+
+.week-day small {
+  font-size: 12px;
+}
+
+.week-day.today {
+  border-color: #76aaa1;
+}
+
+.week-day.selected {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.week-day.selected strong,
+.week-day.selected small {
+  color: #fff;
+}
+
+.week-day.empty {
+  color: var(--ink-muted);
+  background: var(--bg-subtle);
+}
+
+.day-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  padding: 12px 14px;
+  color: var(--ink-secondary);
+  background: var(--bg-accent-soft);
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.day-summary strong {
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.schedule-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.view-only-note {
+  color: #8e4a25;
+  font-size: 13px;
+}
+
+.schedule-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.schedule-group {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.schedule-group h3 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+  font-size: 15px;
+}
+
+.schedule-group h3 small {
+  color: var(--ink-secondary);
+}
+
+.schedule-patient {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 28px minmax(0, 1fr) auto 130px;
+  gap: 10px;
+  align-items: center;
+  min-height: 72px;
+  padding: 10px 14px;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-surface);
+  border: 0;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  font: inherit;
+}
+
+.schedule-patient:hover {
+  background: #f3f8f6;
+}
+
+.order-number {
+  color: var(--ink-muted);
+  font-weight: 700;
+}
+
+.schedule-patient-main {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.schedule-patient-main strong {
+  color: var(--ink-primary);
+  font-size: 15px;
+}
+
+.schedule-patient-main small {
+  width: 100%;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.schedule-row-action {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.no-schedule {
+  display: grid;
+  place-items: center;
+}
+
+.no-schedule p {
+  margin: -24px 0 20px;
+  color: var(--accent);
+  font-weight: 650;
+}
+
 .next-patient {
   display: flex;
   align-items: center;
@@ -301,11 +761,37 @@ onBeforeUnmount(() => {
   font-size: 13px;
 }
 
+.next-row-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 :deep(.next-patient-row > td.el-table__cell) {
   background: #fbfcf9;
 }
 
 @media (max-width: 680px) {
+  .week-strip {
+    overflow-x: auto;
+    grid-template-columns: repeat(7, minmax(116px, 1fr));
+  }
+
+  .schedule-patient {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+  }
+
+  .schedule-row-action {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
+
   .next-patient {
     align-items: stretch;
     flex-direction: column;

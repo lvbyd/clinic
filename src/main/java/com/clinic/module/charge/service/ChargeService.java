@@ -21,6 +21,7 @@ import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
 import com.clinic.module.pharmacy.service.PharmacyService;
+import com.clinic.module.payment.service.PaymentService;
 import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
@@ -54,12 +55,13 @@ public class ChargeService {
     private final RefundRequestMapper refundRequestMapper;
     private final PharmacyService pharmacyService;
     private final AuditLogService auditLogService;
+    private final PaymentService paymentService;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
                          SysUserMapper userMapper, RefundRequestMapper refundRequestMapper,
                          PharmacyService pharmacyService,
-                         AuditLogService auditLogService) {
+                                 AuditLogService auditLogService, PaymentService paymentService) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
         this.patientMapper = patientMapper;
@@ -68,6 +70,7 @@ public class ChargeService {
         this.refundRequestMapper = refundRequestMapper;
         this.pharmacyService = pharmacyService;
         this.auditLogService = auditLogService;
+        this.paymentService = paymentService;
     }
 
     public IPage<PendingChargeVO> pending(long page, long size, String keyword) {
@@ -159,6 +162,8 @@ public class ChargeService {
         charge.setCashierId(user == null ? null : user.getId());
         charge.setPayTime(LocalDateTime.now());
         chargeMapper.insert(charge);
+        paymentService.record(charge.getId(), charge.getPatientId(), charge.getAmount(),
+                charge.getPayType(), user == null ? null : user.getId(), "collect:" + pres.getId());
         auditLogService.record("CHARGE", "COLLECT", "CHARGE", charge.getId(),
                 charge.getChargeNo(), user == null ? null : user.getId(),
                 channel == 2 ? "患者自助缴费" : "窗口收费",
@@ -262,6 +267,8 @@ public class ChargeService {
         if (updated == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "退费失败，请刷新后重试");
         }
+        paymentService.refund(chargeId, charge.getPatientId(), charge.getAmount(),
+                operatorId, normalizedReason);
         RefundRequest pendingRequest = refundRequestMapper.selectOne(
                 Wrappers.<RefundRequest>lambdaQuery()
                         .eq(RefundRequest::getChargeId, chargeId)

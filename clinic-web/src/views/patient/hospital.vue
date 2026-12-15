@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { hospitalApi } from '../../api/hospital'
 import consultationPhoto from '../../assets/images/generated/consultation.jpg'
+import medicalTeamPhoto from '../../assets/images/generated/medical-team.jpg'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
@@ -155,27 +156,17 @@ onMounted(load)
             <span><strong>线上</strong> 全流程自助</span>
           </div>
         </div>
-
-        <div class="hero-visual">
-          <div class="hero-photo">
-            <img
-              :src="consultationPhoto"
-              alt="全科医生在诊室与老年患者平和交流"
-              width="960"
-              height="640"
-              loading="lazy"
-              decoding="async"
-            />
-          </div>
-          <div class="hero-card">
-            <div class="hero-card-head">
-              <span>服务时间</span>
-              <i />
-            </div>
-            <strong>{{ portal.info.serviceHours || '请查看最新公告' }}</strong>
-            <p>{{ portal.info.registrationHours || '挂号与缴费时间请咨询服务台' }}</p>
-          </div>
+        <div class="hospital-main-photo">
+          <img
+            :src="consultationPhoto"
+            alt="医生与患者交谈"
+            width="1600"
+            height="1066"
+            loading="lazy"
+            decoding="async"
+          />
         </div>
+
       </section>
 
       <section class="quick-grid" aria-label="医院基本信息">
@@ -209,20 +200,28 @@ onMounted(load)
         </article>
       </section>
 
-      <section class="story-section">
-        <div class="story-visual">
+      <section class="team-section" aria-labelledby="team-title">
+        <div class="team-photo">
           <img
-            :src="consultationPhoto"
-            alt="全科医生在诊室认真倾听老年患者"
+            :src="medicalTeamPhoto"
+            alt="医护团队交谈"
+            width="1600"
+            height="1066"
             loading="lazy"
             decoding="async"
           />
-          <div class="story-seal">
-            <strong>连续照护</strong>
-            <span>从门诊到居家随访</span>
-          </div>
         </div>
+        <div class="team-copy">
+          <span>医护团队与科室协作</span>
+          <h2 id="team-title">从首诊到随访，由同一支团队衔接</h2>
+          <p>医生、药师、护理和收费人员围绕同一位居民协作，让检查、用药与复诊信息连续可查。</p>
+          <ul v-if="features.length">
+            <li v-for="item in features.slice(0, 4)" :key="item">{{ item }}</li>
+          </ul>
+        </div>
+      </section>
 
+      <section class="story-section">
         <div class="story-copy">
           <h2>家门口的连续性医疗服务</h2>
           <p class="story-introduction">
@@ -1358,6 +1357,222 @@ onMounted(load)
 
   .featured-copy strong {
     font-size: 18px;
+  }
+}
+
+/* New generated photography: image first, hospital identity below, team section separate. */
+.hospital-hero {
+  display: grid;
+  grid-template-columns: 42% 58%;
+  height: 330px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink-primary);
+  background: var(--patient-paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-hero);
+  box-shadow: none;
+}
+
+.hospital-main-photo {
+  grid-row: 1;
+  grid-column: 2;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.hospital-main-photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+}
+
+.hospital-hero .hero-copy {
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  max-width: none;
+  flex-direction: column;
+  justify-content: center;
+  margin: 0;
+  padding: 22px 24px;
+  overflow: hidden;
+  color: var(--ink-primary);
+  background: var(--patient-paper);
+  border: 0;
+  border-radius: 0;
+}
+
+.hospital-hero .hero-copy::before,
+.hospital-hero .hero-copy::after,
+.hospital-hero .hero-visual {
+  display: none;
+}
+
+.hospital-hero .hero-copy h1 {
+  color: var(--ink-primary);
+  font-family: var(--patient-title-font);
+  max-width: 100%;
+  margin-top: 8px;
+  font-size: clamp(25px, 2.4vw, 34px);
+  line-height: 1.18;
+}
+
+.hospital-hero .hero-copy p,
+.hospital-hero .hero-facts {
+  color: var(--ink-secondary);
+}
+
+.hospital-hero .hero-facts {
+  display: none;
+}
+
+.hospital-hero .hero-description {
+  display: -webkit-box;
+  margin: 8px 0 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.hospital-hero .hero-subtitle {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.hospital-hero .hero-actions {
+  margin-top: 16px;
+  gap: 8px;
+}
+
+.hospital-hero .hero-actions .el-button {
+  min-height: 40px;
+  margin-left: 0;
+}
+
+.hospital-hero .hero-actions .el-button--primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.story-section {
+  display: block;
+}
+
+.story-copy {
+  max-width: none;
+  padding: 24px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.story-copy .story-introduction {
+  max-width: 860px;
+}
+
+.team-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  margin-top: 24px;
+  padding: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.team-photo {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  aspect-ratio: 16 / 9;
+}
+
+.team-photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+}
+
+.team-copy > span {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.team-copy h2 {
+  margin: 8px 0 0;
+  color: var(--ink-primary);
+  font-size: 24px;
+}
+
+.team-copy p {
+  margin: 10px 0 0;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.team-copy ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-copy li {
+  padding: 5px 9px;
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .hospital-hero {
+    display: flex;
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+    border-radius: var(--radius-card);
+  }
+
+  .hospital-main-photo {
+    order: -1;
+    height: 200px;
+  }
+
+  .hospital-hero .hero-copy {
+    height: auto;
+    padding: 20px;
+  }
+
+  .hospital-hero .hero-copy h1 {
+    font-size: 26px;
+  }
+
+  .hospital-hero .hero-actions {
+    flex-wrap: wrap;
+  }
+
+  .team-section {
+    grid-template-columns: 1fr;
   }
 }
 </style>

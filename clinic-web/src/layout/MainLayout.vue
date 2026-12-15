@@ -1,14 +1,17 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../store/user'
+import { useStaffBadgesStore } from '../store/staffBadges'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
 
 const store = useUserStore()
+const staffBadges = useStaffBadgesStore()
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const patientMenuOpen = ref(false)
+const patientCareOpen = ref(false)
 const staffMenuOpen = ref(false)
 const patientMenuButton = ref()
 const patientMenu = ref()
@@ -18,12 +21,24 @@ const staffMenuClose = ref()
 const patientNavigation = [
   { label: '首页', path: '/patient/home' },
   { label: '医院信息', path: '/patient/hospital' },
-  { label: '在线挂号', path: '/patient/booking' },
+  { label: '在线挂号', path: '/patient/booking' }
+]
+const patientCareNavigation = [
   { label: '我的挂号', path: '/patient/appointments' },
   { label: '缴费取药', path: '/patient/prescriptions' },
-  { label: '医生处方单', path: '/patient/slips' },
-  { label: '个人中心', path: '/patient/profile' }
+  { label: '检查报告', path: '/patient/exams' },
+  { label: '我的病历', path: '/patient/records' },
+  { label: '医生处方单', path: '/patient/slips' }
 ]
+const patientProfileNavigation = { label: '个人中心', path: '/patient/profile' }
+const patientAllNavigation = [
+  ...patientNavigation,
+  ...patientCareNavigation,
+  patientProfileNavigation
+]
+const isPatientCareRoute = computed(() =>
+  patientCareNavigation.some((item) => route.path === item.path)
+)
 
 const staffIcons = {
   '/dashboard': ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
@@ -43,17 +58,38 @@ const staffIcons = {
   '/system': ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM19 13.5v-3l-2-.6-.7-1.7 1.1-1.8-2.1-2.1-1.8 1.1-1.7-.7L11 2.5H8l-.6 2.2-1.7.7-1.8-1.1-2.1 2.1 1.1 1.8-.7 1.7-2.2.6v3l2.2.6.7 1.7-1.1 1.8 2.1 2.1 1.8-1.1 1.7.7.6 2.2h3l.6-2.2 1.7-.7 1.8 1.1 2.1-2.1-1.1-1.8.7-1.7z']
 }
 
-// 菜单徽标数据尚无低成本的聚合接口；保留统一位置和样式，接入真实计数时再填充。
-const staffBadges = computed(() => ({}))
-
 function menuIcon(path) {
   return staffIcons[path] || staffIcons['/dashboard']
 }
 
 function menuBadge(path) {
-  const count = Number(staffBadges.value[path] || 0)
-  if (count <= 0) return ''
+  const counts = staffBadges.counts
+  let count
+  if (path === '/clinic/queue') count = counts.waiting
+  if (path === '/charge') {
+    if (counts.pendingCharge == null && counts.pendingRefunds == null) return ''
+    count = Number(counts.pendingCharge || 0) + Number(counts.pendingRefunds || 0)
+  }
+  if (path === '/pharmacy/dispense') count = counts.dispense
+  if (path === '/pharmacy/stock') count = counts.lowStock
+  if (count == null || count <= 0) return ''
   return count > 99 ? '99+' : String(count)
+}
+
+function menuBadgeLabel(path) {
+  const labels = {
+    '/clinic/queue': '待接诊',
+    '/charge': '待收费与退费审核',
+    '/pharmacy/dispense': '待发药',
+    '/pharmacy/stock': '库存预警'
+  }
+  return `${labels[path] || '待办'} ${menuBadge(path)}${path === '/clinic/queue' ? ' 人' : ' 项'}`
+}
+
+function refreshBadgesWhenVisible() {
+  if (document.visibilityState === 'visible' && !store.isPatient) {
+    staffBadges.loadBadges({ withOldest: true })
+  }
 }
 
 const currentTitle = computed(() => route.meta.title || '工作台')
@@ -111,6 +147,7 @@ watch(
   () => route.fullPath,
   () => {
     closePatientMenu()
+    patientCareOpen.value = false
     staffMenuOpen.value = false
   }
 )
@@ -135,6 +172,19 @@ watch(staffMenuOpen, async (open) => {
 
 onBeforeUnmount(() => {
   document.body.style.overflow = ''
+  window.clearInterval(staffBadgeTimer)
+  document.removeEventListener('visibilitychange', refreshBadgesWhenVisible)
+})
+
+let staffBadgeTimer
+
+onMounted(() => {
+  if (store.isPatient) return
+  staffBadges.loadBadges({ withOldest: true })
+  staffBadgeTimer = window.setInterval(() => {
+    staffBadges.loadBadges({ force: true, withOldest: true })
+  }, 5 * 60 * 1000)
+  document.addEventListener('visibilitychange', refreshBadgesWhenVisible)
 })
 </script>
 
@@ -164,6 +214,36 @@ onBeforeUnmount(() => {
             :class="{ 'is-active': route.path === item.path }"
           >
             {{ item.label }}
+          </RouterLink>
+          <div class="patient-care-menu" @focusout="(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) patientCareOpen = false
+          }">
+            <button
+              type="button"
+              class="patient-nav-link patient-care-trigger"
+              :class="{ 'is-active': isPatientCareRoute }"
+              :aria-expanded="patientCareOpen"
+              aria-controls="patient-care-dropdown"
+              @click="patientCareOpen = !patientCareOpen"
+              @keydown.esc="patientCareOpen = false"
+            >
+              我的就医 <span aria-hidden="true">⌄</span>
+            </button>
+            <div v-if="patientCareOpen" id="patient-care-dropdown" class="patient-care-dropdown">
+              <RouterLink
+                v-for="item in patientCareNavigation"
+                :key="item.path"
+                :to="item.path"
+                class="patient-care-link"
+                :class="{ 'is-active': route.path === item.path }"
+              >
+                {{ item.label }}
+              </RouterLink>
+            </div>
+          </div>
+          <RouterLink :to="patientProfileNavigation.path" class="patient-nav-link"
+            :class="{ 'is-active': route.path === patientProfileNavigation.path }">
+            {{ patientProfileNavigation.label }}
           </RouterLink>
         </nav>
 
@@ -206,7 +286,7 @@ onBeforeUnmount(() => {
           aria-label="患者端移动导航"
         >
           <RouterLink
-            v-for="item in patientNavigation"
+            v-for="item in patientAllNavigation"
             :key="item.path"
             :to="item.path"
             class="patient-mobile-link"
@@ -276,7 +356,12 @@ onBeforeUnmount(() => {
               </svg>
             </span>
             <template #title>{{ menu.title }}</template>
-            <span v-if="menuBadge(menu.path)" class="menu-badge">
+            <span
+              v-if="menuBadge(menu.path)"
+              class="menu-badge"
+              role="status"
+              :aria-label="menuBadgeLabel(menu.path)"
+            >
               {{ menuBadge(menu.path) }}
             </span>
           </el-menu-item>
@@ -470,6 +555,54 @@ onBeforeUnmount(() => {
   border-radius: 99px;
   content: "";
   transform: translateX(-50%);
+}
+
+.patient-care-menu {
+  position: relative;
+}
+
+.patient-care-trigger {
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-weight: inherit;
+}
+
+.patient-care-dropdown {
+  position: absolute;
+  z-index: 90;
+  top: calc(100% + 8px);
+  left: 50%;
+  display: grid;
+  min-width: 156px;
+  gap: 3px;
+  padding: 8px;
+  background: var(--patient-paper);
+  border: 1px solid var(--patient-line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lift);
+  transform: translateX(-50%);
+}
+
+.patient-care-link {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding: 0 12px;
+  color: var(--ink-secondary);
+  border-radius: 9px;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.patient-care-link:hover,
+.patient-care-link.is-active {
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  font-weight: 700;
 }
 
 .patient-header-actions {
@@ -823,9 +956,12 @@ onBeforeUnmount(() => {
 }
 
 .menu-badge {
+  position: absolute;
+  top: 11px;
+  right: 12px;
   min-width: 24px;
   height: 22px;
-  margin-left: auto;
+  margin-left: 0;
   padding: 0 6px;
   color: #fff;
   background: var(--patient-orange);
@@ -839,13 +975,15 @@ onBeforeUnmount(() => {
 
 .menu.el-menu--collapse .menu-badge {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 18px;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  min-width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 8px;
 }
 
 .aside-foot {

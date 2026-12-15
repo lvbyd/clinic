@@ -92,4 +92,10 @@ public class PharmacyController {
                                           @RequestParam(required = false) Long medicineId) {
         return Result.ok(service.logs(page, size, medicineId));
     }
+
+    @GetMapping("/dispense/trace")
+    @PreAuthorize("hasAuthority('dispense:trace')")
+    public Result<List<Map<String, Object>>> trace(@RequestParam String batchNo) {
+        return Result.ok(service.traceByBatch(batchNo));
+    }
 }

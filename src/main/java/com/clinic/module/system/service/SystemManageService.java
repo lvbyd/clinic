@@ -10,9 +10,16 @@ import com.clinic.module.system.dto.SystemRoleVO;
 import com.clinic.module.system.dto.SystemUserVO;
 import com.clinic.module.system.dto.UpdateUserPasswordDTO;
 import com.clinic.module.system.dto.UpdateUserStatusDTO;
+import com.clinic.module.system.dto.SystemPermissionVO;
+import com.clinic.module.system.dto.SaveRolePermissionsDTO;
+import com.clinic.module.system.dto.UpdateUserRoleDTO;
+import com.clinic.module.system.entity.SysPermission;
 import com.clinic.module.system.entity.SysRole;
+import com.clinic.module.system.entity.SysRolePermission;
 import com.clinic.module.system.entity.SysUser;
+import com.clinic.module.system.mapper.SysPermissionMapper;
 import com.clinic.module.system.mapper.SysRoleMapper;
+import com.clinic.module.system.mapper.SysRolePermissionMapper;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.PermissionService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -34,15 +41,20 @@ public class SystemManageService {
     private final PasswordEncoder passwordEncoder;
     private final PermissionService permissionService;
     private final AuditLogService auditLogService;
+    private final SysPermissionMapper permissionMapper;
+    private final SysRolePermissionMapper rolePermissionMapper;
 
     public SystemManageService(SysUserMapper userMapper, SysRoleMapper roleMapper,
                                PasswordEncoder passwordEncoder, PermissionService permissionService,
-                               AuditLogService auditLogService) {
+                               AuditLogService auditLogService, SysPermissionMapper permissionMapper,
+                               SysRolePermissionMapper rolePermissionMapper) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.passwordEncoder = passwordEncoder;
         this.permissionService = permissionService;
         this.auditLogService = auditLogService;
+        this.permissionMapper = permissionMapper;
+        this.rolePermissionMapper = rolePermissionMapper;
     }
 
     public IPage<SystemUserVO> userPage(long page, long size, String keyword, Long roleId, Integer status) {
@@ -101,6 +113,73 @@ public class SystemManageService {
                         permissionService.permissionCodesOf(r.getRoleCode())
                 ))
                 .toList();
+    }
+
+    public List<SystemPermissionVO> permissions() {
+        return permissionMapper.selectList(Wrappers.<SysPermission>lambdaQuery()
+                        .eq(SysPermission::getStatus, 1)
+                        .orderByAsc(SysPermission::getSortNo)
+                        .orderByAsc(SysPermission::getId))
+                .stream().map(p -> new SystemPermissionVO(p.getId(), p.getPermCode(), p.getPermName(),
+                        p.getPermType(), p.getParentId(), p.getPath(), p.getIcon(), p.getSortNo())).toList();
+    }
+
+    public List<Long> rolePermissionIds(Long roleId) {
+        return rolePermissionMapper.selectList(Wrappers.<SysRolePermission>lambdaQuery()
+                        .eq(SysRolePermission::getRoleId, roleId))
+                .stream().map(SysRolePermission::getPermissionId).toList();
+    }
+
+    @Transactional
+    public void saveRolePermissions(Long roleId, SaveRolePermissionsDTO dto, Long operatorId) {
+        SysRole role = roleMapper.selectById(roleId);
+        if (role == null) throw new BizException(ErrorCode.NOT_FOUND, "角色不存在");
+        List<Long> ids = dto.permissionIds().stream().distinct().toList();
+        if (PermissionService.ROLE_ADMIN.equals(role.getRoleCode())) {
+            List<String> required = List.of("menu:system", "system:view", "system:edit");
+            List<String> codes = permissionMapper.selectList(Wrappers.<SysPermission>lambdaQuery()
+                            .in(SysPermission::getId, ids))
+                    .stream().map(SysPermission::getPermCode).toList();
+            if (!codes.containsAll(required)) {
+                throw new BizException(ErrorCode.BIZ_ERROR,
+                        "管理员角色至少必须保留系统管理菜单、查看和编辑权限");
+            }
+        }
+        List<String> before = permissionService.permissionCodesOf(role.getRoleCode());
+        rolePermissionMapper.deleteByRoleId(roleId);
+        for (Long permissionId : ids) {
+            SysRolePermission relation = new SysRolePermission();
+            relation.setRoleId(roleId);
+            relation.setPermissionId(permissionId);
+            relation.setCreateBy("system:" + operatorId);
+            relation.setDeleted(0);
+            rolePermissionMapper.insert(relation);
+        }
+        permissionService.invalidateCache();
+        List<String> after = permissionService.permissionCodesOf(role.getRoleCode());
+        auditLogService.record("SYSTEM", "ROLE_PERMISSION_UPDATE", "SYS_ROLE", roleId,
+                role.getRoleCode(), operatorId, "管理员调整角色权限：" + role.getRoleName(),
+                "权限：" + String.join(",", before), "权限：" + String.join(",", after));
+    }
+
+    @Transactional
+    public void updateUserRole(Long userId, UpdateUserRoleDTO dto, Long operatorId) {
+        SysUser user = userMapper.selectById(userId);
+        SysRole target = roleMapper.selectById(dto.roleId());
+        if (user == null || target == null) throw new BizException(ErrorCode.NOT_FOUND, "用户或角色不存在");
+        SysRole before = roleMapper.selectById(user.getRoleId());
+        if (before != null && PermissionService.ROLE_ADMIN.equals(before.getRoleCode())
+                && !PermissionService.ROLE_ADMIN.equals(target.getRoleCode())) {
+            long activeAdmins = userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()
+                    .eq(SysUser::getRoleId, before.getId()).eq(SysUser::getStatus, 1));
+            if (activeAdmins <= 1) throw new BizException(ErrorCode.BIZ_ERROR, "系统至少需保留一位管理员");
+        }
+        user.setRoleId(target.getId());
+        userMapper.updateById(user);
+        auditLogService.record("SYSTEM", "USER_ROLE_UPDATE", "SYS_USER", userId,
+                user.getUsername(), operatorId, "管理员调整用户角色",
+                "角色：" + (before == null ? "-" : before.getRoleName()),
+                "角色：" + target.getRoleName());
     }
 
     @Transactional

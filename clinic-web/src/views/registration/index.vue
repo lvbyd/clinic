@@ -201,21 +201,9 @@ onMounted(async () => {
 
 <template>
   <div class="registration-page">
-    <ol class="step-list" aria-label="挂号步骤">
-      <li :class="{ active: currentStep === 1, done: currentStep > 1 }">
-        <span>1</span><strong>选择患者</strong>
-      </li>
-      <li :class="{ active: currentStep === 2, done: currentStep > 2 }">
-        <span>2</span><strong>选择科室号源</strong>
-      </li>
-      <li :class="{ active: currentStep === 3 }">
-        <span>3</span><strong>确认挂号</strong>
-      </li>
-    </ol>
-
     <div class="workbench">
     <div class="col col-left">
-      <el-card shadow="never" class="panel">
+      <el-card shadow="never" class="panel" :class="{ 'is-current': currentStep === 1 }">
         <template #header>
           <div class="panel-header">
             <span><b>1</b> 选择患者</span>
@@ -254,7 +242,7 @@ onMounted(async () => {
     </div>
 
     <div class="col col-center">
-      <el-card shadow="never" class="panel">
+      <el-card shadow="never" class="panel" :class="{ 'is-current': currentStep === 2 }">
         <template #header>
           <div class="panel-header">
             <span><b>2</b> 选择科室号源</span>
@@ -324,12 +312,20 @@ onMounted(async () => {
         </template>
 
         <el-table v-loading="loadingList" :data="registrations" size="small">
-          <el-table-column prop="regNo" label="挂号单号" width="180" />
-          <el-table-column prop="patientName" label="患者" width="100" />
-          <el-table-column prop="deptName" label="科室" width="90" />
-          <el-table-column prop="doctorName" label="医生" width="90" />
-          <el-table-column prop="timeSlot" label="时段" width="120" />
-          <el-table-column label="挂号费" width="90">
+          <el-table-column label="患者" min-width="150">
+            <template #default="{ row }">
+              <strong class="secondary-strong">{{ row.patientName }}</strong>
+              <small class="patient-reg-no">{{ row.regNo }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column label="科室 / 医生" min-width="150">
+            <template #default="{ row }">
+              <span>{{ row.deptName }}</span>
+              <small>{{ row.doctorName }}</small>
+            </template>
+          </el-table-column>
+          <el-table-column prop="timeSlot" label="时段" min-width="110" />
+          <el-table-column label="挂号费" width="90" align="right">
             <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
           </el-table-column>
           <el-table-column label="状态" width="100">
@@ -339,8 +335,7 @@ onMounted(async () => {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="regTime" label="挂号时间" min-width="160" />
-          <el-table-column label="操作" width="90" fixed="right">
+          <el-table-column label="操作" width="96" fixed="right" align="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.visitStatus === 1"
@@ -359,7 +354,7 @@ onMounted(async () => {
     </div>
 
     <div class="col col-right">
-      <el-card shadow="never" class="panel confirm-panel" :class="{ ready: canSubmit }">
+      <el-card shadow="never" class="panel confirm-panel" :class="{ ready: canSubmit, 'is-current': currentStep === 3 }">
         <template #header><span><b>3</b> 确认挂号</span></template>
 
         <div class="confirm-block">
@@ -733,6 +728,11 @@ onMounted(async () => {
   place-items: center;
 }
 
+.panel.is-current {
+  border-color: #88b5ad;
+  box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.08);
+}
+
 .patient-item,
 .dept-card {
   min-height: 48px;
@@ -821,6 +821,13 @@ onMounted(async () => {
   font-weight: 700;
 }
 
+.confirm-panel :deep(.el-button--primary.is-disabled) {
+  color: var(--ink-muted);
+  background: #eef1ef;
+  border-color: #d7dfdc;
+  cursor: not-allowed;
+}
+
 .list-panel {
   opacity: 0.94;
 }
@@ -841,6 +848,14 @@ onMounted(async () => {
   margin-top: 3px;
   color: var(--ink-secondary);
   font-size: 13px;
+}
+
+.list-panel :deep(.el-table-fixed-column--right) {
+  background: #fff !important;
+}
+
+.list-panel :deep(.el-table__body-wrapper) {
+  overflow-x: auto;
 }
 
 @media (max-width: 1100px) {
@@ -905,6 +920,10 @@ onMounted(async () => {
   .panel-header {
     align-items: flex-start;
     flex-wrap: wrap;
+  }
+
+  .patient-reg-no {
+    display: none;
   }
 }
 </style>

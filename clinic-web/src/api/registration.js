@@ -1,7 +1,7 @@
 import request from '../utils/request'
 
 export const registrationApi = {
-  page: (params) => request.get('/registration/page', { params }),
+  page: (params, config = {}) => request.get('/registration/page', { params, ...config }),
   get: (id) => request.get(`/registration/${id}`),
   create: (data) => request.post('/registration', data),
   cancel: (id, reason) => request.put(`/registration/${id}/cancel`, null, { params: { reason } }),

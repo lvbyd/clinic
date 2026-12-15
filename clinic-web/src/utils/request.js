@@ -26,7 +26,9 @@ service.interceptors.response.use(
       if (body.code === 401) {
         redirectToLogin()
       }
-      ElMessage.error(body.msg || '请求失败')
+      if (!response.config?.silent) {
+        ElMessage.error(body.msg || '请求失败')
+      }
       return Promise.reject(new Error(body.msg || '请求失败'))
     }
     return body
@@ -36,7 +38,9 @@ service.interceptors.response.use(
       redirectToLogin()
     }
     const msg = error.response?.data?.msg || error.message || '网络异常'
-    ElMessage.error(msg)
+    if (!error.config?.silent) {
+      ElMessage.error(msg)
+    }
     return Promise.reject(error)
   }
 )

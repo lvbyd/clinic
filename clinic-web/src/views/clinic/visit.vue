@@ -3,10 +3,14 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clinicApi } from '../../api/clinic'
+import { examApi } from '../../api/exam'
+import request from '../../utils/request'
+import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const route = useRoute()
 const router = useRouter()
 const regId = Number(route.params.regId)
+const staffBadges = useStaffBadgesStore()
 
 const loading = ref(false)
 const starting = ref(false)
@@ -20,6 +24,11 @@ const rows = ref([])
 const medicineOptions = ref([])
 const medicinePool = reactive({})
 const searching = ref(false)
+const recordSaving = ref(false)
+const examItems = ref([])
+const selectedExams = ref([])
+const examOrders = ref([])
+const recordForm = reactive({ chiefComplaint: '', presentIllness: '', pastHistory: '', physicalExam: '', temperature: null, systolicBp: null, diastolicBp: null })
 
 const FREQUENCIES = [
   { value: 'qd', label: '每日一次' },
@@ -49,9 +58,38 @@ async function load() {
   loading.value = true
   try {
     detail.value = await clinicApi.visit(regId)
+    const record = detail.value?.medicalRecord
+    if (record) Object.assign(recordForm, { chiefComplaint: record.chiefComplaint || '', presentIllness: record.presentIllness || '', pastHistory: record.pastHistory || '', physicalExam: record.physicalExam || '', temperature: record.temperature, systolicBp: record.systolicBp, diastolicBp: record.diastolicBp })
+    examOrders.value = await examApi.byRegistration(regId).catch(() => [])
+    staffBadges.loadBadges({ force: true, withOldest: true })
   } finally {
     loading.value = false
   }
+}
+
+async function saveMedicalRecord() {
+  recordSaving.value = true
+  try {
+    await request.put('/record/draft', { regId, recordId: detail.value?.medicalRecord?.id, ...recordForm,
+      diagnosis: diagnosis.value, advice: advice.value, allergySnapshot: reg.value?.allergyHistory })
+    ElMessage.success('病历草稿已保存')
+    await load()
+  } finally { recordSaving.value = false }
+}
+
+async function orderExams() {
+  if (!selectedExams.value.length) return ElMessage.warning('请选择检查项目')
+  await examApi.create({ regId, recordId: detail.value?.medicalRecord?.id, itemIds: selectedExams.value })
+  ElMessage.success('检查单已开具，请引导患者缴费')
+  selectedExams.value = []
+  await load()
+}
+
+async function completeWithoutPrescription() {
+  await saveMedicalRecord()
+  await request.post(`/record/${regId}/complete`)
+  ElMessage.success('本次就诊已完成')
+  router.push('/clinic/queue')
 }
 
 async function searchMedicine(keyword) {
@@ -163,7 +201,7 @@ async function submit() {
 }
 
 onMounted(async () => {
-  await Promise.all([load(), searchMedicine('')])
+  await Promise.all([load(), searchMedicine(''), examApi.items().then(v => examItems.value = v || [])])
 })
 </script>
 
@@ -220,6 +258,22 @@ onMounted(async () => {
           </template>
 
           <el-form label-width="70px">
+            <el-form-item label="主诉">
+              <el-input v-model="recordForm.chiefComplaint" placeholder="如 咳嗽、发热 2 天" />
+            </el-form-item>
+            <el-form-item label="现病史">
+              <el-input v-model="recordForm.presentIllness" type="textarea" :rows="2" />
+            </el-form-item>
+            <el-form-item label="查体">
+              <el-input v-model="recordForm.physicalExam" type="textarea" :rows="2" />
+            </el-form-item>
+            <el-form-item label="生命体征">
+              <div class="vital-row">
+                <el-input-number v-model="recordForm.temperature" :precision="1" :step="0.1" placeholder="体温" controls-position="right" />
+                <el-input-number v-model="recordForm.systolicBp" placeholder="收缩压" controls-position="right" />
+                <el-input-number v-model="recordForm.diastolicBp" placeholder="舒张压" controls-position="right" />
+              </div>
+            </el-form-item>
             <el-form-item label="诊断" required class="diagnosis-field" :error="diagnosisError">
               <el-input
                 v-model="diagnosis"
@@ -235,6 +289,18 @@ onMounted(async () => {
               <el-input v-model="advice" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="如 多饮水，注意休息，症状加重及时复诊" />
             </el-form-item>
           </el-form>
+
+          <div class="exam-picker">
+            <strong>检查项目</strong>
+            <el-checkbox-group v-model="selectedExams">
+              <el-checkbox v-for="item in examItems" :key="item.id" :value="item.id">
+                {{ item.itemName }}（¥{{ Number(item.price).toFixed(2) }}）
+              </el-checkbox>
+            </el-checkbox-group>
+            <el-button v-permission="'exam:order'" @click="orderExams">开具所选检查</el-button>
+          </div>
+          <el-alert v-if="examOrders.length" type="info" :closable="false"
+            :title="`本挂号检查单：${examOrders.map(e => `${e.order.orderNo}（${e.order.status}）`).join('、')}`" />
 
           <div class="prescribe-head"><span>处方明细</span></div>
 
@@ -312,6 +378,8 @@ onMounted(async () => {
               <strong>处方合计 ¥{{ total.toFixed(2) }}</strong>
             </div>
             <div class="submit-actions">
+            <el-button v-permission="'record:edit'" :loading="recordSaving" @click="saveMedicalRecord">保存病历</el-button>
+            <el-button v-permission="'record:edit'" @click="completeWithoutPrescription">不开药完成就诊</el-button>
             <el-button v-permission="'clinic:prescribe'" @click="addRow">添加药品</el-button>
             <el-button
               v-permission="'clinic:prescribe'"
@@ -323,6 +391,11 @@ onMounted(async () => {
             </el-button>
             </div>
           </div>
+        </el-card>
+
+        <el-card v-else-if="visitStatus === 8" shadow="never">
+          <el-alert type="warning" :closable="false"
+            title="检查单尚未全部出具报告，患者当前处于待检查状态。报告完成后可继续开方或完成就诊。" />
         </el-card>
 
         <el-card v-else shadow="never">
@@ -584,6 +657,18 @@ onMounted(async () => {
 
 .field-invalid :deep(.el-select__wrapper) {
   box-shadow: 0 0 0 1px var(--el-color-danger) inset;
+}
+
+.vital-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.vital-row :deep(.el-input-number) { width: 128px; }
+.exam-picker {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  background: var(--bg-page);
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 
 .money {

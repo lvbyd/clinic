@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
 import serviceHallPhoto from '../../assets/images/generated/service-hall.jpg'
+import healthManagementPhoto from '../../assets/images/generated/health-management.jpg'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
@@ -220,7 +221,7 @@ function recentStatus(record) {
 <template>
   <div class="patient-home">
     <section class="home-hero" aria-labelledby="home-title">
-      <img :src="serviceHallPhoto" alt="" class="hero-image" />
+      <img :src="serviceHallPhoto" alt="护士为老年患者指引" class="hero-image" width="1600" height="685" loading="eager" decoding="async" />
       <div class="hero-mask" aria-hidden="true" />
       <div class="hero-copy">
         <p class="hero-date">{{ todayLabel }}</p>
@@ -385,6 +386,23 @@ function recentStatus(record) {
         <RouterLink to="/patient/hospital" class="secondary-action">查看到院指引</RouterLink>
       </aside>
     </div>
+
+    <section class="health-management-card" aria-labelledby="health-management-title">
+      <img
+        :src="healthManagementPhoto"
+        alt="护士为居民测量血压"
+        width="1600"
+        height="1066"
+        loading="lazy"
+        decoding="async"
+      />
+      <div class="health-management-copy">
+        <span>社区健康服务</span>
+        <h2 id="health-management-title">慢病健康管理</h2>
+        <p>血压、血糖定期随访，让异常变化更早被发现。</p>
+        <RouterLink to="/patient/hospital" class="secondary-action">了解健康服务</RouterLink>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -412,11 +430,13 @@ function recentStatus(record) {
 
 .hero-image {
   object-fit: cover;
-  object-position: 62% 48%;
+  object-position: center 32%;
 }
 
 .hero-mask {
-  background: rgba(10, 58, 53, 0.76);
+  right: auto;
+  width: min(62%, 780px);
+  background: linear-gradient(90deg, rgba(10, 58, 53, 0.84), rgba(10, 58, 53, 0.48) 70%, transparent);
 }
 
 .hero-copy {
@@ -982,6 +1002,58 @@ function recentStatus(record) {
   justify-self: start;
 }
 
+.health-management-card {
+  position: relative;
+  display: flex;
+  min-height: 250px;
+  margin-top: 24px;
+  overflow: hidden;
+  background: var(--patient-paper);
+  border: 1px solid var(--patient-line);
+  border-radius: var(--radius-card);
+  aspect-ratio: 21 / 9;
+}
+
+.health-management-card > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 72% center;
+}
+
+.health-management-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  width: 48%;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 28px 32px;
+  background: linear-gradient(90deg, rgba(255, 253, 248, 0.96), rgba(255, 253, 248, 0.78) 72%, transparent);
+}
+
+.health-management-copy > span {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.health-management-copy h2 {
+  margin: 6px 0 0;
+  color: var(--ink-primary);
+  font-size: 24px;
+}
+
+.health-management-copy p {
+  margin: 8px 0 16px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
 .patient-home a:focus-visible,
 .patient-home button:focus-visible {
   outline: 3px solid rgba(20, 107, 97, 0.34);
@@ -1008,6 +1080,10 @@ function recentStatus(record) {
   .home-hero {
     height: 256px;
     border-radius: 16px;
+  }
+
+  .hero-mask {
+    width: 82%;
   }
 
   .hero-copy {
@@ -1061,39 +1137,59 @@ function recentStatus(record) {
   }
 
   .quick-card {
-    grid-template-columns: 1fr auto;
-    min-height: 132px;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    gap: 8px 10px;
+    min-height: 0;
     padding: 14px;
   }
 
   .quick-icon {
+    position: static;
+    grid-row: 1;
+    grid-column: 1;
     width: 40px;
     height: 40px;
   }
 
   .quick-copy {
+    grid-row: 2;
     grid-column: 1 / -1;
   }
 
-  .quick-card {
-    padding-top: 44px;
-  }
-
-  .quick-icon {
-    position: absolute;
-    top: 12px;
-    left: 14px;
-  }
-
   .quick-arrow {
-    position: absolute;
-    top: 18px;
-    right: 14px;
+    position: static;
+    grid-row: 1;
+    grid-column: 3;
+    align-self: center;
+  }
+
+  .quick-badge {
+    top: 10px;
+    right: 42px;
   }
 
   .recent-card,
   .hospital-guide {
     padding: 18px;
+  }
+
+  .health-management-card {
+    min-height: 0;
+    flex-direction: column;
+    aspect-ratio: auto;
+  }
+
+  .health-management-card > img {
+    position: static;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+  }
+
+  .health-management-copy {
+    width: 100%;
+    padding: 20px;
+    background: var(--patient-paper);
   }
 
   .recent-record {
@@ -1119,10 +1215,6 @@ function recentStatus(record) {
 @media (max-width: 420px) {
   .hero-copy h1 {
     font-size: 29px;
-  }
-
-  .quick-copy small {
-    min-height: 58px;
   }
 
   .step-actions {

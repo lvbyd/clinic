@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { chargeApi } from '../../api/charge'
+import { paymentApi } from '../../api/payment'
+import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const pendingRef = ref()
 const recordRef = ref()
@@ -12,6 +14,8 @@ const route = useRoute()
 const tabNames = ['pending', 'records', 'refunds']
 const activeTab = ref(tabNames.includes(route.query.tab) ? route.query.tab : 'pending')
 const now = ref(new Date())
+const staffBadges = useStaffBadgesStore()
+const paymentVisible = ref(false), paymentRows = ref([]), paymentLoading = ref(false)
 let clockTimer
 
 const collectVisible = ref(false)
@@ -74,6 +78,11 @@ function openCollect(row) {
   collectVisible.value = true
 }
 
+async function openPayments(row) {
+  paymentVisible.value = true; paymentLoading.value = true
+  try { paymentRows.value = await paymentApi.byCharge(row.id) } finally { paymentLoading.value = false }
+}
+
 async function submitCollect() {
   collecting.value = true
   try {
@@ -83,6 +92,7 @@ async function submitCollect() {
     pendingRef.value?.load()
     recordRef.value?.load()
     await loadToday()
+    staffBadges.loadBadges({ force: true, withOldest: true })
   } finally {
     collecting.value = false
   }
@@ -101,6 +111,7 @@ async function refund(row) {
   ElMessage.success('退费成功，收费、处方、挂号和药品库存已同步')
   recordRef.value?.load()
   await loadToday()
+  staffBadges.loadBadges({ force: true, withOldest: true })
 }
 
 async function approveRequest(row) {
@@ -122,6 +133,7 @@ async function approveRequest(row) {
   refundReviewRef.value?.load()
   recordRef.value?.load()
   await loadToday()
+  staffBadges.loadBadges({ force: true, withOldest: true })
 }
 
 async function rejectRequest(row) {
@@ -140,6 +152,7 @@ async function rejectRequest(row) {
   ElMessage.success('申请已驳回，患者可修改原因后重新申请')
   refundReviewRef.value?.load()
   await loadToday()
+  staffBadges.loadBadges({ force: true, withOldest: true })
 }
 
 onMounted(() => {
@@ -287,8 +300,9 @@ onBeforeUnmount(() => {
                   <small v-else>{{ row.cashierName || '收费员待确认' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="118" fixed="right" align="right">
+              <el-table-column label="操作" width="164" fixed="right" align="right">
                 <template #default="{ row }">
+                  <el-button v-permission="'payment:view'" text @click="openPayments(row)">流水</el-button>
                   <el-button
                     v-if="row.payStatus === 2"
                     v-permission="'charge:refund'"
@@ -421,6 +435,15 @@ onBeforeUnmount(() => {
         <el-button type="primary" :loading="collecting" @click="submitCollect">确认收费</el-button>
       </template>
     </el-dialog>
+    <el-drawer v-model="paymentVisible" title="支付流水" size="620px">
+      <el-table v-loading="paymentLoading" :data="paymentRows">
+        <el-table-column prop="paidTime" label="时间" width="170" />
+        <el-table-column label="类型" width="80"><template #default="{ row }">{{ row.refundOfId ? '退款' : '支付' }}</template></el-table-column>
+        <el-table-column label="金额" align="right"><template #default="{ row }">¥{{ Number(row.amount).toFixed(2) }}</template></el-table-column>
+        <el-table-column label="渠道"><template #default="{ row }">{{ PAY_TYPES[row.channel] }}</template></el-table-column>
+        <el-table-column prop="remark" label="备注" />
+      </el-table>
+    </el-drawer>
   </div>
 </template>
 

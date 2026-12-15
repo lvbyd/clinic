@@ -6,6 +6,9 @@ import com.clinic.module.system.dto.SystemRoleVO;
 import com.clinic.module.system.dto.SystemUserVO;
 import com.clinic.module.system.dto.UpdateUserPasswordDTO;
 import com.clinic.module.system.dto.UpdateUserStatusDTO;
+import com.clinic.module.system.dto.SystemPermissionVO;
+import com.clinic.module.system.dto.SaveRolePermissionsDTO;
+import com.clinic.module.system.dto.UpdateUserRoleDTO;
 import com.clinic.module.system.service.SystemManageService;
 import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
@@ -44,6 +47,34 @@ public class SystemController {
     @GetMapping("/role/list")
     public Result<List<SystemRoleVO>> roles() {
         return Result.ok(service.roles());
+    }
+
+    @GetMapping("/permission/list")
+    public Result<List<SystemPermissionVO>> permissions() {
+        return Result.ok(service.permissions());
+    }
+
+    @GetMapping("/role/{id}/permissions")
+    public Result<List<Long>> rolePermissions(@PathVariable Long id) {
+        return Result.ok(service.rolePermissionIds(id));
+    }
+
+    @PutMapping("/role/{id}/permissions")
+    @PreAuthorize("hasAuthority('system:edit')")
+    public Result<Void> saveRolePermissions(@PathVariable Long id,
+                                            @Valid @RequestBody SaveRolePermissionsDTO dto,
+                                            @AuthenticationPrincipal LoginUser operator) {
+        service.saveRolePermissions(id, dto, operator.getId());
+        return Result.ok();
+    }
+
+    @PutMapping("/user/{id}/role")
+    @PreAuthorize("hasAuthority('system:edit')")
+    public Result<Void> updateUserRole(@PathVariable Long id,
+                                       @Valid @RequestBody UpdateUserRoleDTO dto,
+                                       @AuthenticationPrincipal LoginUser operator) {
+        service.updateUserRole(id, dto, operator.getId());
+        return Result.ok();
     }
 
     @PutMapping("/user/{id}/password")

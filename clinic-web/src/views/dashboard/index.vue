@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useUserStore } from '../../store/user'
+import { useStaffBadgesStore } from '../../store/staffBadges'
 import { registrationApi } from '../../api/registration'
 import { pharmacyApi } from '../../api/pharmacy'
 import { chargeApi } from '../../api/charge'
@@ -10,6 +11,7 @@ const AUTO_REFRESH_MS = 5 * 60 * 1000
 const PAGE_SIZE = 20
 
 const store = useUserStore()
+const staffBadges = useStaffBadgesStore()
 const loading = ref(true)
 const refreshing = ref(false)
 const hasLoaded = ref(false)
@@ -107,37 +109,34 @@ async function loadStockAlerts() {
   ready.stockAlerts = true
 }
 
-async function loadDashboard() {
+async function loadDashboard(force = false) {
   if (refreshing.value) return
   const initial = !hasLoaded.value
   if (initial) loading.value = true
   else refreshing.value = true
 
-  const jobs = []
-  const failed = []
-  function run(label, task) {
-    jobs.push((async () => {
-      try {
-        await task()
-        return true
-      } catch {
-        failed.push(label)
-        return false
-      }
-    })())
-  }
+  await staffBadges.loadBadges({ force, withOldest: true })
+  const counts = staffBadges.counts
+  const oldest = staffBadges.oldest
 
-  if (store.hasPerm('clinic:view')) run('候诊队列', loadRegistrationQueue)
-  if (store.hasPerm('charge:view')) {
-    run('待收费处方', loadPendingCharges)
-    run('退费审核', loadRefundReviews)
-  }
-  if (store.hasPerm('pharmacy:view')) run('待发药处方', loadPharmacyQueue)
-  if (store.hasPerm('stock:view')) run('库存预警', loadStockAlerts)
+  ready.registrationQueue = counts.waiting != null
+  ready.chargePending = counts.pendingCharge != null
+  ready.refundReviews = counts.pendingRefunds != null
+  ready.pharmacyPending = counts.dispense != null
+  ready.stockAlerts = counts.lowStock != null
 
-  const results = await Promise.all(jobs)
-  failedLabels.value = failed
-  if (results.some(Boolean)) {
+  data.registration.activeWaiting = Number(counts.waiting || 0)
+  data.registration.oldest = oldest.waiting
+  data.charge.pending = Number(counts.pendingCharge || 0)
+  data.charge.oldestPending = oldest.pendingCharge
+  data.charge.pendingRefunds = Number(counts.pendingRefunds || 0)
+  data.charge.oldestRefund = oldest.pendingRefunds
+  data.pharmacy.pending = Number(counts.dispense || 0)
+  data.pharmacy.oldest = oldest.dispense
+  data.pharmacy.lowStock = Number(counts.lowStock || 0)
+
+  failedLabels.value = [...staffBadges.failedLabels]
+  if (hasAnyData.value) {
     lastUpdated.value = new Date()
     now.value = new Date()
   }
@@ -350,6 +349,36 @@ const primaryDecision = computed(() => {
 const primaryTask = computed(() => primaryDecision.value?.task || null)
 const primaryReason = computed(() => primaryDecision.value?.reason || '')
 
+const orderedPendingTasks = computed(() => {
+  if (!primaryTask.value) return []
+  const rest = pendingTasks.value.filter((task) => task.key !== primaryTask.value.key)
+  const role = store.user?.roleCode
+  if (role === 'admin') {
+    rest.sort((a, b) => {
+      const age = ageMinutes(b.oldestAt) - ageMinutes(a.oldestAt)
+      return age || b.count - a.count || a.order - b.order
+    })
+  } else {
+    const priority = {
+      doctor: ['waiting'],
+      cashier: ['charge', 'refunds'],
+      pharmacist: ['dispense', 'stock']
+    }[role] || []
+    rest.sort((a, b) => priority.indexOf(a.key) - priority.indexOf(b.key))
+  }
+  return [primaryTask.value, ...rest]
+})
+
+const singleTaskOverview = computed(() => {
+  const items = []
+  if (ready.registrationQueue) items.push({ label: '候诊队列', value: `${data.registration.activeWaiting} 人` })
+  if (ready.chargePending) items.push({ label: '待收费处方', value: `${data.charge.pending} 张` })
+  if (ready.refundReviews) items.push({ label: '待审核退费', value: `${data.charge.pendingRefunds} 笔` })
+  if (ready.pharmacyPending) items.push({ label: '待发药处方', value: `${data.pharmacy.pending} 张` })
+  if (ready.stockAlerts) items.push({ label: '库存预警', value: `${data.pharmacy.lowStock} 种` })
+  return items
+})
+
 const roleShortcuts = computed(() => {
   const role = store.user?.roleCode
   const candidates = {
@@ -391,7 +420,7 @@ const pharmacistStockAlert = computed(() => {
           class="refresh-button"
           :disabled="loading || refreshing"
           aria-label="立即刷新工作台"
-          @click="loadDashboard"
+          @click="loadDashboard(true)"
         >
           <svg :class="{ spinning: refreshing }" viewBox="0 0 20 20" aria-hidden="true">
             <path d="M16.2 7.2A6.8 6.8 0 1 0 16.7 12" />
@@ -460,13 +489,16 @@ const pharmacistStockAlert = computed(() => {
         <div class="panel-heading">
           <div>
             <span>待办</span>
-            <h2 id="todo-title">未清空队列</h2>
+            <h2 id="todo-title">{{ pendingTasks.length > 1 ? '处理顺序' : '快捷入口与概览' }}</h2>
+            <p v-if="pendingTasks.length > 1" class="sort-note">
+              {{ store.user?.roleCode === 'admin' ? '按等待时长与积压量排序' : '按本岗位处理优先级排序' }}
+            </p>
           </div>
           <strong>{{ pendingTasks.length }} 项</strong>
         </div>
 
-        <ol v-if="pendingTasks.length" class="task-list">
-          <li v-for="(task, index) in pendingTasks" :key="task.key">
+        <ol v-if="pendingTasks.length > 1" class="task-list">
+          <li v-for="(task, index) in orderedPendingTasks" :key="task.key">
             <RouterLink :to="task.path" class="task-row">
               <span class="task-index">{{ String(index + 1).padStart(2, '0') }}</span>
               <span class="task-main">
@@ -481,6 +513,29 @@ const pharmacistStockAlert = computed(() => {
             </RouterLink>
           </li>
         </ol>
+
+        <div v-else-if="pendingTasks.length === 1" class="single-task-panel">
+          <div class="single-shortcuts">
+            <RouterLink
+              v-for="item in roleShortcuts"
+              :key="item.path"
+              :to="item.path"
+              class="secondary-action"
+            >
+              <span>{{ item.label }}</span>
+              <span aria-hidden="true">→</span>
+            </RouterLink>
+          </div>
+          <div v-if="singleTaskOverview.length" class="single-overview">
+            <span>当前概览</span>
+            <dl>
+              <div v-for="item in singleTaskOverview" :key="item.label">
+                <dt>{{ item.label }}</dt>
+                <dd>{{ item.value }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
 
         <div v-else class="todo-empty">
           <span aria-hidden="true">✓</span>
@@ -597,15 +652,15 @@ const pharmacistStockAlert = computed(() => {
   display: grid;
   grid-template-columns: minmax(360px, 0.92fr) minmax(440px, 1.08fr);
   gap: 16px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .primary-card {
   display: flex;
-  min-height: 390px;
+  min-height: 300px;
   flex-direction: column;
   align-items: flex-start;
-  padding: 28px 30px;
+  padding: 24px 28px;
   color: #f7fbf9;
   background: #173f3a;
   border-radius: 14px;
@@ -623,7 +678,7 @@ const pharmacistStockAlert = computed(() => {
 
 .primary-card h2 {
   max-width: 420px;
-  margin: 22px 0 0;
+  margin: 18px 0 0;
   overflow-wrap: anywhere;
   font-family: var(--el-font-family);
   font-size: clamp(25px, 2.7vw, 34px);
@@ -641,7 +696,7 @@ const pharmacistStockAlert = computed(() => {
 
 .primary-count strong {
   color: #b6dfd6;
-  font-size: clamp(62px, 7vw, 82px);
+  font-size: clamp(58px, 6.4vw, 72px);
   font-variant-numeric: tabular-nums;
   font-weight: 720;
   letter-spacing: -0.05em;
@@ -682,7 +737,7 @@ const pharmacistStockAlert = computed(() => {
 }
 
 .primary-card > .primary-action {
-  margin-top: auto;
+  margin-top: 20px;
 }
 
 .secondary-action {
@@ -761,7 +816,7 @@ const pharmacistStockAlert = computed(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: auto;
+  margin-top: 24px;
 }
 
 .is-clear .secondary-action {
@@ -818,6 +873,61 @@ const pharmacistStockAlert = computed(() => {
   background: var(--bg-subtle);
   border-radius: 999px;
   font-size: 12px;
+}
+
+.sort-note {
+  margin: 4px 0 0;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.single-task-panel {
+  display: grid;
+  gap: 20px;
+  margin-top: 18px;
+}
+
+.single-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.single-overview {
+  padding-top: 16px;
+  border-top: 1px solid var(--line-hairline);
+}
+
+.single-overview > span {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.single-overview dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.single-overview dl div {
+  padding: 10px 12px;
+  background: var(--bg-page);
+  border-radius: 9px;
+}
+
+.single-overview dt {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.single-overview dd {
+  margin: 4px 0 0;
+  color: var(--ink-primary);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .task-list {
@@ -991,7 +1101,7 @@ const pharmacistStockAlert = computed(() => {
 
   .primary-card,
   .todo-panel {
-    min-height: 340px;
+    min-height: 320px;
   }
 }
 

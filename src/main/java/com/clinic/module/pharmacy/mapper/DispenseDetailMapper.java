@@ -1,0 +1,1 @@
+package com.clinic.module.pharmacy.mapper; import com.baomidou.mybatisplus.core.mapper.BaseMapper; import com.clinic.module.pharmacy.entity.DispenseDetail; import org.apache.ibatis.annotations.Mapper; @Mapper public interface DispenseDetailMapper extends BaseMapper<DispenseDetail> {}

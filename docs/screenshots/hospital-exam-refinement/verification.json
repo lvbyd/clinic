@@ -1,0 +1,98 @@
+[
+  {
+    "name": "hospital",
+    "w": 1440,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医\n⌄",
+      "个人中心"
+    ],
+    "hero": 330,
+    "consultationImages": 1,
+    "buttons": 2,
+    "title": "社区医院门诊"
+  },
+  {
+    "name": "exams",
+    "w": 1440,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医\n⌄",
+      "个人中心"
+    ],
+    "hero": 260,
+    "consultationImages": 0,
+    "buttons": 0,
+    "title": "检查报告"
+  },
+  {
+    "name": "hospital",
+    "w": 1024,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医\n⌄",
+      "个人中心"
+    ],
+    "hero": 330,
+    "consultationImages": 1,
+    "buttons": 2,
+    "title": "社区医院门诊"
+  },
+  {
+    "name": "exams",
+    "w": 1024,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医\n⌄",
+      "个人中心"
+    ],
+    "hero": 260,
+    "consultationImages": 0,
+    "buttons": 0,
+    "title": "检查报告"
+  },
+  {
+    "name": "hospital",
+    "w": 390,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医 ⌄",
+      "个人中心"
+    ],
+    "hero": 509,
+    "consultationImages": 1,
+    "buttons": 2,
+    "title": "社区医院门诊"
+  },
+  {
+    "name": "exams",
+    "w": 390,
+    "overflow": false,
+    "nav": [
+      "首页",
+      "医院信息",
+      "在线挂号",
+      "我的就医 ⌄",
+      "个人中心"
+    ],
+    "hero": 180,
+    "consultationImages": 0,
+    "buttons": 0,
+    "title": "检查报告"
+  }
+]

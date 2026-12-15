@@ -8,6 +8,9 @@ import com.clinic.module.clinic.dto.PrescriptionVO;
 import com.clinic.module.clinic.dto.QueueVO;
 import com.clinic.module.clinic.dto.VisitVO;
 import com.clinic.module.clinic.service.ClinicService;
+import com.clinic.module.clinic.service.MyScheduleService;
+import com.clinic.module.clinic.dto.ScheduleDaySummaryVO;
+import com.clinic.module.clinic.dto.ScheduleDayVO;
 import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -29,9 +32,11 @@ import java.util.List;
 public class ClinicController {
 
     private final ClinicService service;
+    private final MyScheduleService scheduleService;
 
-    public ClinicController(ClinicService service) {
+    public ClinicController(ClinicService service, MyScheduleService scheduleService) {
         this.service = service;
+        this.scheduleService = scheduleService;
     }
 
     @GetMapping("/queue")
@@ -87,5 +92,31 @@ public class ClinicController {
     @PreAuthorize("hasAuthority('clinic:prescribe')")
     public Result<List<MedicineOptionVO>> medicines(@RequestParam(required = false) String keyword) {
         return Result.ok(service.medicines(keyword));
+    }
+
+    @GetMapping("/my-schedule/summary")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<List<ScheduleDaySummaryVO>> scheduleSummary(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+            @RequestParam(required = false) Long doctorId,
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(scheduleService.summary(startDate, endDate, doctorId, user));
+    }
+
+    @GetMapping("/my-schedule/day")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<ScheduleDayVO> scheduleDay(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) Long doctorId,
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(scheduleService.day(date, doctorId, user));
+    }
+
+    @GetMapping("/my-schedule/doctors")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<List<com.clinic.module.basic.entity.Employee>> scheduleDoctors(
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(scheduleService.doctors(user));
     }
 }

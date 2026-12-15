@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { pharmacyApi } from '../../api/pharmacy'
+import pharmacyPhoto from '../../assets/images/generated/pharmacy.jpg'
+import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const tableRef = ref()
 const drawerVisible = ref(false)
@@ -10,6 +12,7 @@ const detail = ref(null)
 const loadingDetail = ref(false)
 const dispensing = ref(false)
 const now = ref(new Date())
+const staffBadges = useStaffBadgesStore()
 let clockTimer
 
 const STATUS = {
@@ -78,6 +81,7 @@ async function doDispense() {
     ElMessage.success(`发药成功：${result.presNo}，共 ${result.itemCount} 种药品`)
     drawerVisible.value = false
     tableRef.value.load()
+    staffBadges.loadBadges({ force: true, withOldest: true })
   } finally {
     dispensing.value = false
   }
@@ -95,6 +99,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <div class="dispense-page">
+  <div class="dispense-banner">
+    <img :src="pharmacyPhoto" alt="药师核对药品" width="1600" height="900" loading="lazy" decoding="async" />
+    <strong>发药队列</strong>
+  </div>
   <TablePage
     ref="tableRef"
     :fetch="fetchData"
@@ -249,9 +258,15 @@ onBeforeUnmount(() => {
       </template>
     </div>
   </el-drawer>
+  </div>
 </template>
 
 <style scoped>
+.dispense-page { display:grid; gap:12px; }
+.dispense-banner { position:relative; height:132px; overflow:hidden; border-radius:var(--radius-card); border:1px solid var(--line); }
+.dispense-banner img { width:100%; height:100%; object-fit:cover; object-position:center 45%; }
+.dispense-banner strong { position:absolute; left:20px; bottom:18px; padding:6px 10px; color:#fff; background:rgba(8,42,38,.8); border-radius:999px; font-size:14px; }
+@media(max-width:680px){.dispense-banner{height:100px}}
 .primary-cell,
 .patient-title {
   display: flex;

@@ -1,0 +1,151 @@
+package com.clinic.module.exam.service;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.clinic.common.BizException;
+import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
+import com.clinic.module.charge.entity.Charge;
+import com.clinic.module.charge.mapper.ChargeMapper;
+import com.clinic.module.exam.dto.CreateExamOrderDTO;
+import com.clinic.module.exam.dto.ExamOrderVO;
+import com.clinic.module.exam.dto.RecordExamItemDTO;
+import com.clinic.module.exam.entity.ExamItem;
+import com.clinic.module.exam.entity.ExamOrder;
+import com.clinic.module.exam.entity.ExamOrderItem;
+import com.clinic.module.exam.mapper.ExamItemMapper;
+import com.clinic.module.exam.mapper.ExamOrderItemMapper;
+import com.clinic.module.exam.mapper.ExamOrderMapper;
+import com.clinic.module.payment.service.PaymentService;
+import com.clinic.module.record.entity.MedicalRecord;
+import com.clinic.module.record.mapper.MedicalRecordMapper;
+import com.clinic.module.registration.entity.Registration;
+import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.security.LoginUser;
+import com.clinic.module.basic.entity.Patient;
+import com.clinic.module.basic.mapper.PatientMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+@Service
+public class ExamService {
+    private final ExamItemMapper itemMapper;
+    private final ExamOrderMapper orderMapper;
+    private final ExamOrderItemMapper orderItemMapper;
+    private final MedicalRecordMapper recordMapper;
+    private final RegistrationMapper registrationMapper;
+    private final ChargeMapper chargeMapper;
+    private final PaymentService paymentService;
+    private final AuditLogService auditLogService;
+    private final PatientMapper patientMapper;
+
+    public ExamService(ExamItemMapper itemMapper, ExamOrderMapper orderMapper,
+                       ExamOrderItemMapper orderItemMapper, MedicalRecordMapper recordMapper,
+                       RegistrationMapper registrationMapper, ChargeMapper chargeMapper,
+                       PaymentService paymentService, AuditLogService auditLogService,
+                       PatientMapper patientMapper) {
+        this.itemMapper = itemMapper; this.orderMapper = orderMapper; this.orderItemMapper = orderItemMapper;
+        this.recordMapper = recordMapper; this.registrationMapper = registrationMapper;
+        this.chargeMapper = chargeMapper; this.paymentService = paymentService; this.auditLogService = auditLogService;
+        this.patientMapper = patientMapper;
+    }
+
+    @Transactional
+    public ExamOrderVO create(CreateExamOrderDTO dto, LoginUser user) {
+        Registration reg = registrationMapper.selectById(dto.regId());
+        if (reg == null || reg.getVisitStatus() == null || !(reg.getVisitStatus() == 2 || reg.getVisitStatus() == 8)) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "仅接诊中或待检查的挂号可开检查单");
+        }
+        List<ExamItem> items = itemMapper.selectBatchIds(dto.itemIds());
+        if (items.size() != dto.itemIds().stream().distinct().count()) throw new BizException(ErrorCode.BIZ_ERROR, "检查项目不存在");
+        BigDecimal total = items.stream().map(ExamItem::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        ExamOrder order = new ExamOrder();
+        order.setOrderNo("E" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + ThreadLocalRandom.current().nextInt(100, 999));
+        order.setRegId(dto.regId()); order.setRecordId(dto.recordId()); order.setPatientId(reg.getPatientId());
+        order.setDoctorId(reg.getDoctorId()); order.setTotalAmount(total); order.setStatus(1); order.setOrderedTime(LocalDateTime.now());
+        order.setCreateBy(user.getUsername()); orderMapper.insert(order);
+        List<ExamOrderItem> rows = new ArrayList<>();
+        for (ExamItem item : items) {
+            ExamOrderItem row = new ExamOrderItem(); row.setOrderId(order.getId()); row.setItemId(item.getId());
+            row.setItemName(item.getItemName()); row.setPrice(item.getPrice()); row.setUnit(item.getUnit());
+            row.setReferenceRange(item.getReferenceRange()); row.setStatus(1); row.setAbnormalFlag(0);
+            orderItemMapper.insert(row); rows.add(row);
+        }
+        registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate().eq(Registration::getId, reg.getId())
+                .eq(Registration::getVisitStatus, 2).set(Registration::getVisitStatus, 8));
+        auditLogService.record("EXAM", "ORDER", "EXAM_ORDER", order.getId(), order.getOrderNo(), user.getId(),
+                "医生开具检查单", "状态：无", "状态：待缴费；金额：" + total);
+        return new ExamOrderVO(order, rows);
+    }
+
+    @Transactional
+    public void pay(Long orderId, Integer payType, String idempotencyKey, LoginUser user) {
+        ExamOrder order = orderMapper.selectById(orderId);
+        if (order == null) throw new BizException(ErrorCode.NOT_FOUND, "检查单不存在");
+        if (order.getStatus() == 2 || order.getStatus() == 3 || order.getStatus() == 4) return;
+        if (order.getStatus() != 1) throw new BizException(ErrorCode.BIZ_ERROR, "检查单当前不可缴费");
+        Charge charge = new Charge(); charge.setChargeNo("CE" + order.getOrderNo()); charge.setPatientId(order.getPatientId());
+        charge.setRegId(order.getRegId()); charge.setExamOrderId(orderId); charge.setExamAmount(order.getTotalAmount());
+        charge.setRegFee(BigDecimal.ZERO); charge.setPresAmount(BigDecimal.ZERO); charge.setAmount(order.getTotalAmount());
+        charge.setPayType(payType == null ? 1 : payType); charge.setChannel(1); charge.setPayStatus(2);
+        charge.setCashierId(user.getId()); charge.setPayTime(LocalDateTime.now()); chargeMapper.insert(charge);
+        paymentService.record(charge.getId(), order.getPatientId(), order.getTotalAmount(), charge.getPayType(),
+                user.getId(), idempotencyKey == null ? "exam:" + orderId : idempotencyKey);
+        int changed = orderMapper.update(null, Wrappers.<ExamOrder>lambdaUpdate().eq(ExamOrder::getId, orderId)
+                .eq(ExamOrder::getStatus, 1).set(ExamOrder::getStatus, 2).set(ExamOrder::getPaidTime, LocalDateTime.now()));
+        if (changed == 0) throw new BizException(ErrorCode.BIZ_ERROR, "检查单状态已变化");
+    }
+
+    @Transactional
+    public void record(Long orderId, RecordExamItemDTO dto, LoginUser user) {
+        ExamOrder order = orderMapper.selectById(orderId);
+        if (order == null || order.getStatus() != 2) throw new BizException(ErrorCode.BIZ_ERROR, "仅待检查单可录入结果");
+        ExamOrderItem row = orderItemMapper.selectOne(Wrappers.<ExamOrderItem>lambdaQuery()
+                .eq(ExamOrderItem::getOrderId, orderId).eq(ExamOrderItem::getItemId, dto.itemId()).last("LIMIT 1"));
+        if (row == null) throw new BizException(ErrorCode.NOT_FOUND, "检查明细不存在");
+        row.setResultValue(dto.resultValue()); row.setResultUnit(dto.resultUnit()); row.setConclusion(dto.conclusion());
+        row.setAbnormalFlag(dto.abnormalFlag() == null ? inferAbnormal(row.getReferenceRange(), dto.resultValue()) : dto.abnormalFlag());
+        row.setExaminerId(user.getId()); row.setExaminedTime(LocalDateTime.now());
+        row.setReportedTime(LocalDateTime.now()); row.setStatus(3); orderItemMapper.updateById(row);
+        long remaining = orderItemMapper.selectCount(Wrappers.<ExamOrderItem>lambdaQuery().eq(ExamOrderItem::getOrderId, orderId).ne(ExamOrderItem::getStatus, 3));
+        if (remaining == 0) {
+            orderMapper.update(null, Wrappers.<ExamOrder>lambdaUpdate().eq(ExamOrder::getId, orderId)
+                    .eq(ExamOrder::getStatus, 2).set(ExamOrder::getStatus, 4).set(ExamOrder::getReportedTime, LocalDateTime.now()));
+            long waitingExams = orderMapper.selectCount(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getRegId, order.getRegId()).in(ExamOrder::getStatus, 2, 3));
+            if (waitingExams == 0) registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                    .eq(Registration::getId, order.getRegId()).eq(Registration::getVisitStatus, 8).set(Registration::getVisitStatus, 2));
+        }
+        auditLogService.record("EXAM", "REPORT", "EXAM_ORDER", orderId, order.getOrderNo(), user.getId(),
+                "检查项目出具报告", "状态：待检查", "结果：" + dto.resultValue() + dto.conclusion());
+    }
+
+    public List<ExamOrderVO> queue(Integer status) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(status != null, ExamOrder::getStatus, status).orderByAsc(ExamOrder::getOrderedTime)); }
+    public List<ExamOrderVO> byRegistration(Long regId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getRegId, regId).orderByDesc(ExamOrder::getId)); }
+    public List<ExamOrderVO> byPatient(Long patientId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getPatientId, patientId).orderByDesc(ExamOrder::getId)); }
+    public List<ExamOrderVO> myOrders(LoginUser user) {
+        Patient patient = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery().eq(Patient::getUserId, user.getId()).last("LIMIT 1"));
+        if (patient == null) throw new BizException(ErrorCode.FORBIDDEN, "患者档案未绑定");
+        return byPatient(patient.getId());
+    }
+    private List<ExamOrderVO> list(com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ExamOrder> wrapper) {
+        List<ExamOrder> orders = orderMapper.selectList(wrapper); if (orders.isEmpty()) return List.of();
+        Map<Long,List<ExamOrderItem>> items = orderItemMapper.selectList(Wrappers.<ExamOrderItem>lambdaQuery()
+                .in(ExamOrderItem::getOrderId, orders.stream().map(ExamOrder::getId).toList()))
+                .stream().collect(Collectors.groupingBy(ExamOrderItem::getOrderId));
+        return orders.stream().map(o -> new ExamOrderVO(o, items.getOrDefault(o.getId(), List.of()))).toList();
+    }
+    private int inferAbnormal(String range, String value) {
+        return ExamResultRules.inferAbnormal(range, value);
+    }
+}

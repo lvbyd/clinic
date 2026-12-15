@@ -25,6 +25,7 @@ public class Prescription {
     private Long patientId;
 
     private Long doctorId;
+    private Long recordId;
 
     private String diagnosis;
 

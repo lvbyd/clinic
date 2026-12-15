@@ -192,8 +192,10 @@ async function submitReset() {
 
         <div class="register-row">
           <span>首次使用患者服务？</span>
-          <router-link to="/register">创建患者账号</router-link>
-          <button type="button" @click="openReset">患者忘记密码</button>
+          <div class="register-links">
+            <router-link to="/register">创建患者账号</router-link>
+            <button type="button" @click="openReset">患者忘记密码</button>
+          </div>
         </div>
 
         <details v-if="demoMode" class="demo-drawer">
@@ -217,7 +219,7 @@ async function submitReset() {
       </section>
 
       <aside class="login-visual">
-        <img :src="loginVisual" alt="社区医院医护团队走过明亮走廊" />
+        <img :src="loginVisual" alt="社区门诊医护人员" width="1600" height="1066" loading="eager" decoding="async" />
         <div class="visual-overlay">
           <div class="visual-top">
             <span>社区卫生服务</span>
@@ -544,7 +546,7 @@ async function submitReset() {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 57% center;
+  object-position: 70% center;
   transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -794,11 +796,30 @@ async function submitReset() {
 }
 
 .visual-overlay {
-  background: rgba(11, 49, 45, 0.8);
+  background: linear-gradient(90deg, rgba(8, 42, 38, 0.9) 0%, rgba(8, 42, 38, 0.72) 38%, rgba(8, 42, 38, 0.18) 72%, rgba(8, 42, 38, 0.05) 100%);
 }
 
 .visual-copy h2 {
   font-size: clamp(25px, 3vw, 32px);
+}
+
+.login-visual {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.login-panel {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.visual-copy {
+  max-width: 46%;
+}
+
+.visual-services,
+.visual-top {
+  max-width: 48%;
 }
 
 .visual-copy p {
@@ -821,6 +842,35 @@ async function submitReset() {
   color: var(--ink-secondary);
   border-top: 1px solid var(--line);
   font-size: 13px;
+}
+
+.register-row {
+  align-items: center;
+}
+
+.register-links {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.register-links a,
+.register-links button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  line-height: 1.4;
+}
+
+@media (max-width: 720px) {
+  .register-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .register-links {
+    gap: 12px;
+  }
 }
 
 .demo-drawer summary {
@@ -876,6 +926,41 @@ async function submitReset() {
 
   .login-heading h1 {
     font-size: 24px;
+  }
+
+  .login-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .login-visual {
+    display: block;
+    order: -1;
+    min-height: 0;
+    height: 168px;
+  }
+
+  .visual-overlay {
+    padding: 18px 20px;
+    background: linear-gradient(90deg, rgba(8, 42, 38, 0.9), rgba(8, 42, 38, 0.55) 68%, rgba(8, 42, 38, 0.18));
+  }
+
+  .visual-top,
+  .visual-services,
+  .visual-foot,
+  .visual-copy p {
+    display: none;
+  }
+
+  .visual-copy {
+    max-width: 58%;
+    margin: auto 0;
+    padding: 0;
+  }
+
+  .visual-copy h2 {
+    font-size: 20px;
+    line-height: 1.3;
   }
 
   .demo-choices {

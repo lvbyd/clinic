@@ -3,6 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
+import careTeamPhoto from '../../assets/images/generated/care-team.jpg'
 
 const router = useRouter()
 const store = useUserStore()
@@ -69,13 +70,16 @@ async function submit() {
 <template>
   <div class="register-page">
     <div class="brand">
-      <h1>患者注册</h1>
-      <p>注册后可在手机上完成挂号、查看处方与在线缴费</p>
-      <ul>
+      <img :src="careTeamPhoto" alt="社区门诊医护人员" width="1600" height="1066" loading="eager" decoding="async" />
+      <div class="brand-copy">
+        <h1>患者注册</h1>
+        <p>注册后可在手机上完成挂号、查看处方与在线缴费</p>
+        <ul>
         <li>手机号作为登录账号</li>
         <li>身份证用于建立门诊档案，可与现场建档信息对应</li>
         <li>已有档案且尚未绑定账号时，姓名、手机号、身份证一致即可自动关联</li>
-      </ul>
+        </ul>
+      </div>
     </div>
 
     <el-card class="register-card">
@@ -130,6 +134,43 @@ async function submit() {
   margin: 0 0 12px;
 }
 
+.brand {
+  position: relative;
+  width: min(520px, 48vw);
+  min-height: 440px;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+}
+
+.brand > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% center;
+}
+
+.brand::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 42, 38, 0.9), rgba(8, 42, 38, 0.52) 62%, rgba(8, 42, 38, 0.08));
+  content: "";
+}
+
+.brand-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 58%;
+  padding: 32px;
+  color: #fff;
+}
+
+.brand-copy p,
+.brand-copy ul {
+  color: #e1efec;
+}
+
 .brand p {
   margin: 6px 0;
   color: #606266;
@@ -165,5 +206,31 @@ async function submit() {
 .login-row a {
   color: #409eff;
   text-decoration: none;
+}
+
+@media (max-width: 760px) {
+  .register-page {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .brand {
+    width: 100%;
+    min-height: 168px;
+  }
+
+  .brand-copy {
+    max-width: 70%;
+    padding: 20px;
+  }
+
+  .brand-copy ul {
+    display: none;
+  }
+
+  .register-card {
+    width: 100%;
+  }
 }
 </style>

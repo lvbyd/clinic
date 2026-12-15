@@ -35,6 +35,7 @@ const logVisible = ref(false)
 const logRows = ref([])
 const logLoading = ref(false)
 const logMed = ref(null)
+const traceVisible = ref(false), traceRows = ref([]), traceLoading = ref(false), traceBatch = ref('')
 
 const BATCH_STATE = { 1: '正常', 2: '近效期', 3: '已过期' }
 const LOG_TYPE = { 1: '入库', 2: '发药', 3: '退药', 4: '报损' }
@@ -127,6 +128,15 @@ async function openLogs(row) {
   } finally {
     logLoading.value = false
   }
+}
+
+async function openTrace(batchNo) {
+  traceBatch.value = batchNo; traceVisible.value = true; traceLoading.value = true
+  try {
+    traceRows.value = await pharmacyApi.trace?.(batchNo) || []
+  } catch {
+    traceRows.value = []
+  } finally { traceLoading.value = false }
 }
 
 onMounted(loadSummary)
@@ -225,9 +235,10 @@ onMounted(loadSummary)
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="90" align="right">
+        <el-table-column label="操作" width="140" align="right">
           <template #default="{ row }">
             <el-button v-permission="'stock:edit'" text type="primary" @click="openInbound(currentMed)">补货</el-button>
+            <el-button v-permission="'dispense:trace'" text @click="openTrace(row.batchNo)">追溯</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -272,6 +283,13 @@ onMounted(loadSummary)
         <el-table-column prop="remark" label="备注" min-width="160" />
       </el-table>
     </el-drawer>
+    <el-dialog v-model="traceVisible" :title="`批次追溯 · ${traceBatch}`" width="720px">
+      <el-table v-loading="traceLoading" :data="traceRows">
+        <el-table-column prop="presNo" label="处方号"/><el-table-column prop="patientName" label="患者"/>
+        <el-table-column prop="patientPhone" label="手机号"/><el-table-column prop="quantity" label="发药数量"/>
+        <el-table-column prop="returnedQuantity" label="退回数量"/><el-table-column prop="dispensedTime" label="发药时间"/>
+      </el-table>
+    </el-dialog>
   </div>
 </template>
 

@@ -28,6 +28,9 @@ import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.security.LoginUser;
+import com.clinic.module.record.entity.MedicalRecord;
+import com.clinic.module.record.mapper.MedicalRecordMapper;
+import com.clinic.module.record.service.MedicalRecordService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -60,11 +63,14 @@ public class ClinicService {
     private final DepartmentMapper departmentMapper;
     private final MedicineMapper medicineMapper;
     private final ScheduleMapper scheduleMapper;
+    private final MedicalRecordMapper recordMapper;
+    private final MedicalRecordService recordService;
 
     public ClinicService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                          RegistrationMapper registrationMapper, PatientMapper patientMapper,
                          EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
-                         MedicineMapper medicineMapper, ScheduleMapper scheduleMapper) {
+                         MedicineMapper medicineMapper, ScheduleMapper scheduleMapper,
+                         MedicalRecordMapper recordMapper, MedicalRecordService recordService) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.registrationMapper = registrationMapper;
@@ -73,20 +79,28 @@ public class ClinicService {
         this.departmentMapper = departmentMapper;
         this.medicineMapper = medicineMapper;
         this.scheduleMapper = scheduleMapper;
+        this.recordMapper = recordMapper;
+        this.recordService = recordService;
     }
 
     public IPage<QueueVO> queue(long page, long size, Integer visitStatus, Long deptId,
                                 LocalDate date, LoginUser user) {
         Long selfDoctor = doctorIdOf(user);
         var wrapper = Wrappers.<Registration>lambdaQuery();
+        LocalDate day = date == null ? LocalDate.now() : date;
+        var scheduleQuery = Wrappers.<Schedule>lambdaQuery().eq(Schedule::getWorkDate, day);
+        if (selfDoctor != null) {
+            scheduleQuery.eq(Schedule::getDoctorId, selfDoctor);
+        }
+        List<Long> dayScheduleIds = scheduleMapper.selectList(scheduleQuery).stream()
+                .map(Schedule::getId).toList();
         if (visitStatus != null) {
             wrapper.eq(Registration::getVisitStatus, visitStatus);
         } else {
             wrapper.in(Registration::getVisitStatus, 1, 2);
         }
-        LocalDate day = date == null ? LocalDate.now() : date;
-        LocalDateTime start = day.atStartOfDay();
-        wrapper.ge(Registration::getRegTime, start).lt(Registration::getRegTime, start.plusDays(1));
+        wrapper.in(Registration::getScheduleId,
+                dayScheduleIds.isEmpty() ? List.of(-1L) : dayScheduleIds);
         if (deptId != null) {
             wrapper.eq(Registration::getDeptId, deptId);
         }
@@ -127,7 +141,8 @@ public class ClinicService {
                 .eq(Prescription::getPatientId, reg.getPatientId())
                 .orderByDesc(Prescription::getId)
                 .last("LIMIT 5"));
-        return new VisitVO(queue, load(recent));
+        return new VisitVO(queue, load(recent), recordService.current(regId, user),
+                recordService.recentForDoctor(reg.getPatientId(), user));
     }
 
     @Transactional
@@ -147,6 +162,7 @@ public class ClinicService {
         if (registrationMapper.update(null, update) == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变更，请刷新后重试");
         }
+        recordService.ensureDraft(regId, user);
     }
 
     @Transactional
@@ -208,11 +224,26 @@ public class ClinicService {
         pres.setRegId(reg.getId());
         pres.setPatientId(reg.getPatientId());
         pres.setDoctorId(reg.getDoctorId());
+        MedicalRecord record = recordMapper.selectOne(Wrappers.<MedicalRecord>lambdaQuery()
+                .eq(MedicalRecord::getRegId, reg.getId()).last("LIMIT 1"));
+        if (record == null) {
+            recordService.ensureDraft(reg.getId(), user);
+            record = recordMapper.selectOne(Wrappers.<MedicalRecord>lambdaQuery()
+                    .eq(MedicalRecord::getRegId, reg.getId()).last("LIMIT 1"));
+        }
+        pres.setRecordId(record == null ? null : record.getId());
         pres.setDiagnosis(dto.diagnosis());
         pres.setAdvice(dto.advice());
         pres.setTotalAmount(total.setScale(2, RoundingMode.HALF_UP));
         pres.setStatus(1);
         presMapper.insert(pres);
+        if (record != null) {
+            record.setDiagnosis(dto.diagnosis());
+            record.setAdvice(dto.advice());
+            record.setStatus(2);
+            record.setSignedTime(LocalDateTime.now());
+            recordMapper.updateById(record);
+        }
 
         for (PrescriptionItem item : items) {
             item.setPresId(pres.getId());
