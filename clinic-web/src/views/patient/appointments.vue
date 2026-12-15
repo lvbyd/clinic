@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
+import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { patientApi } from '../../api/patient'
 
 const router = useRouter()
@@ -13,7 +14,8 @@ const STATUS = {
   2: { text: '接诊中', type: 'primary' },
   3: { text: '已开方', type: 'success' },
   4: { text: '已完成', type: 'info' },
-  5: { text: '已退号', type: 'danger' }
+  5: { text: '已退号', type: 'danger' },
+  6: { text: '已退费', type: 'danger' }
 }
 
 function fetchData(params) {
@@ -44,13 +46,22 @@ function goPrescriptions() {
 </script>
 
 <template>
-  <TablePage
-    ref="tableRef"
-    title="我的挂号"
-    :fetch="fetchData"
-    :show-keyword="false"
-    :show-status="false"
-  >
+  <div class="patient-appointments">
+    <PatientPageIntro
+      eyebrow="Visits"
+      title="我的挂号"
+      description="查看候诊状态、就诊时间与历史记录。待接诊的挂号可以在这里申请退号。"
+    >
+      <el-button @click="router.push('/patient/prescriptions')">查看缴费取药</el-button>
+    </PatientPageIntro>
+
+    <TablePage
+      ref="tableRef"
+      title="挂号记录"
+      :fetch="fetchData"
+      :show-keyword="false"
+      :show-status="false"
+    >
     <template #toolbar>
       <el-button type="primary" @click="router.push('/patient/booking')">在线挂号</el-button>
     </template>
@@ -63,6 +74,7 @@ function goPrescriptions() {
           <el-option label="已开方" :value="3" />
           <el-option label="已完成" :value="4" />
           <el-option label="已退号" :value="5" />
+          <el-option label="已退费" :value="6" />
         </el-select>
       </el-form-item>
     </template>
@@ -91,15 +103,21 @@ function goPrescriptions() {
             <el-button v-if="row.visitStatus === 1" link type="danger" @click="cancel(row)">
               退号
             </el-button>
-            <el-button v-if="row.visitStatus >= 3 && row.visitStatus <= 4" link type="primary" @click="goPrescriptions">
+            <el-button
+              v-if="[3, 4, 6].includes(row.visitStatus)"
+              link
+              type="primary"
+              @click="goPrescriptions"
+            >
               查看处方
             </el-button>
-            <span v-if="row.visitStatus === 2 || row.visitStatus === 5" class="muted">—</span>
+            <span v-if="[2, 5].includes(row.visitStatus)" class="muted">—</span>
           </template>
         </el-table-column>
       </el-table>
     </template>
-  </TablePage>
+    </TablePage>
+  </div>
 </template>
 
 <style scoped>

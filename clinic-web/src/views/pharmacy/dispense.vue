@@ -43,7 +43,7 @@ async function doDispense() {
     return
   }
   const confirm = await ElMessageBox.confirm(
-    `确认发药：${detail.value.patientName} / ${detail.value.presNo}？发药后不可撤销。`,
+    `确认发药：${detail.value.patientName} / ${detail.value.presNo}？退药时药品将按本次发药批次回补。`,
     '发药确认',
     { type: 'warning' }
   ).catch(() => false)
@@ -69,6 +69,7 @@ async function doDispense() {
         <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
           <el-option label="已缴费（待发药）" :value="2" />
           <el-option label="已发药" :value="3" />
+          <el-option label="已退药" :value="4" />
         </el-select>
       </el-form-item>
     </template>

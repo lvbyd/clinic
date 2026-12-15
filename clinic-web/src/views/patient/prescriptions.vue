@@ -1,24 +1,37 @@
 <script setup>
 import { onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
+import PatientPageIntro from '../../components/PatientPageIntro.vue'
 
+const router = useRouter()
 const activeTab = ref('pending')
 const pending = ref([])
 const prescriptions = ref([])
 const charges = ref([])
 const loading = ref(false)
+const presPage = ref(1)
+const presSize = ref(10)
+const presTotal = ref(0)
+const chargePage = ref(1)
+const chargeSize = ref(10)
+const chargeTotal = ref(0)
 
 const payVisible = ref(false)
 const paying = ref(false)
 const current = ref(null)
 const payType = ref(1)
+const refundVisible = ref(false)
+const refunding = ref(false)
+const refundCharge = ref(null)
+const refundReason = ref('')
 
 const PRES_STATUS = {
   1: { text: '待缴费', type: 'warning' },
-  2: { text: '已缴费', type: 'primary' },
-  3: { text: '已发药', type: 'success' },
-  4: { text: '已退', type: 'info' }
+  2: { text: '已缴费 · 待取药', type: 'primary' },
+  3: { text: '已取药', type: 'success' },
+  4: { text: '已退费', type: 'info' }
 }
 
 const PAY_TYPES = { 1: '现金', 2: '微信', 3: '支付宝', 4: '医保' }
@@ -26,6 +39,17 @@ const PAY_STATUS = {
   1: { text: '未支付', type: 'info' },
   2: { text: '已支付', type: 'success' },
   3: { text: '已退款', type: 'danger' }
+}
+const PICKUP_STATUS = {
+  1: { text: '尚未缴费', type: 'warning' },
+  2: { text: '待取药', type: 'primary' },
+  3: { text: '已取药', type: 'success' },
+  4: { text: '已退费', type: 'info' }
+}
+const REFUND_REQUEST_STATUS = {
+  1: { text: '待审核', type: 'warning' },
+  2: { text: '审核通过', type: 'success' },
+  3: { text: '已驳回', type: 'danger' }
 }
 
 async function loadPending() {
@@ -37,24 +61,43 @@ async function loadPending() {
   }
 }
 
-async function loadPrescriptions() {
+async function loadPrescriptions(page = presPage.value) {
   loading.value = true
   try {
-    const data = await patientApi.prescriptions({ page: 1, size: 20 })
+    presPage.value = page
+    const data = await patientApi.prescriptions({ page: page, size: presSize.value })
     prescriptions.value = data?.records || []
+    presTotal.value = Number(data?.total || 0)
   } finally {
     loading.value = false
   }
 }
 
-async function loadCharges() {
+function changePresSize(size) {
+  presSize.value = size
+  loadPrescriptions(1)
+}
+
+async function loadCharges(page = chargePage.value) {
   loading.value = true
   try {
-    const data = await patientApi.charges({ page: 1, size: 20 })
+    chargePage.value = page
+    const data = await patientApi.charges({ page: page, size: chargeSize.value })
     charges.value = data?.records || []
+    chargeTotal.value = Number(data?.total || 0)
   } finally {
     loading.value = false
   }
+}
+
+function changeChargeSize(size) {
+  chargeSize.value = size
+  loadCharges(1)
+}
+
+async function refreshStatuses() {
+  await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
+  ElMessage.success('取药与退款状态已刷新')
 }
 
 function openPay(pres) {
@@ -70,11 +113,43 @@ async function submitPay() {
   paying.value = true
   try {
     await patientApi.pay({ presId: current.value.presId, payType: payType.value })
-    ElMessage.success(`缴费成功，共 ¥${Number(current.value.totalAmount).toFixed(2)}，请到药房取药`)
+    ElMessage.success(`缴费成功，共 ¥${Number(current.value.totalAmount).toFixed(2)}，当前状态为待取药`)
     payVisible.value = false
+    activeTab.value = 'all'
     await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
   } finally {
     paying.value = false
+  }
+}
+
+function canApplyRefund(row) {
+  return row.payStatus === 2
+    && [2, 3].includes(row.presStatus)
+    && (!row.refundRequest || row.refundRequest.status === 3)
+}
+
+function openRefund(row) {
+  refundCharge.value = row
+  refundReason.value = ''
+  refundVisible.value = true
+}
+
+async function submitRefund() {
+  if (!refundCharge.value || !refundReason.value.trim()) {
+    ElMessage.warning('请填写退费原因')
+    return
+  }
+  refunding.value = true
+  try {
+    await patientApi.createRefundRequest({
+      chargeId: refundCharge.value.id,
+      reason: refundReason.value.trim()
+    })
+    ElMessage.success('退费申请已提交，请等待工作人员审核')
+    refundVisible.value = false
+    await loadCharges()
+  } finally {
+    refunding.value = false
   }
 }
 
@@ -90,7 +165,20 @@ watch(activeTab, (tab) => {
 </script>
 
 <template>
-  <el-tabs v-model="activeTab">
+  <div class="patient-prescriptions">
+    <PatientPageIntro
+      eyebrow="Pharmacy"
+      title="缴费与取药"
+      description="待缴费处方可以直接在线处理；已缴费处方会显示取药状态，符合条件的收费单可申请退费审核。"
+    >
+      <el-button type="primary" plain @click="router.push('/patient/slips')">
+        医生处方单
+      </el-button>
+      <el-button @click="router.push('/patient/appointments')">我的挂号</el-button>
+      <el-button @click="refreshStatuses">刷新状态</el-button>
+    </PatientPageIntro>
+
+    <el-tabs v-model="activeTab">
     <el-tab-pane label="待缴费" name="pending">
       <div v-loading="loading">
         <el-empty v-if="!pending.length" description="没有待缴费的处方" :image-size="80" />
@@ -121,82 +209,155 @@ watch(activeTab, (tab) => {
 
     <el-tab-pane label="全部处方" name="all">
       <div v-loading="loading">
+        <el-alert
+          type="info"
+          :closable="false"
+          title="缴费成功后显示“待取药”；药房完成发药后自动变为“已取药”。"
+          style="margin-bottom: 12px"
+        />
         <el-empty v-if="!prescriptions.length" description="暂无处方记录" :image-size="80" />
-        <el-table v-else :data="prescriptions" border size="small">
-          <el-table-column type="expand">
-            <template #default="{ row }">
-              <div class="expand">
-                <div class="muted">医嘱：{{ row.advice || '无' }}</div>
-                <el-table :data="row.items" border size="small" style="margin-top: 8px">
-                  <el-table-column prop="medicineName" label="药品" min-width="150" />
-                  <el-table-column prop="spec" label="规格" width="120" />
-                  <el-table-column prop="quantity" label="数量" width="80" />
-                  <el-table-column prop="dosage" label="用法" width="110" />
-                  <el-table-column prop="frequency" label="频次" width="90" />
-                  <el-table-column prop="days" label="天数" width="80" />
-                  <el-table-column label="小计" width="100">
-                    <template #default="{ row: item }">¥{{ Number(item.subtotal).toFixed(2) }}</template>
-                  </el-table-column>
-                </el-table>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="presNo" label="处方号" width="180" />
-          <el-table-column prop="diagnosis" label="诊断" min-width="150" />
-          <el-table-column label="金额" width="110">
-            <template #default="{ row }">
-              <span class="money">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="PRES_STATUS[row.status]?.type" size="small">
-                {{ PRES_STATUS[row.status]?.text }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="createTime" label="开方时间" width="170" />
-          <el-table-column label="操作" width="100">
-            <template #default="{ row }">
-              <el-button v-if="row.status === 1" link type="primary" @click="openPay(row)">去缴费</el-button>
-              <span v-else class="muted">—</span>
-            </template>
-          </el-table-column>
-        </el-table>
+        <template v-else>
+          <el-table :data="prescriptions" border size="small">
+            <el-table-column type="expand">
+              <template #default="{ row }">
+                <div class="expand">
+                  <div class="muted">医嘱：{{ row.advice || '无' }}</div>
+                  <el-table :data="row.items" border size="small" style="margin-top: 8px">
+                    <el-table-column prop="medicineName" label="药品" min-width="150" />
+                    <el-table-column prop="spec" label="规格" width="120" />
+                    <el-table-column prop="quantity" label="数量" width="80" />
+                    <el-table-column prop="dosage" label="用法" width="110" />
+                    <el-table-column prop="frequency" label="频次" width="90" />
+                    <el-table-column prop="days" label="天数" width="80" />
+                    <el-table-column label="小计" width="100">
+                      <template #default="{ row: item }">
+                        ¥{{ Number(item.subtotal).toFixed(2) }}
+                      </template>
+                    </el-table-column>
+                  </el-table>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="presNo" label="处方号" width="180" />
+            <el-table-column prop="diagnosis" label="诊断" min-width="150" />
+            <el-table-column label="金额" width="110">
+              <template #default="{ row }">
+                <span class="money">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="缴费与取药状态" width="160">
+              <template #default="{ row }">
+                <el-tag :type="PRES_STATUS[row.status]?.type" size="small">
+                  {{ PRES_STATUS[row.status]?.text }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="createTime" label="开方时间" width="170" />
+            <el-table-column label="操作" width="100">
+              <template #default="{ row }">
+                <el-button v-if="row.status === 1" link type="primary" @click="openPay(row)">
+                  去缴费
+                </el-button>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="presPage"
+            v-model:page-size="presSize"
+            class="pagination"
+            background
+            layout="total, sizes, prev, pager, next"
+            :page-sizes="[10, 20, 50]"
+            :total="presTotal"
+            @current-change="loadPrescriptions"
+            @size-change="changePresSize"
+          />
+        </template>
       </div>
     </el-tab-pane>
 
     <el-tab-pane label="缴费记录" name="charges">
       <div v-loading="loading">
+        <el-alert
+          type="info"
+          :closable="false"
+          title="退费申请提交后需等待工作人员审核；审核通过后系统同步办理退药、退款和状态更新。"
+          style="margin-bottom: 12px"
+        />
         <el-empty v-if="!charges.length" description="暂无缴费记录" :image-size="80" />
-        <el-table v-else :data="charges" border size="small">
-          <el-table-column prop="chargeNo" label="收费单号" width="190" />
-          <el-table-column label="金额" width="110">
-            <template #default="{ row }">
-              <span class="money">¥{{ Number(row.amount).toFixed(2) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="支付方式" width="100">
-            <template #default="{ row }">{{ PAY_TYPES[row.payType] }}</template>
-          </el-table-column>
-          <el-table-column label="渠道" width="90">
-            <template #default="{ row }">{{ row.channel === 2 ? '自助' : '窗口' }}</template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="PAY_STATUS[row.payStatus]?.type" size="small">
-                {{ PAY_STATUS[row.payStatus]?.text }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="payTime" label="缴费时间" width="170" />
-          <el-table-column prop="refundReason" label="退费原因" min-width="140">
-            <template #default="{ row }">{{ row.refundReason || '—' }}</template>
-          </el-table-column>
-        </el-table>
+        <template v-else>
+          <el-table :data="charges" border size="small">
+            <el-table-column prop="chargeNo" label="收费单号" width="190" />
+            <el-table-column label="金额" width="100">
+              <template #default="{ row }">
+                <span class="money">¥{{ Number(row.amount).toFixed(2) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="缴费状态" width="100">
+              <template #default="{ row }">
+                <el-tag :type="PAY_STATUS[row.payStatus]?.type" size="small">
+                  {{ PAY_STATUS[row.payStatus]?.text }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="取药状态" width="110">
+              <template #default="{ row }">
+                <el-tag :type="PICKUP_STATUS[row.presStatus]?.type" size="small">
+                  {{ PICKUP_STATUS[row.presStatus]?.text || '—' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="退款审核" min-width="190">
+              <template #default="{ row }">
+                <template v-if="row.refundRequest">
+                  <el-tag
+                    :type="REFUND_REQUEST_STATUS[row.refundRequest.status]?.type"
+                    size="small"
+                  >
+                    {{ REFUND_REQUEST_STATUS[row.refundRequest.status]?.text }}
+                  </el-tag>
+                  <div class="muted">申请原因：{{ row.refundRequest.reason }}</div>
+                  <div v-if="row.refundRequest.reviewRemark" class="muted">
+                    审核意见：{{ row.refundRequest.reviewRemark }}
+                  </div>
+                </template>
+                <span v-else class="muted">
+                  {{ row.payStatus === 3 ? row.refundReason || '已退款' : '未申请' }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="payTime" label="缴费时间" width="170" />
+            <el-table-column label="操作" width="120" fixed="right">
+              <template #default="{ row }">
+                <el-button
+                  v-if="canApplyRefund(row)"
+                  link
+                  type="danger"
+                  @click="openRefund(row)"
+                >
+                  {{ row.refundRequest?.status === 3 ? '重新申请' : '申请退费' }}
+                </el-button>
+                <span v-else-if="row.refundRequest?.status === 1" class="muted">等待审核</span>
+                <span v-else class="muted">—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination
+            v-model:current-page="chargePage"
+            v-model:page-size="chargeSize"
+            class="pagination"
+            background
+            layout="total, sizes, prev, pager, next"
+            :page-sizes="[10, 20, 50]"
+            :total="chargeTotal"
+            @current-change="loadCharges"
+            @size-change="changeChargeSize"
+          />
+        </template>
       </div>
     </el-tab-pane>
-  </el-tabs>
+    </el-tabs>
 
   <el-dialog v-model="payVisible" title="在线缴费" width="460px">
     <template v-if="current">
@@ -226,6 +387,44 @@ watch(activeTab, (tab) => {
       <el-button type="primary" :loading="paying" @click="submitPay">确认支付</el-button>
     </template>
   </el-dialog>
+
+  <el-dialog v-model="refundVisible" title="申请退费" width="500px">
+    <template v-if="refundCharge">
+      <el-alert
+        type="warning"
+        :closable="false"
+        :title="refundCharge.presStatus === 3
+          ? '药品已取走。审核通过后，系统将按原发药批次办理退药并退款。'
+          : '药品尚未领取。审核通过后，系统将直接办理退款并取消后续取药。'"
+        style="margin-bottom: 14px"
+      />
+      <el-descriptions :column="1" border>
+        <el-descriptions-item label="收费单号">{{ refundCharge.chargeNo }}</el-descriptions-item>
+        <el-descriptions-item label="退费金额">
+          <span class="money">¥{{ Number(refundCharge.amount).toFixed(2) }}</span>
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-form label-position="top" style="margin-top: 14px">
+        <el-form-item label="申请原因">
+          <el-input
+            v-model="refundReason"
+            type="textarea"
+            :rows="3"
+            maxlength="255"
+            show-word-limit
+            placeholder="请说明取消或退药退费的原因"
+          />
+        </el-form-item>
+      </el-form>
+    </template>
+    <template #footer>
+      <el-button @click="refundVisible = false">取消</el-button>
+      <el-button type="primary" :loading="refunding" @click="submitRefund">
+        提交审核
+      </el-button>
+    </template>
+  </el-dialog>
+  </div>
 </template>
 
 <style scoped>
@@ -285,5 +484,49 @@ watch(activeTab, (tab) => {
 
 .expand {
   padding: 8px 16px;
+}
+
+.pagination {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.patient-prescriptions {
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .patient-prescriptions :deep(.el-tabs__nav-wrap) {
+    overflow-x: auto;
+  }
+
+  .patient-prescriptions :deep(.el-tabs__nav-prev),
+  .patient-prescriptions :deep(.el-tabs__nav-next) {
+    display: none;
+  }
+
+  .patient-prescriptions :deep(.el-tabs__nav-wrap.is-scrollable) {
+    padding-inline: 0;
+  }
+
+  .pending-list {
+    grid-template-columns: 1fr;
+  }
+
+  .pending-card .head,
+  .foot {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .pending-card .muted {
+    display: block;
+    margin: 4px 0 0;
+  }
+
+  .foot .el-button {
+    width: 100%;
+  }
 }
 </style>

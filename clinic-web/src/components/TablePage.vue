@@ -104,25 +104,67 @@ defineExpose({ load, search, reset })
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
 }
 
 .title {
-  font-size: 15px;
-  font-weight: 600;
+  color: var(--ink-primary);
+  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
 }
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .search-bar {
-  margin-bottom: 4px;
+  margin-bottom: 14px;
+  padding: 14px 14px 0;
+  background: #f1f5f3;
+  border: 1px solid #e0e8e4;
+  border-radius: 12px;
+}
+
+.search-bar :deep(.el-form-item) {
+  margin-bottom: 14px;
 }
 
 .pager {
   display: flex;
   justify-content: flex-end;
-  margin-top: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-hairline);
+}
+
+@media (max-width: 720px) {
+  .header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .toolbar {
+    width: 100%;
+  }
+
+  .search-bar {
+    padding: 12px 12px 0;
+  }
+
+  .search-bar :deep(.el-form-item),
+  .search-bar :deep(.el-input),
+  .search-bar :deep(.el-select) {
+    width: 100% !important;
+    margin-right: 0;
+  }
+
+  .pager {
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
 }
 </style>

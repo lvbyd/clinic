@@ -1,0 +1,379 @@
+:root {
+  --bg-page: #f5f6f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eef1ef;
+  --bg-accent-soft: #eef7f5;
+
+  --ink-primary: #182224;
+  --ink-secondary: #4c5d60;
+  --ink-muted: #7b8c8e;
+
+  --line-hairline: #e2e7e5;
+  --line-strong: #cbd5d2;
+
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #ccfbf1;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --shadow-card: 0 1px 2px rgba(24, 34, 36, 0.04);
+  --shadow-lift: 0 10px 26px rgba(24, 34, 36, 0.08);
+
+  --patient-canvas: #f3f1e9;
+  --patient-paper: #fffdf8;
+  --patient-ink: #173832;
+  --patient-muted: #647a75;
+  --patient-muted-strong: #48625c;
+  --patient-teal: #146b61;
+  --patient-teal-deep: #0d5049;
+  --patient-teal-wash: #e5f2ee;
+  --patient-orange: #d46e4c;
+  --patient-orange-deep: #a94f33;
+  --patient-orange-wash: #f8e9df;
+  --patient-line: #dce4df;
+  --patient-font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+
+  --el-color-primary: #0f766e;
+  --el-color-primary-light-3: #2a8c84;
+  --el-color-primary-light-5: #5fb1aa;
+  --el-color-primary-light-7: #99d1cc;
+  --el-color-primary-light-8: #bbe2de;
+  --el-color-primary-light-9: #eef7f5;
+  --el-color-primary-dark-2: #0d5c56;
+
+  --el-color-success: #16794f;
+  --el-color-warning: #b46914;
+  --el-color-danger: #b9382c;
+  --el-color-info: #5d6d70;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f5f6f4;
+  --el-text-color-primary: #182224;
+  --el-text-color-regular: #4c5d60;
+  --el-text-color-secondary: #7b8c8e;
+  --el-border-color: #e2e7e5;
+  --el-border-color-light: #eaefed;
+  --el-border-color-lighter: #f1f4f2;
+  --el-border-radius-base: 8px;
+  --el-border-radius-small: 6px;
+  --el-font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  font-family: var(--el-font-family);
+  color: var(--ink-primary);
+  background: var(--bg-page);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  color: #173832;
+  background: #cfe7e0;
+}
+
+* {
+  scrollbar-color: #b9cbc6 transparent;
+  scrollbar-width: thin;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Unified surface cards */
+.el-card {
+  border-color: var(--line-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 6px 20px rgba(24, 45, 42, 0.04);
+}
+
+.el-card__header {
+  border-bottom-color: var(--line-hairline);
+  padding: 17px 22px;
+}
+
+.el-card__body {
+  padding: 22px;
+}
+
+/* Crisp tables */
+.el-table {
+  --el-table-header-bg-color: #f1f5f3;
+  --el-table-header-text-color: #4c5d60;
+  --el-table-row-hover-bg-color: #eef6f3;
+  --el-table-border-color: var(--line-hairline);
+  font-size: 13.5px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+
+/* Buttons micro-interaction */
+.el-button {
+  font-weight: 500;
+  transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.el-button:active:not(.is-disabled) {
+  transform: scale(0.985);
+}
+
+.el-tabs__item {
+  font-weight: 500;
+}
+
+.el-input__wrapper,
+.el-select__wrapper,
+.el-textarea__inner {
+  transition: box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.el-form-item__label {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.el-dialog {
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.el-dialog__header {
+  border-bottom: 1px solid var(--line-hairline);
+  margin-right: 0;
+  padding: 16px 20px;
+}
+
+.el-dialog__footer {
+  border-top: 1px solid var(--line-hairline);
+  padding: 12px 20px;
+}
+
+@media (max-width: 640px) {
+  .el-card__header {
+    padding: 15px 16px;
+  }
+
+  .el-card__body {
+    padding: 16px;
+  }
+}
+
+/* Photo frame hover zoom (design-taste-frontend motion rule) */
+.photo-frame {
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.photo-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.photo-card:hover .photo-frame img,
+.photo-frame--hover:hover img {
+  transform: scale(1.025);
+}
+
+/* Patient portal surface: shared by every patient route */
+.patient-main .el-card {
+  background: var(--patient-paper);
+  border-color: var(--patient-line);
+  border-radius: 18px;
+  box-shadow: 0 10px 34px rgba(19, 59, 53, 0.055);
+}
+
+.patient-main .el-card__header {
+  padding: 18px 22px;
+  border-bottom-color: var(--patient-line);
+}
+
+.patient-main .el-card__body {
+  padding: 22px;
+}
+
+.patient-main .el-button {
+  min-height: 40px;
+  border-radius: 10px;
+  font-weight: 650;
+}
+
+.patient-main .el-button:not(.is-link) {
+  padding-inline: 18px;
+}
+
+.patient-main .el-button--primary:not(.is-plain):not(.is-link) {
+  background: var(--patient-teal);
+  border-color: var(--patient-teal);
+  box-shadow: 0 8px 18px rgba(20, 107, 97, 0.17);
+}
+
+.patient-main .el-button--primary:not(.is-plain):not(.is-link):hover {
+  background: var(--patient-teal-deep);
+  border-color: var(--patient-teal-deep);
+  transform: translateY(-1px);
+}
+
+.patient-main .el-input__wrapper,
+.patient-main .el-select__wrapper,
+.patient-main .el-textarea__inner {
+  border-radius: 10px;
+}
+
+.patient-main .el-table {
+  --el-table-bg-color: var(--patient-paper);
+  --el-table-tr-bg-color: var(--patient-paper);
+  --el-table-header-bg-color: #f3f6f2;
+  --el-table-row-hover-bg-color: #f1f8f5;
+  --el-table-border-color: var(--patient-line);
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.patient-main .el-table th.el-table__cell {
+  color: var(--patient-muted-strong);
+}
+
+.patient-main .el-tabs__header {
+  margin-bottom: 18px;
+}
+
+.patient-main .el-tabs__nav-wrap::after {
+  height: 1px;
+  background: var(--patient-line);
+}
+
+.patient-main .el-tabs__item {
+  height: 48px;
+  color: var(--patient-muted);
+  font-size: 14px;
+  font-weight: 620;
+}
+
+.patient-main .el-tabs__item.is-active {
+  color: var(--patient-teal);
+}
+
+.patient-main .el-tabs__active-bar {
+  height: 3px;
+  background: var(--patient-orange);
+  border-radius: 99px;
+}
+
+.patient-main .el-alert {
+  border-radius: 12px;
+}
+
+.patient-main .el-tag {
+  border-radius: 999px;
+}
+
+.patient-main .el-empty__description p {
+  color: var(--patient-muted);
+}
+
+.patient-main .el-pagination {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 4px;
+}
+
+.patient-main .el-dialog {
+  max-width: calc(100vw - 28px);
+}
+
+.patient-main a:focus-visible,
+.patient-main button:focus-visible,
+.patient-header button:focus-visible,
+.patient-header a:focus-visible {
+  outline: 3px solid rgba(212, 110, 76, 0.45);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .patient-main .el-card__body {
+    padding: 16px;
+  }
+
+  .patient-main .el-card__header {
+    padding: 16px;
+  }
+
+  .patient-main .el-card__header .header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .patient-main .el-form--inline .el-form-item {
+    width: 100%;
+    margin-right: 0;
+  }
+
+  .patient-main .el-form--inline .el-form-item__content,
+  .patient-main .el-form--inline .el-input,
+  .patient-main .el-form--inline .el-select {
+    width: 100% !important;
+  }
+
+  .patient-main .el-pagination {
+    justify-content: flex-start;
+  }
+
+  .patient-main .el-pagination__sizes,
+  .patient-main .el-pagination__jump {
+    display: none;
+  }
+}
+
+.hover-lift {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.hover-lift:hover {
+  transform: translateY(-2px);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow-lift);
+}
+
+@keyframes clinicEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-enter] {
+  animation: clinicEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-enter] {
+    animation: none;
+  }
+  .photo-frame img,
+  .hover-lift,
+  .el-button {
+    transition: none;
+  }
+}

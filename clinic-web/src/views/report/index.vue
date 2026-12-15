@@ -215,7 +215,7 @@ onBeforeUnmount(() => {
         <div ref="deptRef" class="chart"></div>
       </el-card>
       <el-card shadow="never">
-        <template #header>药品消耗 Top 10（近 30 天，按发药量）</template>
+        <template #header>药品净消耗 Top 10（近 30 天，发药减退药）</template>
         <div ref="medicineRef" class="chart"></div>
       </el-card>
     </div>

@@ -1,12 +1,16 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { chargeApi } from '../../api/charge'
 
 const pendingRef = ref()
 const recordRef = ref()
-const activeTab = ref('pending')
+const refundReviewRef = ref()
+const route = useRoute()
+const tabNames = ['pending', 'records', 'refunds']
+const activeTab = ref(tabNames.includes(route.query.tab) ? route.query.tab : 'pending')
 
 const collectVisible = ref(false)
 const collecting = ref(false)
@@ -21,6 +25,24 @@ const PAY_STATUS = {
   2: { text: '已支付', type: 'success' },
   3: { text: '已退款', type: 'danger' }
 }
+const REVIEW_STATUS = {
+  1: { text: '待审核', type: 'warning' },
+  2: { text: '已通过', type: 'success' },
+  3: { text: '已拒绝', type: 'danger' }
+}
+const PRES_STATUS = {
+  1: { text: '未缴费', type: 'warning' },
+  2: { text: '待取药', type: 'primary' },
+  3: { text: '已取药', type: 'success' },
+  4: { text: '已退费', type: 'info' }
+}
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    activeTab.value = tabNames.includes(tab) ? tab : 'pending'
+  }
+)
 
 function fetchPending(params) {
   return chargeApi.pendingPage(params)
@@ -28,6 +50,10 @@ function fetchPending(params) {
 
 function fetchRecords(params) {
   return chargeApi.page(params)
+}
+
+function fetchRefundRequests(params) {
+  return chargeApi.refundRequests(params)
 }
 
 async function loadToday() {
@@ -56,7 +82,9 @@ async function submitCollect() {
 
 async function refund(row) {
   const result = await ElMessageBox.prompt(
-    `退费金额 ¥${Number(row.amount).toFixed(2)}，请填写退费原因`,
+    row.presStatus === 3
+      ? `该处方已发药。确认后将按原发药批次退回库存并退费 ¥${Number(row.amount).toFixed(2)}，请填写原因`
+      : `退费金额 ¥${Number(row.amount).toFixed(2)}，请填写退费原因`,
     `退费：${row.chargeNo}`,
     { inputValue: '患者取消就诊', confirmButtonText: '确认退费', cancelButtonText: '取消' }
   ).catch(() => null)
@@ -64,9 +92,51 @@ async function refund(row) {
     return
   }
   await chargeApi.refund(row.id, result.value)
-  ElMessage.success('退费成功，处方已置为已退')
+  ElMessage.success('退费成功，收费、处方、挂号和药品库存已同步')
   recordRef.value?.load()
   loadToday()
+}
+
+async function approveRequest(row) {
+  const result = await ElMessageBox.prompt(
+    `确认通过 ${row.patientName} 的退费申请？${row.presStatus === 3
+      ? '审核通过后将同步退药并恢复原批次库存。'
+      : '审核通过后将直接退款并取消后续取药。'}`,
+    `审核通过：${row.requestNo}`,
+    {
+      inputValue: '',
+      inputPlaceholder: '审核备注（选填）',
+      confirmButtonText: '确认通过',
+      cancelButtonText: '取消'
+    }
+  ).catch(() => null)
+  if (!result) {
+    return
+  }
+  await chargeApi.approveRefundRequest(row.id, { remark: result.value || '' })
+  ElMessage.success('审核通过，退费、退药和库存状态已同步')
+  refundReviewRef.value?.load()
+  recordRef.value?.load()
+  loadToday()
+}
+
+async function rejectRequest(row) {
+  const result = await ElMessageBox.prompt(
+    `请填写驳回 ${row.patientName} 退费申请的原因`,
+    `驳回申请：${row.requestNo}`,
+    {
+      inputPlaceholder: '驳回原因',
+      confirmButtonText: '确认驳回',
+      cancelButtonText: '取消',
+      inputValidator: (value) => Boolean(value?.trim()) || '请填写驳回原因'
+    }
+  ).catch(() => null)
+  if (!result) {
+    return
+  }
+  await chargeApi.rejectRefundRequest(row.id, { remark: result.value })
+  ElMessage.success('申请已驳回，患者可修改原因后重新申请')
+  refundReviewRef.value?.load()
 }
 
 onMounted(loadToday)
@@ -212,9 +282,96 @@ onMounted(loadToday)
                     link
                     @click="refund(row)"
                   >
-                    退费
+                    {{ row.presStatus === 3 ? '退药退费' : '退费' }}
                   </el-button>
                   <span v-else class="muted">—</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </template>
+        </TablePage>
+      </el-tab-pane>
+
+      <el-tab-pane label="退费审核" name="refunds">
+        <TablePage
+          v-if="activeTab === 'refunds'"
+          ref="refundReviewRef"
+          title="患者退费申请"
+          :fetch="fetchRefundRequests"
+          :show-status="false"
+          keyword-placeholder="申请号 / 患者 / 收费单号"
+        >
+          <template #search="{ query }">
+            <el-form-item>
+              <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
+                <el-option label="待审核" :value="1" />
+                <el-option label="已通过" :value="2" />
+                <el-option label="已拒绝" :value="3" />
+              </el-select>
+            </el-form-item>
+          </template>
+
+          <template #default="{ rows, loading }">
+            <el-table v-loading="loading" :data="rows" border stripe>
+              <el-table-column prop="requestNo" label="申请号" width="190" />
+              <el-table-column prop="applyTime" label="申请时间" width="170" />
+              <el-table-column label="患者" width="130">
+                <template #default="{ row }">
+                  {{ row.patientName }}
+                  <div class="muted">{{ row.patientPhone }}</div>
+                </template>
+              </el-table-column>
+              <el-table-column prop="chargeNo" label="收费单号" width="180" />
+              <el-table-column label="金额" width="100">
+                <template #default="{ row }">
+                  <span class="money">¥{{ Number(row.amount).toFixed(2) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="取药状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="PRES_STATUS[row.presStatus]?.type" size="small">
+                    {{ PRES_STATUS[row.presStatus]?.text }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="reason" label="申请原因" min-width="180" />
+              <el-table-column label="审核状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="REVIEW_STATUS[row.status]?.type" size="small">
+                    {{ REVIEW_STATUS[row.status]?.text }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="审核信息" min-width="180">
+                <template #default="{ row }">
+                  <template v-if="row.status !== 1">
+                    <div>{{ row.reviewerName }} · {{ row.reviewTime }}</div>
+                    <div class="muted">{{ row.reviewRemark || '无审核意见' }}</div>
+                  </template>
+                  <span v-else class="muted">等待处理</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="150" fixed="right">
+                <template #default="{ row }">
+                  <template v-if="row.status === 1">
+                    <el-button
+                      v-permission="'charge:refund'"
+                      link
+                      type="success"
+                      @click="approveRequest(row)"
+                    >
+                      通过
+                    </el-button>
+                    <el-button
+                      v-permission="'charge:refund'"
+                      link
+                      type="danger"
+                      @click="rejectRequest(row)"
+                    >
+                      驳回
+                    </el-button>
+                  </template>
+                  <span v-else class="muted">已处理</span>
                 </template>
               </el-table-column>
             </el-table>

@@ -8,6 +8,10 @@ export function register(data) {
   return request.post('/auth/register', data)
 }
 
+export function resetPatientPassword(data) {
+  return request.post('/auth/patient/reset-password', data)
+}
+
 export function getMe() {
   return request.get('/auth/me')
 }

@@ -20,6 +20,14 @@ const submitting = ref(false)
 const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
 const registrations = ref([])
 const loadingList = ref(false)
+const VISIT_STATUS = {
+  1: { text: '待接诊', type: 'warning' },
+  2: { text: '接诊中', type: 'primary' },
+  3: { text: '已开方', type: 'success' },
+  4: { text: '已完成', type: 'info' },
+  5: { text: '已退号', type: 'danger' },
+  6: { text: '已退费', type: 'danger' }
+}
 
 const patientDialog = ref(false)
 const patientFormRef = ref()
@@ -300,8 +308,8 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <el-tag :type="row.visitStatus === 1 ? 'warning' : 'info'" size="small">
-                {{ row.visitStatus === 1 ? '待接诊' : '已退号' }}
+              <el-tag :type="VISIT_STATUS[row.visitStatus]?.type" size="small">
+                {{ VISIT_STATUS[row.visitStatus]?.text || '未知状态' }}
               </el-tag>
             </template>
           </el-table-column>

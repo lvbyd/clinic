@@ -210,7 +210,7 @@ public class RegistrationService {
         long total = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
                 .ge(Registration::getRegTime, start)
                 .lt(Registration::getRegTime, end)
-                .ne(Registration::getVisitStatus, 5));
+                .notIn(Registration::getVisitStatus, 5, 6));
         long waiting = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
                 .ge(Registration::getRegTime, start)
                 .lt(Registration::getRegTime, end)

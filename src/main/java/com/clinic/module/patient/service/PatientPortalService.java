@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.entity.Patient;
@@ -12,13 +13,20 @@ import com.clinic.module.basic.mapper.DepartmentMapper;
 import com.clinic.module.basic.mapper.EmployeeMapper;
 import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.charge.dto.CollectDTO;
+import com.clinic.module.charge.dto.CreateRefundRequestDTO;
+import com.clinic.module.charge.dto.RefundRequestBriefVO;
 import com.clinic.module.charge.entity.Charge;
+import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
+import com.clinic.module.charge.mapper.RefundRequestMapper;
 import com.clinic.module.charge.service.ChargeService;
+import com.clinic.module.charge.service.RefundRequestService;
 import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.patient.dto.BindExistingProfileDTO;
+import com.clinic.module.patient.dto.ChangePasswordDTO;
 import com.clinic.module.patient.dto.PatientChargeVO;
 import com.clinic.module.patient.dto.PatientPrescriptionVO;
 import com.clinic.module.patient.dto.PatientProfileDTO;
@@ -37,7 +45,10 @@ import com.clinic.module.schedule.dto.DoctorScheduleVO;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
+import com.clinic.module.system.entity.SysUser;
+import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -60,30 +71,43 @@ public class PatientPortalService {
     private final PrescriptionMapper presMapper;
     private final PrescriptionItemMapper itemMapper;
     private final ChargeMapper chargeMapper;
+    private final RefundRequestMapper refundRequestMapper;
     private final DepartmentMapper departmentMapper;
     private final EmployeeMapper employeeMapper;
     private final ScheduleMapper scheduleMapper;
     private final ScheduleService scheduleService;
     private final RegistrationService registrationService;
     private final ChargeService chargeService;
+    private final RefundRequestService refundRequestService;
+    private final SysUserMapper userMapper;
+    private final PasswordEncoder passwordEncoder;
+    private final AuditLogService auditLogService;
 
     public PatientPortalService(PatientMapper patientMapper, RegistrationMapper registrationMapper,
                                 PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
-                                ChargeMapper chargeMapper, DepartmentMapper departmentMapper,
+                                ChargeMapper chargeMapper, RefundRequestMapper refundRequestMapper,
+                                DepartmentMapper departmentMapper,
                                 EmployeeMapper employeeMapper, ScheduleMapper scheduleMapper,
                                 ScheduleService scheduleService, RegistrationService registrationService,
-                                ChargeService chargeService) {
+                                ChargeService chargeService, RefundRequestService refundRequestService,
+                                SysUserMapper userMapper,
+                                PasswordEncoder passwordEncoder, AuditLogService auditLogService) {
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.chargeMapper = chargeMapper;
+        this.refundRequestMapper = refundRequestMapper;
         this.departmentMapper = departmentMapper;
         this.employeeMapper = employeeMapper;
         this.scheduleMapper = scheduleMapper;
         this.scheduleService = scheduleService;
         this.registrationService = registrationService;
         this.chargeService = chargeService;
+        this.refundRequestService = refundRequestService;
+        this.userMapper = userMapper;
+        this.passwordEncoder = passwordEncoder;
+        this.auditLogService = auditLogService;
     }
 
     public PatientProfileVO profile(LoginUser user) {
@@ -102,6 +126,67 @@ public class PatientPortalService {
         patient.setAddress(dto.address());
         patient.setAllergyHistory(dto.allergyHistory());
         patientMapper.updateById(patient);
+    }
+
+    @Transactional
+    public void changePassword(ChangePasswordDTO dto, LoginUser user) {
+        currentPatient(user);
+        SysUser account = userMapper.selectById(user.getId());
+        if (account == null || !passwordEncoder.matches(dto.oldPassword(), account.getPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "当前密码不正确");
+        }
+        if (passwordEncoder.matches(dto.newPassword(), account.getPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "新密码不能与当前密码相同");
+        }
+        account.setPassword(passwordEncoder.encode(dto.newPassword()));
+        userMapper.updateById(account);
+        auditLogService.record("PATIENT", "PASSWORD_CHANGE", "SYS_USER", account.getId(),
+                account.getUsername(), user.getId(), "患者修改登录密码",
+                "密码已设置", "密码已修改");
+    }
+
+    @Transactional
+    public void bindExistingProfile(BindExistingProfileDTO dto, LoginUser user) {
+        Patient current = currentPatient(user);
+        SysUser account = userMapper.selectById(user.getId());
+        if (account == null || !passwordEncoder.matches(dto.currentPassword(), account.getPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "当前登录密码不正确");
+        }
+        long history = registrationMapper.selectCount(Wrappers.<Registration>lambdaQuery()
+                        .eq(Registration::getPatientId, current.getId()))
+                + presMapper.selectCount(Wrappers.<Prescription>lambdaQuery()
+                .eq(Prescription::getPatientId, current.getId()))
+                + chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getPatientId, current.getId()));
+        if (history > 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "当前空档案已有挂号、处方或收费记录，请到前台办理档案合并");
+        }
+
+        Patient target = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
+                .eq(Patient::getIdCard, dto.idCard().toUpperCase()).last("LIMIT 1"));
+        boolean matched = target != null && !target.getId().equals(current.getId())
+                && target.getUserId() == null
+                && dto.realName().trim().equals(target.getName())
+                && dto.phone().equals(target.getPhone());
+        if (!matched) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "未找到信息一致且尚未绑定账号的门诊档案");
+        }
+
+        patientMapper.update(null, Wrappers.<Patient>lambdaUpdate()
+                .eq(Patient::getId, current.getId())
+                .eq(Patient::getUserId, user.getId())
+                .set(Patient::getUserId, null));
+        int bound = patientMapper.update(null, Wrappers.<Patient>lambdaUpdate()
+                .eq(Patient::getId, target.getId())
+                .isNull(Patient::getUserId)
+                .set(Patient::getUserId, user.getId()));
+        if (bound == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该门诊档案已被其他账号绑定，请刷新后重试");
+        }
+        auditLogService.record("PATIENT", "PROFILE_REBIND", "PATIENT", target.getId(),
+                target.getIdCard(), user.getId(), "患者账号改绑已有门诊档案",
+                "原空档案ID：" + current.getId(), "新档案ID：" + target.getId());
     }
 
     public PortalSummaryVO summary(LoginUser user) {
@@ -222,14 +307,49 @@ public class PatientPortalService {
         return chargeService.collectSelf(new CollectDTO(dto.presId(), dto.payType()), user);
     }
 
+    @Transactional
+    public Long createRefundRequest(CreateRefundRequestDTO dto, LoginUser user) {
+        Patient patient = currentPatient(user);
+        return refundRequestService.create(dto, patient.getId(), user);
+    }
+
     public IPage<PatientChargeVO> charges(long page, long size, LoginUser user) {
         Patient patient = currentPatient(user);
-        return chargeMapper.selectPage(new Page<>(page, size), Wrappers.<Charge>lambdaQuery()
+        IPage<Charge> result = chargeMapper.selectPage(new Page<>(page, size),
+                Wrappers.<Charge>lambdaQuery()
                         .eq(Charge::getPatientId, patient.getId())
-                        .orderByDesc(Charge::getId))
-                .convert(c -> new PatientChargeVO(c.getId(), c.getChargeNo(), c.getAmount(),
-                        c.getPayType(), c.getChannel(), c.getPayStatus(), c.getPayTime(),
-                        c.getRefundTime(), c.getRefundReason()));
+                        .orderByDesc(Charge::getId));
+        List<Charge> records = result.getRecords();
+        if (records.isEmpty()) {
+            return result.convert(c -> new PatientChargeVO(c.getId(), c.getChargeNo(),
+                    c.getAmount(), c.getPayType(), c.getChannel(), c.getPayStatus(), null,
+                    c.getPayTime(), c.getRefundTime(), c.getRefundReason(), null));
+        }
+        List<Long> presIds = records.stream().map(Charge::getPresId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, Prescription> prescriptions = presIds.isEmpty() ? Collections.emptyMap()
+                : presMapper.selectBatchIds(presIds).stream()
+                .collect(Collectors.toMap(Prescription::getId, Function.identity()));
+        List<RefundRequest> requests = refundRequestMapper.selectList(
+                Wrappers.<RefundRequest>lambdaQuery()
+                        .in(RefundRequest::getChargeId,
+                                records.stream().map(Charge::getId).toList())
+                        .orderByDesc(RefundRequest::getId));
+        Map<Long, RefundRequest> latestRequest = new LinkedHashMap<>();
+        for (RefundRequest request : requests) {
+            latestRequest.putIfAbsent(request.getChargeId(), request);
+        }
+        return result.convert(c -> {
+            Prescription pres = prescriptions.get(c.getPresId());
+            RefundRequest r = latestRequest.get(c.getId());
+            RefundRequestBriefVO brief = r == null ? null : new RefundRequestBriefVO(
+                    r.getId(), r.getStatus(), r.getReason(), r.getReviewRemark(),
+                    r.getApplyTime(), r.getReviewTime(), r.getReviewerName());
+            return new PatientChargeVO(c.getId(), c.getChargeNo(), c.getAmount(),
+                    c.getPayType(), c.getChannel(), c.getPayStatus(),
+                    pres == null ? null : pres.getStatus(), c.getPayTime(),
+                    c.getRefundTime(), c.getRefundReason(), brief);
+        });
     }
 
     private Patient currentPatient(LoginUser user) {
@@ -270,9 +390,22 @@ public class PatientPortalService {
                 .stream().collect(Collectors.groupingBy(PrescriptionItem::getPresId,
                         LinkedHashMap::new, Collectors.toList()));
         Map<Long, Registration> regs = registrationsOf(list);
+        List<Registration> regList = regs.values().stream().toList();
+        List<Long> doctorIds = regList.stream().map(Registration::getDoctorId)
+                .distinct().toList();
+        List<Long> deptIds = regList.stream().map(Registration::getDeptId)
+                .distinct().toList();
+        Map<Long, Employee> doctors = doctorIds.isEmpty() ? Collections.emptyMap()
+                : employeeMapper.selectBatchIds(doctorIds).stream()
+                .collect(Collectors.toMap(Employee::getId, Function.identity()));
+        Map<Long, Department> depts = deptIds.isEmpty() ? Collections.emptyMap()
+                : departmentMapper.selectBatchIds(deptIds).stream()
+                .collect(Collectors.toMap(Department::getId, Function.identity()));
         List<PatientPrescriptionVO> result = new ArrayList<>();
         for (Prescription pres : list) {
             Registration reg = regs.get(pres.getRegId());
+            Employee doctor = reg == null ? null : doctors.get(reg.getDoctorId());
+            Department dept = reg == null ? null : depts.get(reg.getDeptId());
             BigDecimal presAmount = pres.getTotalAmount() == null
                     ? BigDecimal.ZERO : pres.getTotalAmount();
             BigDecimal regFee = reg == null || reg.getRegFee() == null
@@ -284,6 +417,8 @@ public class PatientPortalService {
                             i.getDays(), i.getSubtotal()))
                     .toList();
             result.add(new PatientPrescriptionVO(pres.getId(), pres.getPresNo(), pres.getRegId(),
+                    doctor == null ? null : doctor.getName(),
+                    dept == null ? null : dept.getDeptName(),
                     pres.getDiagnosis(), pres.getAdvice(), regFee, presAmount,
                     regFee.add(presAmount), pres.getStatus(), pres.getCreateTime(), itemVOs));
         }

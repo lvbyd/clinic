@@ -3,6 +3,8 @@ import request from '../utils/request'
 export const patientApi = {
   profile: () => request.get('/patient/profile'),
   updateProfile: (data) => request.put('/patient/profile', data),
+  changePassword: (data) => request.put('/patient/password', data),
+  bindExistingProfile: (data) => request.put('/patient/profile/rebind', data),
   summary: () => request.get('/patient/summary'),
   departments: () => request.get('/patient/departments'),
   schedules: (params) => request.get('/patient/schedules', { params }),
@@ -14,5 +16,6 @@ export const patientApi = {
   prescriptions: (params) => request.get('/patient/prescriptions', { params }),
   pendingCharges: () => request.get('/patient/pending-charges'),
   pay: (data) => request.post('/patient/pay', data),
+  createRefundRequest: (data) => request.post('/patient/refund-requests', data),
   charges: (params) => request.get('/patient/charges', { params })
 }

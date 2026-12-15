@@ -1,5 +1,7 @@
 package com.clinic.security;
 
+import com.clinic.module.system.entity.SysUser;
+import com.clinic.module.system.mapper.SysUserMapper;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -18,10 +20,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtUtils jwtUtils;
     private final PermissionService permissionService;
+    private final SysUserMapper userMapper;
 
-    public JwtAuthFilter(JwtUtils jwtUtils, PermissionService permissionService) {
+    public JwtAuthFilter(JwtUtils jwtUtils, PermissionService permissionService, SysUserMapper userMapper) {
         this.jwtUtils = jwtUtils;
         this.permissionService = permissionService;
+        this.userMapper = userMapper;
     }
 
     @Override
@@ -33,14 +37,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 Claims claims = jwtUtils.parse(token);
                 Long userId = Long.valueOf(claims.getSubject());
-                String username = claims.get("username", String.class);
-                String roleCode = claims.get("role", String.class);
-                LoginUser loginUser = new LoginUser(userId, username, null, roleCode,
-                        permissionService.permissionsOf(roleCode));
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                SysUser user = userMapper.selectById(userId);
+                if (user == null || user.getStatus() == null || user.getStatus() != 1) {
+                    SecurityContextHolder.clearContext();
+                } else {
+                    String username = claims.get("username", String.class);
+                    String roleCode = claims.get("role", String.class);
+                    LoginUser loginUser = new LoginUser(userId, username, user.getRealName(), roleCode,
+                            permissionService.permissionsOf(roleCode));
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(loginUser, null, loginUser.getAuthorities());
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             } catch (Exception ignored) {
                 SecurityContextHolder.clearContext();
             }

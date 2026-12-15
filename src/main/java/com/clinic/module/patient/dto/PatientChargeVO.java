@@ -10,8 +10,10 @@ public record PatientChargeVO(
         Integer payType,
         Integer channel,
         Integer payStatus,
+        Integer presStatus,
         LocalDateTime payTime,
         LocalDateTime refundTime,
-        String refundReason
+        String refundReason,
+        com.clinic.module.charge.dto.RefundRequestBriefVO refundRequest
 ) {
 }

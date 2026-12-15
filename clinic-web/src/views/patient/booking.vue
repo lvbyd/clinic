@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
+import PatientPageIntro from '../../components/PatientPageIntro.vue'
 
 const router = useRouter()
 
@@ -79,7 +80,16 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="layout">
+  <div class="patient-booking">
+    <PatientPageIntro
+      eyebrow="Appointment"
+      title="选择医生与时间"
+      description="先选科室和就诊日期，再从有余号的时段中确认。挂号成功后会跳转到“我的挂号”。"
+    >
+      <el-button @click="router.push('/patient/appointments')">查看我的挂号</el-button>
+    </PatientPageIntro>
+
+    <div class="layout">
     <div class="main">
       <el-card shadow="never">
         <template #header>
@@ -175,6 +185,7 @@ onMounted(async () => {
       </el-card>
     </div>
   </div>
+  </div>
 </template>
 
 <style scoped>
@@ -200,6 +211,14 @@ onMounted(async () => {
   justify-content: space-between;
 }
 
+.card-head > span,
+.side :deep(.el-card__header) {
+  color: var(--patient-ink);
+  font-family: var(--patient-font-display);
+  font-size: 19px;
+  font-weight: 650;
+}
+
 .dept-row {
   display: flex;
   flex-wrap: wrap;
@@ -207,27 +226,39 @@ onMounted(async () => {
 }
 
 .dept-card {
-  width: 110px;
-  padding: 10px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
+  width: 122px;
+  padding: 13px 10px;
+  background: #f6f7f2;
+  border: 1px solid var(--patient-line);
+  border-radius: 13px;
   cursor: pointer;
   text-align: center;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.dept-card:hover {
+  border-color: #8eb5ac;
+  transform: translateY(-2px);
 }
 
 .dept-card.active {
-  border-color: #409eff;
-  background: #ecf5ff;
+  color: #fff;
+  background: var(--patient-teal);
+  border-color: var(--patient-teal);
 }
 
 .dept-name {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .dept-loc {
   margin-top: 4px;
   font-size: 12px;
-  color: #909399;
+  color: var(--patient-muted);
+}
+
+.dept-card.active .dept-loc {
+  color: #cce3df;
 }
 
 .doctor-area {
@@ -236,10 +267,11 @@ onMounted(async () => {
 }
 
 .doctor-card {
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  padding: 10px 12px;
+  padding: 15px;
   margin-bottom: 10px;
+  background: #fbfcf8;
+  border: 1px solid var(--patient-line);
+  border-radius: 14px;
 }
 
 .doctor-head {
@@ -267,12 +299,12 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px dashed #ebeef5;
+  border-bottom: 1px dashed var(--patient-line);
   font-size: 13px;
 }
 
 .label {
-  color: #909399;
+  color: var(--patient-muted);
 }
 
 .value {
@@ -280,23 +312,77 @@ onMounted(async () => {
 }
 
 .placeholder {
-  color: #c0c4cc;
+  color: #9aaaa6;
 }
 
 .money {
-  color: #f56c6c;
+  color: var(--patient-orange-deep);
   font-weight: 600;
 }
 
 .muted {
-  color: #909399;
+  color: var(--patient-muted);
   font-size: 12px;
 }
 
 .tip {
   margin: 10px 0 0;
   font-size: 12px;
-  color: #909399;
+  color: var(--patient-muted);
   line-height: 1.6;
+}
+
+@media (min-width: 921px) {
+  .side {
+    position: sticky;
+    top: 98px;
+  }
+}
+
+@media (max-width: 920px) {
+  .layout {
+    flex-direction: column;
+  }
+
+  .main,
+  .side {
+    width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .card-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .dept-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dept-card {
+    width: 100%;
+  }
+
+  .doctor-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .doctor-head .muted {
+    flex-basis: 100%;
+  }
+
+  .slots {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .slots .el-button {
+    width: 100%;
+    margin: 0;
+  }
 }
 </style>

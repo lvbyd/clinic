@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.entity.Medicine;
@@ -22,6 +23,7 @@ import com.clinic.module.pharmacy.dto.BatchVO;
 import com.clinic.module.pharmacy.dto.DispenseDetailVO;
 import com.clinic.module.pharmacy.dto.DispenseItemVO;
 import com.clinic.module.pharmacy.dto.DispenseQueueVO;
+import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
 import com.clinic.module.pharmacy.dto.MedicineStockVO;
 import com.clinic.module.pharmacy.dto.StockLogVO;
 import com.clinic.module.pharmacy.entity.MedicineBatch;
@@ -53,6 +55,7 @@ public class PharmacyService {
 
     private static final int TYPE_IN = 1;
     private static final int TYPE_OUT = 2;
+    private static final int TYPE_RETURN = 3;
     private static final long NEAR_EXPIRY_DAYS = 90;
 
     private final PrescriptionMapper presMapper;
@@ -65,12 +68,14 @@ public class PharmacyService {
     private final DepartmentMapper departmentMapper;
     private final RegistrationMapper registrationMapper;
     private final SysUserMapper userMapper;
+    private final AuditLogService auditLogService;
 
     public PharmacyService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                            MedicineMapper medicineMapper, MedicineBatchMapper batchMapper,
                            StockLogMapper logMapper, PatientMapper patientMapper,
                            EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
-                           RegistrationMapper registrationMapper, SysUserMapper userMapper) {
+                           RegistrationMapper registrationMapper, SysUserMapper userMapper,
+                           AuditLogService auditLogService) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.medicineMapper = medicineMapper;
@@ -81,6 +86,7 @@ public class PharmacyService {
         this.departmentMapper = departmentMapper;
         this.registrationMapper = registrationMapper;
         this.userMapper = userMapper;
+        this.auditLogService = auditLogService;
     }
 
     public IPage<DispenseQueueVO> dispensePage(long page, long size, Integer status, String keyword) {
@@ -222,21 +228,133 @@ public class PharmacyService {
             }
         }
 
-        pres.setStatus(3);
-        presMapper.updateById(pres);
+        int presUpdated = presMapper.update(null, Wrappers.<Prescription>lambdaUpdate()
+                .eq(Prescription::getId, pres.getId())
+                .eq(Prescription::getStatus, 2)
+                .set(Prescription::getStatus, 3));
+        if (presUpdated == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "处方状态已变化，请刷新后重试");
+        }
 
         if (pres.getRegId() != null) {
-            registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
                     .eq(Registration::getId, pres.getRegId())
                     .eq(Registration::getVisitStatus, 3)
                     .set(Registration::getVisitStatus, 4));
+            if (regUpdated == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成发药");
+            }
         }
+
+        auditLogService.record("PHARMACY", "DISPENSE", "PRESCRIPTION", pres.getId(),
+                pres.getPresNo(), operatorId,
+                "发药完成，库存按近效期优先扣减",
+                "处方：已缴费；挂号：已开方",
+                "处方：已发药；挂号：已完成；药品：" + items.stream()
+                        .map(i -> i.getMedicineName() + "×" + i.getQuantity())
+                        .collect(Collectors.joining("、")));
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("presNo", pres.getPresNo());
         summary.put("itemCount", items.size());
         summary.put("warnings", warnings);
         return summary;
+    }
+
+    /**
+     * 按原发药流水精确回补批次和汇总库存。该方法在财务退款事务内调用。
+     */
+    @Transactional
+    public DrugReturnResultVO returnDispensed(Prescription pres, Long operatorId, String reason) {
+        if (pres == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "处方不存在");
+        }
+        if (pres.getStatus() == 4) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该处方药品已退回，不能重复退药");
+        }
+        if (pres.getStatus() != 3) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有已发药的处方需要办理退药");
+        }
+
+        List<PrescriptionItem> items = itemMapper.selectList(
+                Wrappers.<PrescriptionItem>lambdaQuery().eq(PrescriptionItem::getPresId, pres.getId()));
+        List<StockLog> outbound = logMapper.selectList(Wrappers.<StockLog>lambdaQuery()
+                .eq(StockLog::getBizNo, pres.getPresNo())
+                .eq(StockLog::getType, TYPE_OUT)
+                .orderByAsc(StockLog::getId));
+        if (items.isEmpty() || outbound.isEmpty()) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "找不到原发药流水，无法安全退药");
+        }
+
+        Map<Long, Integer> expected = items.stream().collect(Collectors.groupingBy(
+                PrescriptionItem::getMedicineId, Collectors.summingInt(PrescriptionItem::getQuantity)));
+        Map<Long, Integer> dispensed = outbound.stream()
+                .filter(l -> l.getMedicineId() != null && l.getQuantity() != null)
+                .collect(Collectors.groupingBy(StockLog::getMedicineId,
+                        Collectors.summingInt(StockLog::getQuantity)));
+        if (!expected.equals(dispensed)) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "原发药流水与处方明细不一致，请联系管理员核对");
+        }
+
+        int claimed = presMapper.update(null, Wrappers.<Prescription>lambdaUpdate()
+                .eq(Prescription::getId, pres.getId())
+                .eq(Prescription::getStatus, 3)
+                .set(Prescription::getStatus, 4));
+        if (claimed == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "处方状态已变化，请刷新后重试");
+        }
+
+        Map<Long, Integer> restoreByBatch = new LinkedHashMap<>();
+        for (StockLog outboundLog : outbound) {
+            if (outboundLog.getBatchId() == null || outboundLog.getQuantity() == null
+                    || outboundLog.getQuantity() <= 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "原发药流水缺少有效批次信息，无法退药");
+            }
+            restoreByBatch.merge(outboundLog.getBatchId(), outboundLog.getQuantity(), Integer::sum);
+        }
+
+        List<String> batchDetails = new ArrayList<>();
+        int totalQuantity = 0;
+        for (Map.Entry<Long, Integer> entry : restoreByBatch.entrySet()) {
+            Long batchId = entry.getKey();
+            int quantity = entry.getValue();
+            MedicineBatch batch = batchMapper.selectById(batchId);
+            if (batch == null) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "原发药批次已不存在，无法退药");
+            }
+            if (batchMapper.restore(batchId, quantity) == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "批次库存回补失败，请重试");
+            }
+            if (medicineMapper.addStock(batch.getMedicineId(), quantity) == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "药品汇总库存回补失败，请重试");
+            }
+            log(batch.getMedicineId(), batchId, TYPE_RETURN, quantity, pres.getPresNo(),
+                    operatorId, "退药回补 " + batch.getBatchNo()
+                            + (StringUtils.hasText(reason) ? "：" + reason : ""));
+            Medicine medicine = medicineMapper.selectById(batch.getMedicineId());
+            batchDetails.add((medicine == null ? "药品" : medicine.getMedName())
+                    + " / 批号 " + batch.getBatchNo() + " +" + quantity);
+            totalQuantity += quantity;
+        }
+
+        if (pres.getRegId() != null) {
+            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                    .eq(Registration::getId, pres.getRegId())
+                    .eq(Registration::getVisitStatus, 4)
+                    .set(Registration::getVisitStatus, 6));
+            if (regUpdated == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成退药");
+            }
+        }
+
+        auditLogService.record("PHARMACY", "DRUG_RETURN", "PRESCRIPTION", pres.getId(),
+                pres.getPresNo(), operatorId,
+                "已发药处方办理退药并回补原批次",
+                "处方：已发药；挂号：已完成",
+                "处方：已退；挂号：已退费；回补：" + String.join("、", batchDetails));
+
+        return new DrugReturnResultVO(pres.getId(), pres.getPresNo(), items.size(),
+                totalQuantity, batchDetails);
     }
 
     public IPage<MedicineStockVO> stockPage(long page, long size, String keyword, Boolean warnOnly) {
@@ -329,6 +447,11 @@ public class PharmacyService {
         medicineMapper.addStock(dto.medicineId(), dto.quantity());
         log(dto.medicineId(), batchId, TYPE_IN, dto.quantity(), null, operatorId,
                 StringUtils.hasText(dto.remark()) ? dto.remark() : "批次入库 " + batchNo);
+        auditLogService.record("PHARMACY", "STOCK_IN", "MEDICINE_BATCH", batchId,
+                batchNo, operatorId, "药品批次入库",
+                "药品库存：" + medicine.getStockTotal(),
+                "药品库存：" + (medicine.getStockTotal() + dto.quantity())
+                        + "；本批增加：" + dto.quantity());
         return batchId;
     }
 

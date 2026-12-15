@@ -46,6 +46,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register",
+                                "/api/auth/patient/reset-password",
                                 "/api/ai/health", "/error").permitAll()
                         .anyRequest().authenticated()
                 )

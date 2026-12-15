@@ -23,7 +23,8 @@ public class PermissionService {
             "clinic:view", "clinic:prescribe",
             "pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit",
             "charge:view", "charge:add", "charge:refund",
-            "report:view", "system:view", "patient:self");
+            "report:view", "system:view", "system:edit", "patient:self", "audit:view",
+            "hospital:view", "hospital:edit");
 
     private static final Map<String, List<String>> ROLE_PERMISSIONS = Map.of(
             ROLE_ADMIN, ALL_PERMISSIONS,
@@ -43,6 +44,8 @@ public class PermissionService {
             new MenuVO("/pharmacy/stock", "药品库存"),
             new MenuVO("/charge", "收费结算"),
             new MenuVO("/report", "统计报表"),
+            new MenuVO("/audit", "操作审计"),
+            new MenuVO("/hospital", "医院信息管理"),
             new MenuVO("/basic/department", "科室管理"),
             new MenuVO("/basic/employee", "职工管理"),
             new MenuVO("/basic/medicine", "药品目录"),
@@ -71,7 +74,9 @@ public class PermissionService {
             new MenuVO("/patient/home", "患者首页"),
             new MenuVO("/patient/booking", "在线挂号"),
             new MenuVO("/patient/appointments", "我的挂号"),
-            new MenuVO("/patient/prescriptions", "我的处方"),
+            new MenuVO("/patient/slips", "医生处方单"),
+            new MenuVO("/patient/prescriptions", "缴费取药"),
+            new MenuVO("/patient/hospital", "医院信息"),
             new MenuVO("/patient/profile", "个人中心")
     );
 

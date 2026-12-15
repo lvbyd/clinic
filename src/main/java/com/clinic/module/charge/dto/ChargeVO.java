@@ -10,6 +10,7 @@ public record ChargeVO(
         String regNo,
         Long presId,
         String presNo,
+        Integer presStatus,
         String patientName,
         Integer patientGender,
         BigDecimal amount,

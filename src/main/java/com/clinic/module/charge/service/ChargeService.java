@@ -5,17 +5,22 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.charge.dto.ChargeVO;
 import com.clinic.module.charge.dto.CollectDTO;
 import com.clinic.module.charge.dto.PendingChargeVO;
 import com.clinic.module.charge.entity.Charge;
+import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
+import com.clinic.module.charge.mapper.RefundRequestMapper;
 import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
 import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
+import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
@@ -46,15 +51,23 @@ public class ChargeService {
     private final PatientMapper patientMapper;
     private final RegistrationMapper registrationMapper;
     private final SysUserMapper userMapper;
+    private final RefundRequestMapper refundRequestMapper;
+    private final PharmacyService pharmacyService;
+    private final AuditLogService auditLogService;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
-                         SysUserMapper userMapper) {
+                         SysUserMapper userMapper, RefundRequestMapper refundRequestMapper,
+                         PharmacyService pharmacyService,
+                         AuditLogService auditLogService) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.userMapper = userMapper;
+        this.refundRequestMapper = refundRequestMapper;
+        this.pharmacyService = pharmacyService;
+        this.auditLogService = auditLogService;
     }
 
     public IPage<PendingChargeVO> pending(long page, long size, String keyword) {
@@ -146,6 +159,12 @@ public class ChargeService {
         charge.setCashierId(user == null ? null : user.getId());
         charge.setPayTime(LocalDateTime.now());
         chargeMapper.insert(charge);
+        auditLogService.record("CHARGE", "COLLECT", "CHARGE", charge.getId(),
+                charge.getChargeNo(), user == null ? null : user.getId(),
+                channel == 2 ? "患者自助缴费" : "窗口收费",
+                "处方：待缴费；无收费单",
+                "处方：已缴费；收费单：已支付；金额：" + charge.getAmount()
+                        + "；支付方式：" + payTypeName(charge.getPayType()));
         return charge.getId();
     }
 
@@ -203,11 +222,34 @@ public class ChargeService {
         }
         Prescription pres = charge.getPresId() == null ? null
                 : presMapper.selectById(charge.getPresId());
-        if (pres != null && pres.getStatus() == 3) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "处方已发药，需先完成退药后才能退费");
-        }
         if (pres != null && pres.getStatus() == 4) {
             throw new BizException(ErrorCode.BIZ_ERROR, "处方已退，不能重复退费");
+        }
+
+        String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : "未填写原因";
+        Long operatorId = user == null ? null : user.getId();
+        boolean returned = false;
+        DrugReturnResultVO returnResult = null;
+        if (pres != null && pres.getStatus() == 3) {
+            returnResult = pharmacyService.returnDispensed(pres, operatorId, normalizedReason);
+            returned = true;
+        } else if (pres != null && pres.getStatus() == 2) {
+            int presUpdated = presMapper.update(null, Wrappers.<Prescription>lambdaUpdate()
+                    .eq(Prescription::getId, pres.getId())
+                    .eq(Prescription::getStatus, 2)
+                    .set(Prescription::getStatus, 4));
+            if (presUpdated == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "处方状态已变化，请刷新后重试");
+            }
+            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                    .eq(Registration::getId, pres.getRegId())
+                    .eq(Registration::getVisitStatus, 3)
+                    .set(Registration::getVisitStatus, 6));
+            if (regUpdated == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成退费");
+            }
+        } else if (pres != null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "处方当前状态不可退费");
         }
 
         int updated = chargeMapper.update(null, Wrappers.<Charge>lambdaUpdate()
@@ -215,15 +257,37 @@ public class ChargeService {
                 .eq(Charge::getPayStatus, 2)
                 .set(Charge::getPayStatus, 3)
                 .set(Charge::getRefundTime, LocalDateTime.now())
-                .set(Charge::getRefundReason, reason)
-                .set(Charge::getRefundBy, user == null ? null : user.getId()));
+                .set(Charge::getRefundReason, normalizedReason)
+                .set(Charge::getRefundBy, operatorId));
         if (updated == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "退费失败，请刷新后重试");
         }
-        if (pres != null && pres.getStatus() == 2) {
-            pres.setStatus(4);
-            presMapper.updateById(pres);
+        RefundRequest pendingRequest = refundRequestMapper.selectOne(
+                Wrappers.<RefundRequest>lambdaQuery()
+                        .eq(RefundRequest::getChargeId, chargeId)
+                        .eq(RefundRequest::getStatus, 1)
+                        .eq(RefundRequest::getActiveFlag, 1)
+                        .last("LIMIT 1"));
+        if (pendingRequest != null) {
+            SysUser reviewer = operatorId == null ? null : userMapper.selectById(operatorId);
+            refundRequestMapper.update(null, Wrappers.<RefundRequest>lambdaUpdate()
+                    .eq(RefundRequest::getId, pendingRequest.getId())
+                    .eq(RefundRequest::getStatus, 1)
+                    .set(RefundRequest::getStatus, 2)
+                    .set(RefundRequest::getReviewerId, operatorId)
+                    .set(RefundRequest::getReviewerName,
+                            reviewer == null ? "收费窗口" : reviewer.getRealName())
+                    .set(RefundRequest::getReviewTime, LocalDateTime.now())
+                    .set(RefundRequest::getReviewRemark, "收费窗口直接审核并退费"));
         }
+
+        auditLogService.record("CHARGE", "REFUND", "CHARGE", charge.getId(),
+                charge.getChargeNo(), operatorId,
+                returned ? "已退回药品并完成退费" : "未发药处方办理退费",
+                "收费单：已支付；处方：" + (returned ? "已发药" : "已缴费")
+                        + "；挂号：" + (returned ? "已完成" : "已开方"),
+                "收费单：已退款；处方：已退；挂号：已退费；金额：" + charge.getAmount()
+                        + (returned ? "；药品退回：" + returnResult.totalQuantity() : ""));
     }
 
     public Map<String, Object> today() {
@@ -247,6 +311,16 @@ public class ChargeService {
                 + String.format("%03d", ThreadLocalRandom.current().nextInt(1000));
     }
 
+    private String payTypeName(Integer payType) {
+        return switch (payType == null ? 0 : payType) {
+            case 1 -> "现金";
+            case 2 -> "微信";
+            case 3 -> "支付宝";
+            case 4 -> "医保";
+            default -> "未知方式";
+        };
+    }
+
     private PendingChargeVO toPendingVO(Prescription pres, Patient patient, Registration reg) {
         BigDecimal regFee = reg == null || reg.getRegFee() == null ? BigDecimal.ZERO : reg.getRegFee();
         BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
@@ -264,6 +338,7 @@ public class ChargeService {
         return new ChargeVO(charge.getId(), charge.getChargeNo(), charge.getRegId(),
                 reg == null ? null : reg.getRegNo(), charge.getPresId(),
                 pres == null ? null : pres.getPresNo(),
+                pres == null ? null : pres.getStatus(),
                 patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(),
                 charge.getAmount(), charge.getRegFee(), charge.getPresAmount(),

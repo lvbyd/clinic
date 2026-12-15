@@ -3,6 +3,9 @@ package com.clinic.module.patient.controller;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.clinic.common.Result;
 import com.clinic.module.patient.dto.PatientChargeVO;
+import com.clinic.module.charge.dto.CreateRefundRequestDTO;
+import com.clinic.module.patient.dto.BindExistingProfileDTO;
+import com.clinic.module.patient.dto.ChangePasswordDTO;
 import com.clinic.module.patient.dto.PatientPrescriptionVO;
 import com.clinic.module.patient.dto.PatientProfileDTO;
 import com.clinic.module.patient.dto.PatientProfileVO;
@@ -50,6 +53,20 @@ public class PatientPortalController {
     public Result<Void> updateProfile(@Valid @RequestBody PatientProfileDTO dto,
                                       @AuthenticationPrincipal LoginUser user) {
         service.updateProfile(dto, user);
+        return Result.ok();
+    }
+
+    @PutMapping("/password")
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordDTO dto,
+                                       @AuthenticationPrincipal LoginUser user) {
+        service.changePassword(dto, user);
+        return Result.ok();
+    }
+
+    @PutMapping("/profile/rebind")
+    public Result<Void> bindExistingProfile(@Valid @RequestBody BindExistingProfileDTO dto,
+                                            @AuthenticationPrincipal LoginUser user) {
+        service.bindExistingProfile(dto, user);
         return Result.ok();
     }
 
@@ -109,6 +126,12 @@ public class PatientPortalController {
     public Result<Long> pay(@Valid @RequestBody PortalPayDTO dto,
                             @AuthenticationPrincipal LoginUser user) {
         return Result.ok(service.pay(dto, user));
+    }
+
+    @PostMapping("/refund-requests")
+    public Result<Long> createRefundRequest(@Valid @RequestBody CreateRefundRequestDTO dto,
+                                            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.createRefundRequest(dto, user));
     }
 
     @GetMapping("/charges")

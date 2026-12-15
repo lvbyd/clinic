@@ -8,6 +8,8 @@ public record PatientPrescriptionVO(
         Long presId,
         String presNo,
         Long regId,
+        String doctorName,
+        String deptName,
         String diagnosis,
         String advice,
         BigDecimal regFee,
