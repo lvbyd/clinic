@@ -167,14 +167,14 @@ onMounted(loadRoles)
             <el-table-column label="操作" width="160" fixed="right">
               <template #default="{ row }">
                 <el-button
-                  link
+                  text
                   type="primary"
                   @click="openPasswordDialog(row)"
                 >
                   修改密码
                 </el-button>
                 <el-button
-                  link
+                  plain
                   :type="row.status === 1 ? 'danger' : 'success'"
                   :disabled="row.status === 1 && row.id === userStore.user?.id"
                   @click="toggleStatus(row)"

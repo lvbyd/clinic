@@ -135,8 +135,8 @@ onMounted(async () => {
         </el-table-column>
         <el-table-column label="操作" width="130" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'basic:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'basic:delete'" link type="danger" @click="remove(row)">删除</el-button>
+            <el-button v-permission="'basic:edit'" text type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-permission="'basic:delete'" type="danger" plain @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

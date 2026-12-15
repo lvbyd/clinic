@@ -1,0 +1,518 @@
+{
+  "at": "2026-12-15T07:42:59.764Z",
+  "cases": [
+    {
+      "name": "patient-pending-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "有 2 笔费用待处理",
+      "metrics": {
+        "actionText": "立即缴费\n→",
+        "actionHref": "/patient/prescriptions",
+        "actionBottom": 479,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1065,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-pending-390",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "有 2 笔费用待处理",
+      "metrics": {
+        "actionText": "立即缴费\n→",
+        "actionHref": "/patient/prescriptions",
+        "actionBottom": 518,
+        "viewportHeight": 844,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "scrollHeight": 1486,
+        "heroHeight": 256,
+        "nextTop": 307,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-today-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "今日有就诊安排",
+      "metrics": {
+        "actionText": "查看就诊安排\n→",
+        "actionHref": "/patient/appointments",
+        "actionBottom": 507,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1065,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-next-long-390",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "下一次就诊",
+      "metrics": {
+        "actionText": "查看就诊安排\n→",
+        "actionHref": "/patient/appointments",
+        "actionBottom": 531,
+        "viewportHeight": 844,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "scrollHeight": 1485,
+        "heroHeight": 256,
+        "nextTop": 307,
+        "nextBottom": 552,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-pickup-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "有 3 张处方待取药",
+      "metrics": {
+        "actionText": "查看取药状态\n→",
+        "actionHref": "/patient/prescriptions",
+        "actionBottom": 507,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1065,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-empty-390",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "需要看诊时，先预约一个时段",
+      "metrics": {
+        "actionText": "在线预约挂号\n→",
+        "actionHref": "/patient/booking",
+        "actionBottom": 502,
+        "viewportHeight": 844,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "scrollHeight": 1449,
+        "heroHeight": 256,
+        "nextTop": 307,
+        "nextBottom": 523,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-error-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "待办信息没有成功加载",
+      "metrics": {
+        "actionText": "重新读取",
+        "actionHref": "",
+        "actionBottom": 450,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1055,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-history-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "已完成",
+      "metrics": {
+        "actionText": "在线预约挂号\n→",
+        "actionHref": "/patient/booking",
+        "actionBottom": 507,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1065,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-zero-amount-390",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "¥0.00",
+      "metrics": {
+        "actionText": "立即缴费\n→",
+        "actionHref": "/patient/prescriptions",
+        "actionBottom": 518,
+        "viewportHeight": 844,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "scrollHeight": 1465,
+        "heroHeight": 256,
+        "nextTop": 307,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "patient-recent-error-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "最近挂号没有更新",
+      "metrics": {
+        "actionText": "在线预约挂号\n→",
+        "actionHref": "/patient/booking",
+        "actionBottom": 507,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 1065,
+        "heroHeight": 316,
+        "nextTop": 375,
+        "nextBottom": 593,
+        "quickEntryCount": 4,
+        "sidebarIconCount": 0
+      }
+    },
+    {
+      "name": "dashboard-doctor-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "现在先接诊候诊患者",
+      "metrics": {
+        "actionText": "开始接诊队列\n→",
+        "actionHref": "/clinic/queue",
+        "actionBottom": 510,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 2
+      }
+    },
+    {
+      "name": "dashboard-cashier-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "现在先完成待收费处方",
+      "metrics": {
+        "actionText": "打开收费台\n→",
+        "actionHref": "/charge?tab=pending",
+        "actionBottom": 510,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 3
+      }
+    },
+    {
+      "name": "dashboard-pharmacist-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "发药前先核对库存",
+      "metrics": {
+        "actionText": "打开发药台\n→",
+        "actionHref": "/pharmacy/dispense",
+        "actionBottom": 454,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 3
+      }
+    },
+    {
+      "name": "dashboard-admin-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "等待最久：",
+      "metrics": {
+        "actionText": "打开收费台\n→",
+        "actionHref": "/charge?tab=pending",
+        "actionBottom": 584,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 10
+      }
+    },
+    {
+      "name": "dashboard-empty-doctor-390",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "查看今日排班",
+      "metrics": {
+        "actionText": "查看候诊队列\n→",
+        "actionHref": "/clinic/queue",
+        "actionBottom": 456,
+        "viewportHeight": 844,
+        "scrollWidth": 390,
+        "clientWidth": 390,
+        "scrollHeight": 844,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 2
+      }
+    },
+    {
+      "name": "dashboard-empty-cashier-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "现场挂号",
+      "metrics": {
+        "actionText": "现场挂号\n→",
+        "actionHref": "/registration",
+        "actionBottom": 509,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 3
+      }
+    },
+    {
+      "name": "dashboard-empty-pharmacist-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "发药队列",
+      "metrics": {
+        "actionText": "发药队列\n→",
+        "actionHref": "/pharmacy/dispense",
+        "actionBottom": 509,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 3
+      }
+    },
+    {
+      "name": "dashboard-empty-admin-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "统计报表",
+      "metrics": {
+        "actionText": "挂号台\n→",
+        "actionHref": "/registration",
+        "actionBottom": 509,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 10
+      }
+    },
+    {
+      "name": "dashboard-partial-admin-1440",
+      "passed": true,
+      "checks": {
+        "expectedText": true,
+        "expectedHref": true,
+        "primaryVisibleInFirstScreen": true,
+        "noHorizontalOverflow": true,
+        "patientLegacyRemoved": true,
+        "dashboardFlowRemoved": true
+      },
+      "expected": "库存预警未更新",
+      "metrics": {
+        "actionText": "打开收费台\n→",
+        "actionHref": "/charge?tab=pending",
+        "actionBottom": 576,
+        "viewportHeight": 900,
+        "scrollWidth": 1440,
+        "clientWidth": 1440,
+        "scrollHeight": 900,
+        "heroHeight": null,
+        "nextTop": null,
+        "nextBottom": null,
+        "quickEntryCount": 0,
+        "sidebarIconCount": 10
+      }
+    }
+  ]
+}

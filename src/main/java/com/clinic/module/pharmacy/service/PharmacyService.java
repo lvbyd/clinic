@@ -113,7 +113,7 @@ public class PharmacyService {
         IPage<Prescription> result = presMapper.selectPage(new Page<>(page, size), wrapper);
         List<Prescription> records = result.getRecords();
         if (records.isEmpty()) {
-            return result.convert(p -> toQueueVO(p, null, null, 0L));
+            return result.convert(p -> toQueueVO(p, null, null, 0L, null));
         }
         Map<Long, Patient> patients = patientMapper.selectBatchIds(
                         records.stream().map(Prescription::getPatientId).distinct().toList())
@@ -124,8 +124,9 @@ public class PharmacyService {
         Map<Long, Long> counts = itemMapper.selectList(Wrappers.<PrescriptionItem>lambdaQuery()
                         .in(PrescriptionItem::getPresId, records.stream().map(Prescription::getId).toList()))
                 .stream().collect(Collectors.groupingBy(PrescriptionItem::getPresId, Collectors.counting()));
+        Map<Long, DispenseRisk> risks = dispenseRisks(records);
         return result.convert(p -> toQueueVO(p, patients.get(p.getPatientId()),
-                doctors.get(p.getDoctorId()), counts.getOrDefault(p.getId(), 0L)));
+                doctors.get(p.getDoctorId()), counts.getOrDefault(p.getId(), 0L), risks.get(p.getId())));
     }
 
     public DispenseDetailVO dispenseDetail(Long presId) {
@@ -357,7 +358,8 @@ public class PharmacyService {
                 totalQuantity, batchDetails);
     }
 
-    public IPage<MedicineStockVO> stockPage(long page, long size, String keyword, Boolean warnOnly) {
+    public IPage<MedicineStockVO> stockPage(long page, long size, String keyword,
+                                            Boolean warnOnly, String risk) {
         var wrapper = Wrappers.<Medicine>lambdaQuery();
         if (StringUtils.hasText(keyword)) {
             wrapper.and(q -> q.like(Medicine::getMedName, keyword)
@@ -369,16 +371,51 @@ public class PharmacyService {
         }
         wrapper.orderByAsc(Medicine::getMedCode);
 
+        if (StringUtils.hasText(risk)) {
+            List<MedicineStockVO> filtered = toStockVOs(medicineMapper.selectList(wrapper)).stream()
+                    .filter(item -> switch (risk) {
+                        case "near" -> item.nearExpiryCount() > 0;
+                        case "expired" -> item.expiredCount() > 0;
+                        default -> true;
+                    })
+                    .toList();
+            int from = (int) Math.max(0, Math.min((page - 1) * size, filtered.size()));
+            int to = (int) Math.max(from, Math.min(page * size, filtered.size()));
+            Page<MedicineStockVO> result = new Page<>(page, size, filtered.size());
+            result.setRecords(filtered.subList(from, to));
+            return result;
+        }
+
         IPage<Medicine> result = medicineMapper.selectPage(new Page<>(page, size), wrapper);
         List<Medicine> records = result.getRecords();
+        List<MedicineStockVO> items = toStockVOs(records);
+        Map<Long, MedicineStockVO> mapped = items.stream()
+                .collect(Collectors.toMap(MedicineStockVO::id, Function.identity()));
+        return result.convert(m -> mapped.get(m.getId()));
+    }
+
+    public Map<String, Object> stockSummary() {
+        List<MedicineStockVO> items = toStockVOs(medicineMapper.selectList(
+                Wrappers.<Medicine>lambdaQuery().orderByAsc(Medicine::getMedCode)));
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("lowStock", items.stream().filter(MedicineStockVO::warn).count());
+        summary.put("nearExpiry", items.stream().filter(item -> item.nearExpiryCount() > 0).count());
+        summary.put("expired", items.stream().filter(item -> item.expiredCount() > 0).count());
+        return summary;
+    }
+
+    private List<MedicineStockVO> toStockVOs(List<Medicine> records) {
+        if (records.isEmpty()) {
+            return List.of();
+        }
         LocalDate today = LocalDate.now();
         LocalDate nearLine = today.plusDays(NEAR_EXPIRY_DAYS);
-        Map<Long, List<MedicineBatch>> batchMap = records.isEmpty() ? Collections.emptyMap()
-                : batchMapper.selectList(Wrappers.<MedicineBatch>lambdaQuery()
+        Map<Long, List<MedicineBatch>> batchMap = batchMapper.selectList(
+                        Wrappers.<MedicineBatch>lambdaQuery()
                         .in(MedicineBatch::getMedicineId, records.stream().map(Medicine::getId).toList()))
                 .stream().collect(Collectors.groupingBy(MedicineBatch::getMedicineId));
 
-        return result.convert(m -> {
+        return records.stream().map(m -> {
             List<MedicineBatch> batches = batchMap.getOrDefault(m.getId(), List.of());
             long batchCount = batches.size();
             long near = batches.stream()
@@ -391,7 +428,7 @@ public class PharmacyService {
             return new MedicineStockVO(m.getId(), m.getMedCode(), m.getMedName(), m.getSpec(),
                     m.getUnit(), m.getType(), m.getPrice(), m.getStockTotal(), m.getWarnStock(),
                     m.getStockTotal() <= m.getWarnStock(), batchCount, near, expired);
-        });
+        }).toList();
     }
 
     public List<BatchVO> batches(Long medicineId) {
@@ -518,12 +555,60 @@ public class PharmacyService {
         return pres;
     }
 
-    private DispenseQueueVO toQueueVO(Prescription pres, Patient patient, Employee doctor, long itemCount) {
+    private Map<Long, DispenseRisk> dispenseRisks(List<Prescription> prescriptions) {
+        List<PrescriptionItem> items = itemMapper.selectList(
+                Wrappers.<PrescriptionItem>lambdaQuery()
+                        .in(PrescriptionItem::getPresId,
+                                prescriptions.stream().map(Prescription::getId).toList()));
+        if (items.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<Long, List<PrescriptionItem>> byPrescription = items.stream()
+                .collect(Collectors.groupingBy(PrescriptionItem::getPresId));
+        List<Long> medicineIds = items.stream().map(PrescriptionItem::getMedicineId)
+                .filter(Objects::nonNull).distinct().toList();
+        LocalDate today = LocalDate.now();
+        LocalDate nearLine = today.plusDays(NEAR_EXPIRY_DAYS);
+        List<MedicineBatch> usableBatches = batchMapper.selectList(
+                Wrappers.<MedicineBatch>lambdaQuery()
+                        .in(MedicineBatch::getMedicineId, medicineIds)
+                        .gt(MedicineBatch::getQuantity, 0)
+                        .ge(MedicineBatch::getExpireDate, today));
+        Map<Long, Integer> available = usableBatches.stream().collect(Collectors.groupingBy(
+                MedicineBatch::getMedicineId, Collectors.summingInt(MedicineBatch::getQuantity)));
+        Map<Long, Boolean> hasNearExpiry = usableBatches.stream().collect(Collectors.toMap(
+                MedicineBatch::getMedicineId,
+                batch -> !batch.getExpireDate().isAfter(nearLine),
+                Boolean::logicalOr));
+        Map<Long, DispenseRisk> risks = new LinkedHashMap<>();
+        for (Prescription prescription : prescriptions) {
+            Map<Long, Integer> required = byPrescription
+                    .getOrDefault(prescription.getId(), List.of()).stream()
+                    .filter(item -> item.getMedicineId() != null && item.getQuantity() != null)
+                    .collect(Collectors.groupingBy(PrescriptionItem::getMedicineId,
+                            Collectors.summingInt(PrescriptionItem::getQuantity)));
+            boolean shortage = required.entrySet().stream()
+                    .anyMatch(entry -> available.getOrDefault(entry.getKey(), 0) < entry.getValue());
+            boolean nearExpiry = required.keySet().stream()
+                    .anyMatch(medicineId -> hasNearExpiry.getOrDefault(medicineId, false));
+            risks.put(prescription.getId(), new DispenseRisk(shortage, nearExpiry));
+        }
+        return risks;
+    }
+
+    private DispenseQueueVO toQueueVO(Prescription pres, Patient patient, Employee doctor,
+                                      long itemCount, DispenseRisk risk) {
         return new DispenseQueueVO(pres.getId(), pres.getPresNo(), pres.getRegId(),
                 patient == null ? null : patient.getName(),
                 doctor == null ? null : doctor.getName(),
                 pres.getDiagnosis(), pres.getTotalAmount(), pres.getStatus(),
-                (int) itemCount, pres.getCreateTime());
+                (int) itemCount,
+                risk != null && risk.shortage(),
+                risk != null && risk.nearExpiry(),
+                pres.getCreateTime());
+    }
+
+    private record DispenseRisk(boolean shortage, boolean nearExpiry) {
     }
 
     private StockLogVO toLogVO(StockLog log, Medicine medicine, MedicineBatch batch, SysUser user) {

@@ -15,6 +15,7 @@ const loading = ref(false)
 const resetVisible = ref(false)
 const resetting = ref(false)
 const resetRef = ref()
+const demoMode = import.meta.env.VITE_DEMO_MODE === 'true'
 
 const demoAccounts = [
   {
@@ -32,8 +33,8 @@ const demoAccounts = [
 ]
 
 const form = reactive({
-  username: 'admin',
-  password: '123456'
+  username: '',
+  password: ''
 })
 
 const rules = {
@@ -85,6 +86,7 @@ function fillDemo(account) {
 }
 
 async function submit() {
+  if (loading.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
     return
@@ -136,9 +138,6 @@ async function submitReset() {
 
 <template>
   <div class="login-page">
-    <span class="page-orbit orbit-one" aria-hidden="true" />
-    <span class="page-orbit orbit-two" aria-hidden="true" />
-
     <main class="login-shell">
       <section class="login-panel">
         <header class="login-brand">
@@ -152,18 +151,6 @@ async function submitReset() {
         <div class="login-heading">
           <h1>登录门诊服务</h1>
           <p>患者与医务人员从同一入口进入，系统会根据账号身份打开对应页面。</p>
-        </div>
-
-        <div class="demo-switch" aria-label="快速选择演示账号">
-          <button
-            v-for="account in demoAccounts"
-            :key="account.username"
-            type="button"
-            @click="fillDemo(account)"
-          >
-            <span>{{ account.label }}</span>
-            <small>{{ account.meta }}</small>
-          </button>
         </div>
 
         <el-form
@@ -209,13 +196,24 @@ async function submitReset() {
           <button type="button" @click="openReset">患者忘记密码</button>
         </div>
 
-        <div class="account-note">
-          <span>演示账号</span>
+        <details v-if="demoMode" class="demo-drawer">
+          <summary>演示账号与快捷选择</summary>
+          <div class="demo-choices">
+            <button
+              v-for="account in demoAccounts"
+              :key="account.username"
+              type="button"
+              @click="fillDemo(account)"
+            >
+              <span>{{ account.label }}</span>
+              <small>{{ account.meta }}</small>
+            </button>
+          </div>
           <p>
             医护：admin / doctor / pharmacist / cashier，密码均为 123456<br />
-            患者：13900000001 / 123456（陈国强）
+            患者：13900000001 / 123456
           </p>
-        </div>
+        </details>
       </section>
 
       <aside class="login-visual">
@@ -740,6 +738,155 @@ async function submitReset() {
 
   .account-note {
     grid-template-columns: 1fr;
+  }
+}
+
+/* P1: the form is the primary surface; the image remains supporting context. */
+.login-page {
+  background: var(--bg-page);
+}
+
+.login-shell {
+  border-color: var(--line);
+  border-radius: var(--radius-hero);
+  box-shadow: var(--shadow-card);
+}
+
+.login-brand strong,
+.visual-top > span,
+.visual-copy h2,
+.visual-services strong {
+  font-family: var(--el-font-family);
+}
+
+.login-brand small,
+.visual-top i,
+.visual-services small,
+.visual-foot {
+  font-size: 12px;
+}
+
+.login-heading {
+  margin-top: 32px;
+}
+
+.login-heading h1 {
+  font-size: 28px;
+  font-weight: 700;
+}
+
+.login-heading p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.login-form {
+  margin-top: 24px;
+}
+
+.login-form :deep(.el-form-item__label) {
+  font-size: 14px;
+}
+
+.login-form :deep(.el-input__wrapper),
+.login-submit {
+  border-radius: var(--radius-control);
+}
+
+.visual-overlay {
+  background: rgba(11, 49, 45, 0.8);
+}
+
+.visual-copy h2 {
+  font-size: clamp(25px, 3vw, 32px);
+}
+
+.visual-copy p {
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.visual-services div {
+  min-height: 78px;
+}
+
+.visual-services span,
+.visual-services small {
+  color: #d5e4e1;
+}
+
+.demo-drawer {
+  margin-top: 20px;
+  padding-top: 14px;
+  color: var(--ink-secondary);
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.demo-drawer summary {
+  min-height: 40px;
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.demo-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.demo-choices button {
+  display: flex;
+  min-height: 52px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8px 12px;
+  color: var(--ink-primary);
+  text-align: left;
+  background: var(--bg-page);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+  font: inherit;
+}
+
+.demo-choices button:hover {
+  border-color: var(--accent);
+}
+
+.demo-choices small {
+  margin-top: 3px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.demo-drawer p {
+  margin: 12px 0 0;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+@media (max-width: 720px) {
+  .login-panel {
+    padding: 24px 20px 32px;
+  }
+
+  .login-heading h1 {
+    font-size: 24px;
+  }
+
+  .demo-choices {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-visual > img,
+  .demo-switch button {
+    transition: none;
   }
 }
 </style>

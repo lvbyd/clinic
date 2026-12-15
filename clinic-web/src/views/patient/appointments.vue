@@ -61,6 +61,8 @@ function goPrescriptions() {
       :fetch="fetchData"
       :show-keyword="false"
       :show-status="false"
+      empty-title="还没有挂号记录"
+      empty-description="选择方便的时段完成预约后，挂号记录会显示在这里。"
     >
     <template #toolbar>
       <el-button type="primary" @click="router.push('/patient/booking')">在线挂号</el-button>
@@ -100,13 +102,13 @@ function goPrescriptions() {
         <el-table-column prop="regTime" label="挂号时间" width="170" />
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.visitStatus === 1" link type="danger" @click="cancel(row)">
+            <el-button v-if="row.visitStatus === 1" type="danger" plain @click="cancel(row)">
               退号
             </el-button>
             <el-button
               v-if="[3, 4, 6].includes(row.visitStatus)"
-              link
               type="primary"
+              plain
               @click="goPrescriptions"
             >
               查看处方

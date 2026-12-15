@@ -2,11 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { hospitalApi } from '../../api/hospital'
-import PhotoCarousel from '../../components/PhotoCarousel.vue'
-import careTeamPhoto from '../../assets/images/generated/care-team.jpg'
 import consultationPhoto from '../../assets/images/generated/consultation.jpg'
-import pharmacyPhoto from '../../assets/images/generated/pharmacy.jpg'
-import serviceHallPhoto from '../../assets/images/generated/service-hall.jpg'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
@@ -104,28 +100,6 @@ const carePath = [
   }
 ]
 
-const hospitalSlides = [
-  {
-    src: careTeamPhoto,
-    alt: '社区医院医护团队走过明亮走廊',
-    position: '56% center'
-  },
-  {
-    src: consultationPhoto,
-    alt: '全科医生在诊室与老年患者平和交流'
-  },
-  {
-    src: pharmacyPhoto,
-    alt: '药师在整洁的社区医院药房整理药品',
-    position: '76% center'
-  },
-  {
-    src: serviceHallPhoto,
-    alt: '护士在门诊服务台协助患者查看资料',
-    position: '64% center'
-  }
-]
-
 async function load() {
   loading.value = true
   try {
@@ -184,10 +158,13 @@ onMounted(load)
 
         <div class="hero-visual">
           <div class="hero-photo">
-            <PhotoCarousel
-              :slides="hospitalSlides"
-              :interval="5600"
-              label="医院主视觉图片"
+            <img
+              :src="consultationPhoto"
+              alt="全科医生在诊室与老年患者平和交流"
+              width="960"
+              height="640"
+              loading="lazy"
+              decoding="async"
             />
           </div>
           <div class="hero-card">
@@ -550,7 +527,15 @@ onMounted(load)
   inset: 0 0 46px 0;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 120px 24px 24px 24px;
+  border-radius: var(--radius-hero);
+}
+
+.hero-photo > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 58% center;
 }
 
 .hero-card {
@@ -562,8 +547,8 @@ onMounted(load)
   padding: 18px;
   color: var(--patient-ink);
   background: var(--patient-paper);
-  border: 5px solid var(--patient-ink);
-  border-radius: 17px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-card);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.2);
 }
 

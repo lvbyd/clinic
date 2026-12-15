@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { pharmacyApi } from '../../api/pharmacy'
@@ -9,18 +9,48 @@ const drawerVisible = ref(false)
 const detail = ref(null)
 const loadingDetail = ref(false)
 const dispensing = ref(false)
+const now = ref(new Date())
+let clockTimer
 
 const STATUS = {
-  1: { text: '待缴费', type: 'warning' },
-  2: { text: '已缴费', type: 'primary' },
-  3: { text: '已发药', type: 'success' },
-  4: { text: '已退药', type: 'info' }
+  1: { text: '待缴费', tone: 'pending' },
+  2: { text: '待发药', tone: 'active' },
+  3: { text: '已发药', tone: 'done' },
+  4: { text: '已退药', tone: 'neutral' }
 }
 
 const hasShortage = computed(() => (detail.value?.items || []).some((item) => item.shortage))
+const conclusion = computed(() => {
+  const value = detail.value
+  if (!value) return null
+  if (hasShortage.value) {
+    return { tone: 'risk', title: '存在缺货', text: '可用批次库存不足，需先补充库存后才能发药。' }
+  }
+  if (value.status === 3) {
+    return { tone: 'done', title: '已发药', text: '该处方已完成发药，不能再次操作。' }
+  }
+  if (value.status === 4) {
+    return { tone: 'neutral', title: '已退药', text: '药品已退回原发药批次，不能再次发药。' }
+  }
+  if (value.status === 2) {
+    return { tone: 'ok', title: '可发药', text: '所有药品的可用批次库存均满足本次应发量。' }
+  }
+  return { tone: 'pending', title: '尚不可发药', text: '处方尚未完成缴费，请等待收费完成。' }
+})
 
 function fetchData(params) {
   return pharmacyApi.dispensePage(params)
+}
+
+function waitingText(value) {
+  const time = new Date(value).getTime()
+  if (!Number.isFinite(time)) return '等待时长待刷新'
+  const minutes = Math.max(0, Math.floor((now.value.getTime() - time) / 60000))
+  if (minutes < 1) return '不到 1 分钟'
+  if (minutes < 60) return `${minutes} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
 }
 
 async function openDetail(row) {
@@ -35,21 +65,13 @@ async function openDetail(row) {
 }
 
 async function doDispense() {
-  if (!detail.value) {
-    return
-  }
-  if (hasShortage.value) {
-    ElMessage.warning('存在可用批次库存不足的药品，无法发药')
-    return
-  }
+  if (!detail.value || hasShortage.value) return
   const confirm = await ElMessageBox.confirm(
     `确认发药：${detail.value.patientName} / ${detail.value.presNo}？退药时药品将按本次发药批次回补。`,
     '发药确认',
     { type: 'warning' }
   ).catch(() => false)
-  if (!confirm) {
-    return
-  }
+  if (!confirm) return
   dispensing.value = true
   try {
     const result = await pharmacyApi.dispense(detail.value.presId)
@@ -60,14 +82,31 @@ async function doDispense() {
     dispensing.value = false
   }
 }
+
+onMounted(() => {
+  clockTimer = window.setInterval(() => {
+    now.value = new Date()
+  }, 60000)
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(clockTimer)
+})
 </script>
 
 <template>
-  <TablePage ref="tableRef" title="发药队列" :fetch="fetchData" :show-status="false" keyword-placeholder="处方号 / 患者姓名">
+  <TablePage
+    ref="tableRef"
+    :fetch="fetchData"
+    :show-status="false"
+    keyword-placeholder="处方号 / 患者姓名"
+    empty-title="暂无待发药处方"
+    empty-description="患者完成缴费后，处方会按顺序进入发药队列。"
+  >
     <template #search="{ query }">
       <el-form-item>
-        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 130px">
-          <el-option label="已缴费（待发药）" :value="2" />
+        <el-select v-model="query.status" placeholder="全部状态" clearable style="width: 150px">
+          <el-option label="待发药" :value="2" />
           <el-option label="已发药" :value="3" />
           <el-option label="已退药" :value="4" />
         </el-select>
@@ -75,34 +114,51 @@ async function doDispense() {
     </template>
 
     <template #default="{ rows, loading }">
-      <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="presNo" label="处方号" width="180" />
-        <el-table-column prop="patientName" label="患者" width="100" />
-        <el-table-column prop="doctorName" label="开方医生" width="110" />
-        <el-table-column prop="diagnosis" label="诊断" min-width="160" />
-        <el-table-column label="金额" width="100">
+      <el-table v-loading="loading" :data="rows">
+        <el-table-column label="患者与药品" min-width="220">
           <template #default="{ row }">
-            <span class="money">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
+            <div class="primary-cell">
+              <strong>{{ row.patientName || '姓名待确认' }}</strong>
+              <span>{{ row.itemCount }} 种药品</span>
+            </div>
+            <small>开方医生 {{ row.doctorName || '待确认' }} · {{ row.diagnosis || '诊断待补充' }}</small>
           </template>
         </el-table-column>
-        <el-table-column prop="itemCount" label="药品数" width="80" />
-        <el-table-column label="状态" width="100">
+        <el-table-column label="等待与开方" min-width="190">
           <template #default="{ row }">
-            <el-tag :type="STATUS[row.status]?.type" size="small">{{ STATUS[row.status]?.text }}</el-tag>
+            <strong class="secondary-strong">已等待 {{ waitingText(row.createTime) }}</strong>
+            <small>{{ row.presNo }} · {{ row.createTime }}</small>
           </template>
         </el-table-column>
-        <el-table-column prop="createTime" label="开方时间" width="170" />
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="金额" width="110" align="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openDetail(row)">查看明细</el-button>
+            <strong class="amount">¥{{ Number(row.totalAmount || 0).toFixed(2) }}</strong>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态与风险" min-width="180">
+          <template #default="{ row }">
+            <div class="risk-line">
+              <span class="status-pill" :class="`tone-${STATUS[row.status]?.tone || 'neutral'}`">
+                {{ STATUS[row.status]?.text || '状态待确认' }}
+              </span>
+              <span v-if="row.shortage" class="risk-pill shortage">缺货</span>
+              <span v-if="row.nearExpiry" class="risk-pill expiry">近效期</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="142" fixed="right" align="right">
+          <template #default="{ row }">
             <el-button
-              v-if="row.status === 1 || row.status === 2"
+              v-if="row.status === 2"
               v-permission="'pharmacy:dispense'"
-              link
-              type="success"
+              type="primary"
+              class="core-action"
               @click="openDetail(row)"
             >
-              发药
+              核对并发药
+            </el-button>
+            <el-button v-else-if="row.status === 3 || row.status === 4" text @click="openDetail(row)">
+              查看记录
             </el-button>
           </template>
         </el-table-column>
@@ -110,76 +166,85 @@ async function doDispense() {
     </template>
   </TablePage>
 
-  <el-drawer v-model="drawerVisible" title="处方明细与发药" size="720px">
-    <div v-loading="loadingDetail">
+  <el-drawer v-model="drawerVisible" title="核对并发药" size="760px" class="dispense-drawer">
+    <div v-loading="loadingDetail" class="drawer-content">
       <template v-if="detail">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="处方号">{{ detail.presNo }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="STATUS[detail.status]?.type" size="small">{{ STATUS[detail.status]?.text }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="患者">{{ detail.patientName }}（{{ detail.patientGender === 1 ? '男' : '女' }}）</el-descriptions-item>
-          <el-descriptions-item label="手机号">{{ detail.patientPhone || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="科室 / 医生">{{ detail.deptName }} / {{ detail.doctorName }}</el-descriptions-item>
-          <el-descriptions-item label="金额">
-            <span class="money">¥{{ Number(detail.totalAmount).toFixed(2) }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="诊断" :span="2">{{ detail.diagnosis }}</el-descriptions-item>
-          <el-descriptions-item label="医嘱" :span="2">{{ detail.advice || '—' }}</el-descriptions-item>
-        </el-descriptions>
+        <section class="conclusion-bar" :class="`tone-${conclusion.tone}`">
+          <div>
+            <strong>{{ conclusion.title }}</strong>
+            <span>{{ conclusion.text }}</span>
+          </div>
+          <span>¥{{ Number(detail.totalAmount || 0).toFixed(2) }}</span>
+        </section>
 
-        <el-alert
-          v-if="detail.allergyHistory"
-          type="error"
-          :closable="false"
-          :title="`过敏史：${detail.allergyHistory}`"
-          style="margin: 12px 0"
-        />
+        <section class="drawer-patient">
+          <div class="patient-title">
+            <strong>{{ detail.patientName }}</strong>
+            <span>{{ detail.patientGender === 1 ? '男' : detail.patientGender === 2 ? '女' : '性别待确认' }}</span>
+          </div>
+          <p>{{ detail.deptName }} · {{ detail.doctorName }} · {{ detail.diagnosis || '诊断待补充' }}</p>
+          <div v-if="detail.allergyHistory" class="allergy-risk" role="alert">
+            <strong>过敏史</strong>
+            <span>{{ detail.allergyHistory }}</span>
+          </div>
+          <p class="secondary-meta">
+            {{ detail.presNo }} · {{ detail.patientPhone || '无手机号' }} · {{ detail.advice || '无医嘱' }}
+          </p>
+        </section>
 
-        <el-table :data="detail.items" border size="small">
-          <el-table-column prop="medicineName" label="药品" min-width="150" />
-          <el-table-column prop="spec" label="规格" width="120" />
-          <el-table-column prop="quantity" label="应发" width="80" />
-          <el-table-column prop="availableQuantity" label="可用库存" width="100">
+        <h3 class="items-title">药品明细</h3>
+        <el-table :data="detail.items">
+          <el-table-column label="药品" min-width="190">
             <template #default="{ row }">
-              <span :class="row.shortage ? 'danger' : ''">{{ row.availableQuantity }}</span>
+              <strong class="medicine-name">{{ row.medicineName }}</strong>
+              <small>{{ row.spec || '规格待确认' }}</small>
             </template>
           </el-table-column>
-          <el-table-column prop="stockTotal" label="总库存" width="90" />
-          <el-table-column label="单价" width="90">
-            <template #default="{ row }">¥{{ Number(row.unitPrice).toFixed(2) }}</template>
+          <el-table-column label="应发" width="86" align="right">
+            <template #default="{ row }"><strong class="stock-number">{{ row.quantity }}</strong></template>
           </el-table-column>
-          <el-table-column label="小计" width="100">
-            <template #default="{ row }">¥{{ Number(row.subtotal).toFixed(2) }}</template>
+          <el-table-column label="可用库存" width="104" align="right">
+            <template #default="{ row }">
+              <strong class="stock-number" :class="{ danger: row.shortage }">{{ row.availableQuantity }}</strong>
+            </template>
           </el-table-column>
           <el-table-column label="校验" width="90">
             <template #default="{ row }">
-              <el-tag :type="row.shortage ? 'danger' : 'success'" size="small">
-                {{ row.shortage ? '不足' : '可发' }}
-              </el-tag>
+              <span class="check-pill" :class="row.shortage ? 'is-danger' : 'is-ok'">
+                {{ row.shortage ? '库存不足' : '可发' }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="单价 / 小计" min-width="112" align="right">
+            <template #default="{ row }">
+              <span class="price-stack">¥{{ Number(row.unitPrice).toFixed(2) }}</span>
+              <small>小计 ¥{{ Number(row.subtotal).toFixed(2) }}</small>
             </template>
           </el-table-column>
         </el-table>
 
-        <el-alert
-          v-if="hasShortage"
-          type="warning"
-          :closable="false"
-          title="存在可用批次库存不足的药品（已过期批次不计入可用库存），请先入库后再发药。"
-          style="margin-top: 12px"
-        />
-
         <div class="drawer-footer">
-          <el-button @click="drawerVisible = false">关闭</el-button>
-          <el-button
-            v-permission="'pharmacy:dispense'"
-            type="primary"
-            :loading="dispensing"
-            :disabled="detail.status === 3 || detail.status === 4 || hasShortage"
-            @click="doDispense"
-          >
-            确认发药
-          </el-button>
+          <div>
+            <strong>本次共 {{ detail.items.length }} 种药品</strong>
+            <span v-if="hasShortage" class="disabled-reason">存在缺货药品，请先补充可用批次库存。</span>
+            <span v-else-if="detail.status === 3 || detail.status === 4" class="disabled-reason">
+              当前处方已完成流程，不能重复发药。
+            </span>
+            <span v-else>发药后将按近效期优先扣减批次库存。</span>
+          </div>
+          <div class="footer-actions">
+            <el-button @click="drawerVisible = false">关闭</el-button>
+            <el-button
+              v-permission="'pharmacy:dispense'"
+              type="primary"
+              class="core-action"
+              :loading="dispensing"
+              :disabled="detail.status !== 2 || hasShortage"
+              @click="doDispense"
+            >
+              确认发药
+            </el-button>
+          </div>
         </div>
       </template>
     </div>
@@ -187,20 +252,268 @@ async function doDispense() {
 </template>
 
 <style scoped>
-.money {
-  color: #f56c6c;
-  font-weight: 600;
+.primary-cell,
+.patient-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px 8px;
 }
 
-.danger {
-  color: #f56c6c;
-  font-weight: 600;
+.primary-cell strong,
+.secondary-strong {
+  color: var(--ink-primary);
+  font-weight: 680;
+}
+
+.primary-cell span,
+.primary-cell + small,
+.secondary-strong + small,
+.patient-title span,
+.secondary-meta {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.primary-cell + small,
+.secondary-strong + small {
+  display: block;
+  margin-top: 3px;
+}
+
+.amount {
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.risk-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-pill,
+.risk-pill,
+.check-pill {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.tone-pending {
+  color: #8e4a25;
+  background: #faece4;
+}
+
+.tone-active {
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+}
+
+.tone-done,
+.is-ok {
+  color: #12633f;
+  background: #e6f2eb;
+}
+
+.tone-neutral {
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+}
+
+.risk-pill.shortage,
+.is-danger {
+  color: #a52e25;
+  background: #fbecea;
+}
+
+.risk-pill.expiry {
+  color: #8e4a25;
+  background: #faece4;
+}
+
+.drawer-content {
+  min-height: 420px;
+  padding-bottom: 92px;
+}
+
+.conclusion-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-hairline);
+  border-radius: 12px;
+  background: var(--bg-subtle);
+}
+
+.conclusion-bar div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.conclusion-bar strong {
+  font-size: 17px;
+}
+
+.conclusion-bar span {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.conclusion-bar > span {
+  color: var(--ink-primary);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.conclusion-bar.tone-risk {
+  color: #9d2e25;
+  background: #fbecea;
+  border-color: #e8b9b3;
+}
+
+.conclusion-bar.tone-ok {
+  color: #12633f;
+  background: #e9f4ee;
+  border-color: #b9d9c7;
+}
+
+.conclusion-bar.tone-done {
+  color: #12633f;
+  background: #edf6f1;
+}
+
+.drawer-patient {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line-hairline);
+  border-radius: 12px;
+}
+
+.patient-title strong {
+  color: var(--ink-primary);
+  font-size: 20px;
+}
+
+.drawer-patient > p {
+  margin: 6px 0 0;
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
+.allergy-risk {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  color: #9d2e25;
+  background: #fbecea;
+  border: 1px solid #e8b9b3;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+.secondary-meta {
+  overflow-wrap: anywhere;
+}
+
+.items-title {
+  margin: 20px 0 8px;
+  color: var(--ink-primary);
+  font-size: 16px;
+}
+
+.medicine-name,
+.stock-number {
+  color: var(--ink-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.medicine-name + small,
+.price-stack + small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.stock-number {
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+}
+
+.stock-number.danger {
+  color: #b9382c;
+}
+
+.price-stack {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .drawer-footer {
+  position: sticky;
+  z-index: 6;
+  bottom: -20px;
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 20px -20px -20px;
+  padding: 14px 20px;
+  background: rgba(255, 255, 255, 0.97);
+  border-top: 1px solid var(--line-strong);
+  box-shadow: 0 -8px 18px rgba(24, 34, 36, 0.06);
+  backdrop-filter: blur(10px);
+}
+
+.drawer-footer > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.drawer-footer strong {
+  color: var(--ink-primary);
+  font-size: 14px;
+}
+
+.disabled-reason {
+  color: #a52e25;
+}
+
+.footer-actions {
+  display: flex;
+  flex: 0 0 auto;
   gap: 8px;
-  margin-top: 16px;
+}
+
+@media (max-width: 760px) {
+  .drawer-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .footer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr;
+  }
+
+  .footer-actions :deep(.el-button) {
+    width: 100%;
+    min-height: 44px;
+    margin-left: 0;
+  }
 }
 </style>

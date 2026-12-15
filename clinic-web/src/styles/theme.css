@@ -1,40 +1,49 @@
 :root {
   --bg-page: #f5f6f4;
   --bg-surface: #ffffff;
-  --bg-subtle: #eef1ef;
-  --bg-accent-soft: #eef7f5;
-
   --ink-primary: #182224;
   --ink-secondary: #4c5d60;
-  --ink-muted: #7b8c8e;
-
-  --line-hairline: #e2e7e5;
-  --line-strong: #cbd5d2;
-
+  --ink-muted: #718184;
+  --line: #e2e7e5;
   --accent: #0f766e;
   --accent-hover: #115e59;
-  --accent-soft: #ccfbf1;
+  --accent-soft: #e7f3f0;
+  --warning: #b46914;
+  --warning-soft: #fff4e5;
+  --danger: #b9382c;
+  --danger-soft: #fdecea;
+  --success: #16794f;
+  --success-soft: #e8f5ee;
+  --radius-card: 14px;
+  --radius-control: 9px;
+  --radius-hero: 20px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --bg-subtle: #eef1ef;
+  --bg-accent-soft: var(--accent-soft);
+  --line-hairline: var(--line);
+  --line-strong: #cbd5d2;
 
-  --shadow-card: 0 1px 2px rgba(24, 34, 36, 0.04);
-  --shadow-lift: 0 10px 26px rgba(24, 34, 36, 0.08);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+
+  --shadow-card: 0 2px 8px rgba(24, 34, 36, 0.04);
+  --shadow-lift: 0 8px 20px rgba(24, 34, 36, 0.07);
 
   --patient-canvas: #f3f1e9;
   --patient-paper: #fffdf8;
-  --patient-ink: #173832;
-  --patient-muted: #647a75;
-  --patient-muted-strong: #48625c;
-  --patient-teal: #146b61;
+  --patient-ink: var(--ink-primary);
+  --patient-muted: var(--ink-secondary);
+  --patient-muted-strong: var(--ink-secondary);
+  --patient-teal: var(--accent);
   --patient-teal-deep: #0d5049;
-  --patient-teal-wash: #e5f2ee;
-  --patient-orange: #d46e4c;
-  --patient-orange-deep: #a94f33;
-  --patient-orange-wash: #f8e9df;
+  --patient-teal-wash: var(--accent-soft);
+  --patient-orange: var(--warning);
+  --patient-orange-deep: #934927;
+  --patient-orange-wash: var(--warning-soft);
   --patient-line: #dce4df;
-  --patient-font-display: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --patient-title-font: "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --patient-font-display: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
 
   --el-color-primary: #0f766e;
   --el-color-primary-light-3: #2a8c84;
@@ -44,21 +53,21 @@
   --el-color-primary-light-9: #eef7f5;
   --el-color-primary-dark-2: #0d5c56;
 
-  --el-color-success: #16794f;
-  --el-color-warning: #b46914;
-  --el-color-danger: #b9382c;
+  --el-color-success: var(--success);
+  --el-color-warning: var(--warning);
+  --el-color-danger: var(--danger);
   --el-color-info: #5d6d70;
 
   --el-bg-color: #ffffff;
   --el-bg-color-page: #f5f6f4;
   --el-text-color-primary: #182224;
   --el-text-color-regular: #4c5d60;
-  --el-text-color-secondary: #7b8c8e;
-  --el-border-color: #e2e7e5;
+  --el-text-color-secondary: var(--ink-muted);
+  --el-border-color: var(--line);
   --el-border-color-light: #eaefed;
   --el-border-color-lighter: #f1f4f2;
-  --el-border-radius-base: 8px;
-  --el-border-radius-small: 6px;
+  --el-border-radius-base: 9px;
+  --el-border-radius-small: 9px;
   --el-font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
 }
 
@@ -95,7 +104,7 @@ body,
 .el-card {
   border-color: var(--line-hairline);
   border-radius: var(--radius-lg);
-  box-shadow: 0 6px 20px rgba(24, 45, 42, 0.04);
+  box-shadow: var(--shadow-card);
 }
 
 .el-card__header {
@@ -109,26 +118,89 @@ body,
 
 /* Crisp tables */
 .el-table {
-  --el-table-header-bg-color: #f1f5f3;
+  --el-table-header-bg-color: #f8faf9;
   --el-table-header-text-color: #4c5d60;
   --el-table-row-hover-bg-color: #eef6f3;
   --el-table-border-color: var(--line-hairline);
-  font-size: 13.5px;
+  --el-table-border: 1px solid var(--line-hairline);
+  color: var(--ink-primary);
+  font-size: 14px;
 }
 
 .el-table th.el-table__cell {
+  height: 46px;
+  padding: 10px 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.el-table td.el-table__cell {
+  height: 48px;
+  padding: 11px 0;
+  font-size: 14px;
+}
+
+.el-table .cell {
+  line-height: 1.5;
+}
+
+.el-table::before,
+.el-table--border::after,
+.el-table--border::before,
+.el-table__inner-wrapper::before {
+  display: none;
+}
+
+.el-table--border th.el-table__cell,
+.el-table--border td.el-table__cell {
+  border-right: 0;
+}
+
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
+  background: transparent;
+}
+
+.el-table__body tr:hover > td.el-table__cell {
+  background: var(--el-table-row-hover-bg-color);
+}
+
+.el-button.core-action {
+  min-height: 36px;
+  padding-inline: 14px;
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
   font-weight: 650;
-  letter-spacing: 0.01em;
+}
+
+.el-button.core-action:hover,
+.el-button.core-action:focus {
+  color: #fff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 /* Buttons micro-interaction */
 .el-button {
+  min-height: 40px;
   font-weight: 500;
   transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
+.el-button.is-link {
+  min-height: 40px;
+  padding-inline: 6px;
+}
+
 .el-button:active:not(.is-disabled) {
   transform: scale(0.985);
+}
+
+@media (max-width: 768px) {
+  .el-button.core-action {
+    min-height: 40px;
+  }
 }
 
 .el-tabs__item {
@@ -195,8 +267,8 @@ body,
 .patient-main .el-card {
   background: var(--patient-paper);
   border-color: var(--patient-line);
-  border-radius: 18px;
-  box-shadow: 0 10px 34px rgba(19, 59, 53, 0.055);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card);
 }
 
 .patient-main .el-card__header {
@@ -209,8 +281,8 @@ body,
 }
 
 .patient-main .el-button {
-  min-height: 40px;
-  border-radius: 10px;
+  min-height: 44px;
+  border-radius: 9px;
   font-weight: 650;
 }
 
@@ -221,7 +293,7 @@ body,
 .patient-main .el-button--primary:not(.is-plain):not(.is-link) {
   background: var(--patient-teal);
   border-color: var(--patient-teal);
-  box-shadow: 0 8px 18px rgba(20, 107, 97, 0.17);
+  box-shadow: none;
 }
 
 .patient-main .el-button--primary:not(.is-plain):not(.is-link):hover {
@@ -233,7 +305,7 @@ body,
 .patient-main .el-input__wrapper,
 .patient-main .el-select__wrapper,
 .patient-main .el-textarea__inner {
-  border-radius: 10px;
+  border-radius: 9px;
 }
 
 .patient-main .el-table {
@@ -247,7 +319,19 @@ body,
 }
 
 .patient-main .el-table th.el-table__cell {
+  height: 50px;
   color: var(--patient-muted-strong);
+  font-size: 14px;
+}
+
+.patient-main .el-table td.el-table__cell {
+  height: 56px;
+  font-size: 15px;
+}
+
+.patient-main .el-table .el-button.is-link {
+  min-height: 44px;
+  padding-inline: 8px;
 }
 
 .patient-main .el-tabs__header {

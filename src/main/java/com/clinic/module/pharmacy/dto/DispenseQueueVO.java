@@ -13,6 +13,8 @@ public record DispenseQueueVO(
         BigDecimal totalAmount,
         Integer status,
         Integer itemCount,
+        Boolean shortage,
+        Boolean nearExpiry,
         LocalDateTime createTime
 ) {
 }

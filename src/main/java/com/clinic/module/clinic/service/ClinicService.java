@@ -36,6 +36,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Period;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -336,6 +337,8 @@ public class ClinicService {
         return new QueueVO(reg.getId(), reg.getRegNo(), reg.getPatientId(),
                 patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(),
+                patient == null || patient.getBirthday() == null ? null
+                        : Period.between(patient.getBirthday(), LocalDate.now()).getYears(),
                 patient == null ? null : patient.getPhone(),
                 patient == null ? null : patient.getIdCard(),
                 patient == null ? null : patient.getAllergyHistory(),

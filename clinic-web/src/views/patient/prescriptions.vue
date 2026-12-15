@@ -171,10 +171,6 @@ watch(activeTab, (tab) => {
       title="缴费与取药"
       description="待缴费处方可以直接在线处理；已缴费处方会显示取药状态，符合条件的收费单可申请退费审核。"
     >
-      <el-button type="primary" plain @click="router.push('/patient/slips')">
-        医生处方单
-      </el-button>
-      <el-button @click="router.push('/patient/appointments')">我的挂号</el-button>
       <el-button @click="refreshStatuses">刷新状态</el-button>
     </PatientPageIntro>
 

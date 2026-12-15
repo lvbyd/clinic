@@ -297,14 +297,14 @@ onMounted(loadInfo)
             <el-table-column prop="updateTime" label="更新时间" width="170" />
             <el-table-column label="操作" width="250" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-                <el-button link type="primary" @click="toggleTop(row)">
+                <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+                <el-button text type="primary" @click="toggleTop(row)">
                   {{ row.isTop === 1 ? '取消置顶' : '置顶' }}
                 </el-button>
-                <el-button link type="success" @click="togglePublish(row)">
+                <el-button plain type="success" @click="togglePublish(row)">
                   {{ row.publishStatus === 2 ? '下线' : '发布' }}
                 </el-button>
-                <el-button link type="danger" @click="removeAnnouncement(row)">删除</el-button>
+                <el-button type="danger" plain @click="removeAnnouncement(row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>

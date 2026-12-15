@@ -25,6 +25,37 @@ const patientNavigation = [
   { label: '个人中心', path: '/patient/profile' }
 ]
 
+const staffIcons = {
+  '/dashboard': ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
+  '/registration': ['M8 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 3h6v4H9zM8 12h8M8 16h5'],
+  '/schedule': ['M5 5h14a2 2 0 0 1 2 2v12H3V7a2 2 0 0 1 2-2ZM7 3v4M17 3v4M3 10h18M8 14h3M13 14h3'],
+  '/clinic/queue': ['M7 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM2.5 20v-3a4.5 4.5 0 0 1 9 0v3M16 8h5M16 12h4M16 16h6'],
+  '/pharmacy/dispense': ['M8 4h8v5H8zM5 9h14v11H5zM9 14h6M12 11v6'],
+  '/pharmacy/stock': ['M3 7.5 12 3l9 4.5-9 4.5zM3 7.5v9l9 4.5 9-4.5v-9M12 12v9M7.5 5.2l9 4.5'],
+  '/charge': ['M4 6h16v13H4zM7 6V4h10v2M4 10h16M15 15h2M8 15h3'],
+  '/report': ['M4 20V4M4 20h16M8 16v-5M12 16V7M16 16V9M20 16v-3'],
+  '/audit': ['M12 3 4.5 6v5.5c0 4.6 3 8 7.5 9.5 4.5-1.5 7.5-4.9 7.5-9.5V6zM8.5 12.2l2.3 2.3 4.8-5'],
+  '/hospital': ['M4 21V8.5L12 3l8 5.5V21M8 21v-6h8v6M9 10h6M12 7v6'],
+  '/basic/department': ['M4 8 12 4l8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4'],
+  '/basic/employee': ['M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0'],
+  '/basic/medicine': ['M7.5 17.5 17 8a3.5 3.5 0 0 0-5-5L2.5 12.5a3.5 3.5 0 0 0 5 5ZM7 8l9 9M14 5l5 5'],
+  '/basic/patient': ['M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20v-2a5 5 0 0 1 10 0v2M17 10a2.5 2.5 0 1 0 0-5M17 13a4 4 0 0 1 4 4v3'],
+  '/system': ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM19 13.5v-3l-2-.6-.7-1.7 1.1-1.8-2.1-2.1-1.8 1.1-1.7-.7L11 2.5H8l-.6 2.2-1.7.7-1.8-1.1-2.1 2.1 1.1 1.8-.7 1.7-2.2.6v3l2.2.6.7 1.7-1.1 1.8 2.1 2.1 1.8-1.1 1.7.7.6 2.2h3l.6-2.2 1.7-.7 1.8 1.1 2.1-2.1-1.1-1.8.7-1.7z']
+}
+
+// 菜单徽标数据尚无低成本的聚合接口；保留统一位置和样式，接入真实计数时再填充。
+const staffBadges = computed(() => ({}))
+
+function menuIcon(path) {
+  return staffIcons[path] || staffIcons['/dashboard']
+}
+
+function menuBadge(path) {
+  const count = Number(staffBadges.value[path] || 0)
+  if (count <= 0) return ''
+  return count > 99 ? '99+' : String(count)
+}
+
 const currentTitle = computed(() => route.meta.title || '工作台')
 const patientInitial = computed(() => store.displayName?.trim().slice(0, 1) || '患')
 
@@ -239,8 +270,15 @@ onBeforeUnmount(() => {
           @select="staffMenuOpen = false"
         >
           <el-menu-item v-for="menu in store.menus" :key="menu.path" :index="menu.path">
-            <span class="menu-dot" />
+            <span class="menu-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path v-for="path in menuIcon(menu.path)" :key="path" :d="path" />
+              </svg>
+            </span>
             <template #title>{{ menu.title }}</template>
+            <span v-if="menuBadge(menu.path)" class="menu-badge">
+              {{ menuBadge(menu.path) }}
+            </span>
           </el-menu-item>
         </el-menu>
       </el-scrollbar>
@@ -370,7 +408,6 @@ onBeforeUnmount(() => {
 }
 
 .patient-brand-copy strong {
-  font-family: var(--patient-font-display);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -380,7 +417,7 @@ onBeforeUnmount(() => {
 .patient-account-copy small {
   margin-top: 3px;
   color: var(--patient-muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .patient-nav {
@@ -397,11 +434,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 10px;
   color: var(--patient-muted-strong);
   border-radius: 10px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 560;
   text-decoration: none;
   white-space: nowrap;
@@ -429,7 +466,7 @@ onBeforeUnmount(() => {
   left: 50%;
   width: 18px;
   height: 3px;
-  background: var(--patient-orange);
+  background: var(--patient-teal);
   border-radius: 99px;
   content: "";
   transform: translateX(-50%);
@@ -475,25 +512,25 @@ onBeforeUnmount(() => {
 .patient-account-copy strong {
   max-width: 72px;
   overflow: hidden;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .patient-logout {
-  min-height: 38px;
-  padding: 0 8px;
+  min-height: 44px;
+  padding: 0 10px;
   color: var(--patient-muted);
   background: transparent;
   border: 0;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .patient-logout:hover {
-  color: var(--patient-orange-deep);
-  background: var(--patient-orange-wash);
+  color: var(--patient-teal);
+  background: var(--patient-teal-wash);
 }
 
 .patient-menu-button {
@@ -542,7 +579,7 @@ onBeforeUnmount(() => {
 
   .patient-nav-link {
     padding-inline: 7px;
-    font-size: 12px;
+    font-size: 13px;
   }
 }
 
@@ -706,7 +743,6 @@ onBeforeUnmount(() => {
 
 .logo-text strong {
   color: var(--ink-primary);
-  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
   font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -714,7 +750,7 @@ onBeforeUnmount(() => {
 
 .logo-text span {
   color: var(--ink-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .aside-mobile-close,
@@ -734,6 +770,7 @@ onBeforeUnmount(() => {
 }
 
 .menu :deep(.el-menu-item) {
+  position: relative;
   height: 44px;
   margin-bottom: 4px;
   color: var(--ink-secondary);
@@ -756,17 +793,59 @@ onBeforeUnmount(() => {
   font-weight: 650;
 }
 
-.menu-dot {
-  width: 6px;
-  height: 6px;
+.menu-icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
   margin-right: 10px;
-  background: currentColor;
-  border-radius: 50%;
-  opacity: 0.45;
+  color: var(--ink-muted);
+  place-items: center;
+  transition: color 0.16s ease;
 }
 
-.menu :deep(.el-menu-item.is-active) .menu-dot {
-  opacity: 1;
+.menu-icon svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
+.menu :deep(.el-menu-item:hover) .menu-icon {
+  color: var(--ink-secondary);
+}
+
+.menu :deep(.el-menu-item.is-active) .menu-icon {
+  color: var(--accent);
+}
+
+.menu-badge {
+  min-width: 24px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 6px;
+  color: #fff;
+  background: var(--patient-orange);
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  line-height: 22px;
+  text-align: center;
+}
+
+.menu.el-menu--collapse .menu-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .aside-foot {
@@ -819,8 +898,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   color: var(--ink-secondary);
   background: var(--bg-surface);
@@ -844,7 +923,7 @@ onBeforeUnmount(() => {
 
 .page-kicker {
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.04em;
 }
@@ -852,7 +931,6 @@ onBeforeUnmount(() => {
 .page-title {
   margin: 0;
   color: var(--ink-primary);
-  font-family: "Noto Serif SC", "Songti SC", "STSong", serif;
   font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.015em;
@@ -922,8 +1000,8 @@ onBeforeUnmount(() => {
 
   .aside-mobile-close {
     display: inline-grid;
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     margin-left: auto;
     padding: 0;
     color: var(--ink-secondary);
@@ -954,8 +1032,8 @@ onBeforeUnmount(() => {
 
   .mobile-staff-menu-button {
     display: inline-grid;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     color: var(--ink-secondary);
     background: #f5f8f6;

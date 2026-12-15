@@ -42,6 +42,8 @@ function openPrescription(row) {
       :fetch="fetchData"
       :show-keyword="false"
       :show-status="false"
+      empty-title="还没有可查看的处方单"
+      empty-description="医生完成开方后，处方笺会按就诊记录整理在这里。"
     >
     <template #toolbar>
       <el-alert

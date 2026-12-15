@@ -52,6 +52,12 @@ const router = createRouter({
           meta: { title: '工作台' }
         },
         {
+          path: 'schedule',
+          name: 'menu:/schedule',
+          component: () => import('../views/schedule/index.vue'),
+          meta: { title: '排班号源' }
+        },
+        {
           path: 'clinic/visit/:regId',
           name: 'ClinicVisit',
           component: () => import('../views/clinic/visit.vue'),

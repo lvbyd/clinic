@@ -200,6 +200,9 @@ public class PatientPortalService {
         List<Prescription> pending = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
                 .eq(Prescription::getPatientId, patient.getId())
                 .eq(Prescription::getStatus, 1));
+        long readyPickup = presMapper.selectCount(Wrappers.<Prescription>lambdaQuery()
+                .eq(Prescription::getPatientId, patient.getId())
+                .eq(Prescription::getStatus, 2));
         BigDecimal amount = BigDecimal.ZERO;
         if (!pending.isEmpty()) {
             Map<Long, Registration> regs = registrationsOf(pending);
@@ -207,7 +210,8 @@ public class PatientPortalService {
                 amount = amount.add(presAmountOf(pres, regs.get(pres.getRegId())));
             }
         }
-        return new PortalSummaryVO(waiting, pending.size(), amount, completed);
+        return new PortalSummaryVO(waiting, pending.size(), amount, completed,
+                readyPickup, nextRegistrationOf(patient));
     }
 
     public List<DeptOptionVO> departments() {
@@ -372,6 +376,52 @@ public class PatientPortalService {
         }
         return registrationMapper.selectBatchIds(ids).stream()
                 .collect(Collectors.toMap(Registration::getId, Function.identity()));
+    }
+
+    private PortalSummaryVO.NextRegistration nextRegistrationOf(Patient patient) {
+        List<Registration> candidates = registrationMapper.selectList(
+                Wrappers.<Registration>lambdaQuery()
+                        .eq(Registration::getPatientId, patient.getId())
+                        .in(Registration::getVisitStatus, 1, 2));
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        Map<Long, Schedule> schedules = scheduleMapper.selectBatchIds(
+                        candidates.stream().map(Registration::getScheduleId).distinct().toList())
+                .stream()
+                .collect(Collectors.toMap(Schedule::getId, Function.identity()));
+        LocalDate today = LocalDate.now();
+        Registration next = candidates.stream()
+                .filter(reg -> {
+                    Schedule schedule = schedules.get(reg.getScheduleId());
+                    return schedule != null && schedule.getWorkDate() != null
+                            && !schedule.getWorkDate().isBefore(today);
+                })
+                .min((left, right) -> {
+                    Schedule leftSchedule = schedules.get(left.getScheduleId());
+                    Schedule rightSchedule = schedules.get(right.getScheduleId());
+                    int date = leftSchedule.getWorkDate().compareTo(rightSchedule.getWorkDate());
+                    if (date != 0) {
+                        return date;
+                    }
+                    int slot = StringUtils.hasText(leftSchedule.getTimeSlot())
+                            && StringUtils.hasText(rightSchedule.getTimeSlot())
+                            ? leftSchedule.getTimeSlot().compareTo(rightSchedule.getTimeSlot()) : 0;
+                    return slot != 0 ? slot : left.getId().compareTo(right.getId());
+                })
+                .orElse(null);
+        if (next == null) {
+            return null;
+        }
+        Schedule schedule = schedules.get(next.getScheduleId());
+        Department dept = next.getDeptId() == null ? null
+                : departmentMapper.selectById(next.getDeptId());
+        Employee doctor = next.getDoctorId() == null ? null
+                : employeeMapper.selectById(next.getDoctorId());
+        return new PortalSummaryVO.NextRegistration(next.getId(),
+                dept == null ? null : dept.getDeptName(),
+                doctor == null ? null : doctor.getName(),
+                schedule.getWorkDate(), schedule.getTimeSlot(), next.getVisitStatus());
     }
 
     private BigDecimal presAmountOf(Prescription pres, Registration reg) {

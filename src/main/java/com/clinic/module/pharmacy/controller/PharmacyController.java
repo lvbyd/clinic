@@ -61,8 +61,15 @@ public class PharmacyController {
     public Result<IPage<MedicineStockVO>> stockPage(@RequestParam(defaultValue = "1") long page,
                                                     @RequestParam(defaultValue = "10") long size,
                                                     @RequestParam(required = false) String keyword,
-                                                    @RequestParam(required = false) Boolean warnOnly) {
-        return Result.ok(service.stockPage(page, size, keyword, warnOnly));
+                                                    @RequestParam(required = false) Boolean warnOnly,
+                                                    @RequestParam(required = false) String risk) {
+        return Result.ok(service.stockPage(page, size, keyword, warnOnly, risk));
+    }
+
+    @GetMapping("/stock/summary")
+    @PreAuthorize("hasAuthority('stock:view')")
+    public Result<Map<String, Object>> stockSummary() {
+        return Result.ok(service.stockSummary());
     }
 
     @GetMapping("/stock/{medicineId}/batches")

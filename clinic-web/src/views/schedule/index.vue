@@ -166,7 +166,7 @@ async function remove(row) {
   >
     <template #toolbar>
       <el-button v-permission="'schedule:add'" type="primary" @click="openCreate">新增排班</el-button>
-      <el-button v-permission="'schedule:add'" @click="openBatch">批量生成</el-button>
+      <el-button v-permission="'schedule:add'" plain @click="openBatch">批量生成</el-button>
     </template>
 
     <template #search="{ query }">
@@ -195,8 +195,13 @@ async function remove(row) {
     </template>
 
     <template #default="{ rows, loading }">
-      <el-table v-loading="loading" :data="rows" border stripe>
-        <el-table-column prop="workDate" label="出诊日期" width="120" />
+      <el-table v-loading="loading" :data="rows" :row-class-name="({ row }) => row.workDate === today() ? 'today-row' : ''">
+        <el-table-column label="出诊日期" width="150">
+          <template #default="{ row }">
+            <strong>{{ row.workDate }}</strong>
+            <span v-if="row.workDate === today()" class="today-badge">今日</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="deptName" label="科室" width="110" />
         <el-table-column label="医生" min-width="160">
           <template #default="{ row }">
@@ -213,7 +218,7 @@ async function remove(row) {
             / {{ row.totalNum }}
           </template>
         </el-table-column>
-        <el-table-column label="挂号费" width="100">
+        <el-table-column label="挂号费" width="100" align="right">
           <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100">
@@ -223,11 +228,11 @@ async function remove(row) {
         </el-table-column>
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'schedule:edit'" link type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'schedule:edit'" link :type="row.status === 3 ? 'success' : 'warning'" @click="changeStatus(row)">
+            <el-button v-permission="'schedule:edit'" text type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-permission="'schedule:edit'" plain :type="row.status === 3 ? 'success' : 'warning'" @click="changeStatus(row)">
               {{ row.status === 3 ? '恢复' : '停诊' }}
             </el-button>
-            <el-button v-permission="'schedule:delete'" link type="danger" @click="remove(row)">删除</el-button>
+            <el-button v-permission="'schedule:delete'" type="danger" plain @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -322,6 +327,21 @@ async function remove(row) {
 </template>
 
 <style scoped>
+.today-badge {
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 2px 7px;
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+:deep(.today-row > td.el-table__cell) {
+  background: #f6faf9;
+}
+
 .ok {
   color: #67c23a;
   font-weight: 600;

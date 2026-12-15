@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
@@ -11,31 +11,28 @@ const refundReviewRef = ref()
 const route = useRoute()
 const tabNames = ['pending', 'records', 'refunds']
 const activeTab = ref(tabNames.includes(route.query.tab) ? route.query.tab : 'pending')
+const now = ref(new Date())
+let clockTimer
 
 const collectVisible = ref(false)
 const collecting = ref(false)
 const current = ref(null)
 const payType = ref(1)
 
-const today = ref({ count: 0, amount: 0, refundCount: 0, refundAmount: 0 })
+const today = ref({
+  count: 0,
+  amount: 0,
+  refundCount: 0,
+  refundAmount: 0,
+  pendingCount: 0,
+  pendingAmount: 0,
+  pendingRefundCount: 0
+})
 
 const PAY_TYPES = { 1: '现金', 2: '微信', 3: '支付宝', 4: '医保' }
-const PAY_STATUS = {
-  1: { text: '未支付', type: 'info' },
-  2: { text: '已支付', type: 'success' },
-  3: { text: '已退款', type: 'danger' }
-}
-const REVIEW_STATUS = {
-  1: { text: '待审核', type: 'warning' },
-  2: { text: '已通过', type: 'success' },
-  3: { text: '已拒绝', type: 'danger' }
-}
-const PRES_STATUS = {
-  1: { text: '未缴费', type: 'warning' },
-  2: { text: '待取药', type: 'primary' },
-  3: { text: '已取药', type: 'success' },
-  4: { text: '已退费', type: 'info' }
-}
+const PAY_STATUS = { 1: '未支付', 2: '已支付', 3: '已退款' }
+const REVIEW_STATUS = { 1: '待审核', 2: '已通过', 3: '已拒绝' }
+const PRES_STATUS = { 1: '未缴费', 2: '待取药', 3: '已取药', 4: '已退费' }
 
 watch(
   () => route.query.tab,
@@ -60,6 +57,17 @@ async function loadToday() {
   today.value = (await chargeApi.today().catch(() => null)) || today.value
 }
 
+function waitingText(value) {
+  const time = new Date(value).getTime()
+  if (!Number.isFinite(time)) return '等待时长待刷新'
+  const minutes = Math.max(0, Math.floor((now.value.getTime() - time) / 60000))
+  if (minutes < 1) return '不到 1 分钟'
+  if (minutes < 60) return `${minutes} 分钟`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
+}
+
 function openCollect(row) {
   current.value = row
   payType.value = 1
@@ -74,7 +82,7 @@ async function submitCollect() {
     collectVisible.value = false
     pendingRef.value?.load()
     recordRef.value?.load()
-    loadToday()
+    await loadToday()
   } finally {
     collecting.value = false
   }
@@ -88,13 +96,11 @@ async function refund(row) {
     `退费：${row.chargeNo}`,
     { inputValue: '患者取消就诊', confirmButtonText: '确认退费', cancelButtonText: '取消' }
   ).catch(() => null)
-  if (!result) {
-    return
-  }
+  if (!result) return
   await chargeApi.refund(row.id, result.value)
   ElMessage.success('退费成功，收费、处方、挂号和药品库存已同步')
   recordRef.value?.load()
-  loadToday()
+  await loadToday()
 }
 
 async function approveRequest(row) {
@@ -110,14 +116,12 @@ async function approveRequest(row) {
       cancelButtonText: '取消'
     }
   ).catch(() => null)
-  if (!result) {
-    return
-  }
+  if (!result) return
   await chargeApi.approveRefundRequest(row.id, { remark: result.value || '' })
   ElMessage.success('审核通过，退费、退药和库存状态已同步')
   refundReviewRef.value?.load()
   recordRef.value?.load()
-  loadToday()
+  await loadToday()
 }
 
 async function rejectRequest(row) {
@@ -131,73 +135,92 @@ async function rejectRequest(row) {
       inputValidator: (value) => Boolean(value?.trim()) || '请填写驳回原因'
     }
   ).catch(() => null)
-  if (!result) {
-    return
-  }
+  if (!result) return
   await chargeApi.rejectRefundRequest(row.id, { remark: result.value })
   ElMessage.success('申请已驳回，患者可修改原因后重新申请')
   refundReviewRef.value?.load()
+  await loadToday()
 }
 
-onMounted(loadToday)
+onMounted(() => {
+  loadToday()
+  clockTimer = window.setInterval(() => {
+    now.value = new Date()
+  }, 60000)
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(clockTimer)
+})
 </script>
 
 <template>
-  <div>
-    <div class="today-bar">
-      <el-card shadow="never" class="stat">
-        <div class="label">今日收费笔数</div>
-        <div class="value">{{ today.count }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">今日收入</div>
-        <div class="value money">¥{{ Number(today.amount || 0).toFixed(2) }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">今日退费笔数</div>
-        <div class="value">{{ today.refundCount }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">今日退费金额</div>
-        <div class="value danger">¥{{ Number(today.refundAmount || 0).toFixed(2) }}</div>
-      </el-card>
-    </div>
+  <div class="charge-page">
+    <section class="charge-summary" aria-label="收费工作摘要">
+      <div class="summary-primary">
+        <span>待收费</span>
+        <strong>{{ today.pendingCount }} 张</strong>
+        <em>应收 ¥{{ Number(today.pendingAmount || 0).toFixed(2) }}</em>
+      </div>
+      <div class="summary-secondary">
+        <span>今日已收费 {{ today.count }} 笔 · ¥{{ Number(today.amount || 0).toFixed(2) }}</span>
+        <span>今日退费 {{ today.refundCount }} 笔 · ¥{{ Number(today.refundAmount || 0).toFixed(2) }}</span>
+        <span>待审核退费 {{ today.pendingRefundCount }} 笔</span>
+      </div>
+    </section>
 
-    <el-tabs v-model="activeTab">
-      <el-tab-pane label="待收费" name="pending">
+    <el-tabs v-model="activeTab" class="charge-tabs">
+      <el-tab-pane name="pending">
+        <template #label>
+          <span>待收费</span>
+          <b v-if="today.pendingCount > 0" class="tab-badge">{{ today.pendingCount }}</b>
+        </template>
         <TablePage
           v-if="activeTab === 'pending'"
           ref="pendingRef"
-          title="待收费处方"
           :fetch="fetchPending"
           :show-status="false"
           keyword-placeholder="处方号 / 患者姓名"
+          empty-title="暂无待收费处方"
+          empty-description="医生开方后，待收费处方会按等待顺序出现在这里。"
         >
           <template #default="{ rows, loading }">
-            <el-table v-loading="loading" :data="rows" border stripe>
-              <el-table-column prop="presNo" label="处方号" width="180" />
-              <el-table-column prop="regNo" label="挂号单号" width="170" />
-              <el-table-column label="患者" width="120">
+            <el-table v-loading="loading" :data="rows">
+              <el-table-column label="患者与诊断" min-width="210">
                 <template #default="{ row }">
-                  {{ row.patientName }}（{{ row.patientGender === 1 ? '男' : '女' }}）
+                  <div class="primary-cell">
+                    <strong>{{ row.patientName || '姓名待确认' }}</strong>
+                    <span>{{ row.patientGender === 1 ? '男' : row.patientGender === 2 ? '女' : '性别待确认' }}</span>
+                  </div>
+                  <small>{{ row.diagnosis || '诊断待补充' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column prop="diagnosis" label="诊断" min-width="150" />
-              <el-table-column label="挂号费" width="100">
-                <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
-              </el-table-column>
-              <el-table-column label="处方金额" width="110">
-                <template #default="{ row }">¥{{ Number(row.presAmount).toFixed(2) }}</template>
-              </el-table-column>
-              <el-table-column label="应收合计" width="110">
+              <el-table-column label="应收合计" width="140" align="right">
                 <template #default="{ row }">
-                  <span class="money">¥{{ Number(row.totalAmount).toFixed(2) }}</span>
+                  <strong class="amount">¥{{ Number(row.totalAmount || 0).toFixed(2) }}</strong>
                 </template>
               </el-table-column>
-              <el-table-column prop="createTime" label="开方时间" width="170" />
-              <el-table-column label="操作" width="90" fixed="right">
+              <el-table-column label="构成" width="150">
                 <template #default="{ row }">
-                  <el-button v-permission="'charge:add'" type="primary" link @click="openCollect(row)">
+                  <span class="breakdown">
+                    挂号 ¥{{ Number(row.regFee || 0).toFixed(2) }} · 处方 ¥{{ Number(row.presAmount || 0).toFixed(2) }}
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column label="等待" min-width="170">
+                <template #default="{ row }">
+                  <strong class="secondary-strong">已等待 {{ waitingText(row.createTime) }}</strong>
+                  <small>{{ row.presNo }} · {{ row.regNo }}</small>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="106" fixed="right" align="right">
+                <template #default="{ row }">
+                  <el-button
+                    v-permission="'charge:add'"
+                    type="primary"
+                    class="core-action"
+                    @click="openCollect(row)"
+                  >
                     收费
                   </el-button>
                 </template>
@@ -211,10 +234,11 @@ onMounted(loadToday)
         <TablePage
           v-if="activeTab === 'records'"
           ref="recordRef"
-          title="收费记录"
           :fetch="fetchRecords"
           :show-status="false"
           keyword-placeholder="收费单号"
+          empty-title="暂无收费记录"
+          empty-description="完成收费后，支付与退费记录会保留在这里。"
         >
           <template #search="{ query }">
             <el-form-item>
@@ -236,50 +260,40 @@ onMounted(loadToday)
           </template>
 
           <template #default="{ rows, loading }">
-            <el-table v-loading="loading" :data="rows" border stripe>
-              <el-table-column prop="chargeNo" label="收费单号" width="180" />
-              <el-table-column prop="patientName" label="患者" width="100" />
-              <el-table-column prop="regNo" label="挂号单号" width="170" />
-              <el-table-column label="金额" width="110">
+            <el-table v-loading="loading" :data="rows">
+              <el-table-column label="患者" min-width="150">
                 <template #default="{ row }">
-                  <span class="money">¥{{ Number(row.amount).toFixed(2) }}</span>
+                  <strong class="secondary-strong">{{ row.patientName }}</strong>
+                  <small>{{ row.chargeNo }} · {{ row.regNo }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="拆分" width="150">
+              <el-table-column label="金额" width="120" align="right">
                 <template #default="{ row }">
-                  <span class="muted">挂号 {{ Number(row.regFee).toFixed(2) }}</span>
-                  <br />
-                  <span class="muted">处方 {{ Number(row.presAmount).toFixed(2) }}</span>
+                  <strong class="amount">¥{{ Number(row.amount).toFixed(2) }}</strong>
                 </template>
               </el-table-column>
-              <el-table-column label="支付方式" width="100">
-                <template #default="{ row }">{{ PAY_TYPES[row.payType] }}</template>
-              </el-table-column>
-              <el-table-column label="状态" width="100">
+              <el-table-column label="支付与状态" width="150">
                 <template #default="{ row }">
-                  <el-tag :type="PAY_STATUS[row.payStatus]?.type" size="small">
-                    {{ PAY_STATUS[row.payStatus]?.text }}
-                  </el-tag>
+                  <span class="neutral-tag" :class="{ refunded: row.payStatus === 3 }">
+                    {{ PAY_STATUS[row.payStatus] || '状态待确认' }}
+                  </span>
+                  <small>{{ PAY_TYPES[row.payType] || '支付方式待确认' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column prop="cashierName" label="收费员" width="100" />
-              <el-table-column prop="payTime" label="收费时间" width="170" />
-              <el-table-column label="退费" min-width="160">
+              <el-table-column label="收费信息" min-width="190">
                 <template #default="{ row }">
-                  <div v-if="row.payStatus === 3">
-                    <span class="muted">{{ row.refundTime }}</span>
-                    <div class="muted">{{ row.refundReason || '未填写原因' }}</div>
-                  </div>
-                  <span v-else class="muted">—</span>
+                  <span>{{ row.payTime || '—' }}</span>
+                  <small v-if="row.payStatus === 3">{{ row.refundTime }} · {{ row.refundReason || '未填写原因' }}</small>
+                  <small v-else>{{ row.cashierName || '收费员待确认' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="90" fixed="right">
+              <el-table-column label="操作" width="118" fixed="right" align="right">
                 <template #default="{ row }">
                   <el-button
                     v-if="row.payStatus === 2"
                     v-permission="'charge:refund'"
                     type="danger"
-                    link
+                    plain
                     @click="refund(row)"
                   >
                     {{ row.presStatus === 3 ? '退药退费' : '退费' }}
@@ -292,14 +306,19 @@ onMounted(loadToday)
         </TablePage>
       </el-tab-pane>
 
-      <el-tab-pane label="退费审核" name="refunds">
+      <el-tab-pane name="refunds">
+        <template #label>
+          <span>退费审核</span>
+          <b v-if="today.pendingRefundCount > 0" class="tab-badge">{{ today.pendingRefundCount }}</b>
+        </template>
         <TablePage
           v-if="activeTab === 'refunds'"
           ref="refundReviewRef"
-          title="患者退费申请"
           :fetch="fetchRefundRequests"
           :show-status="false"
           keyword-placeholder="申请号 / 患者 / 收费单号"
+          empty-title="暂无退费申请"
+          empty-description="患者提交退费申请后，会在这里等待审核。"
         >
           <template #search="{ query }">
             <el-form-item>
@@ -312,65 +331,56 @@ onMounted(loadToday)
           </template>
 
           <template #default="{ rows, loading }">
-            <el-table v-loading="loading" :data="rows" border stripe>
-              <el-table-column prop="requestNo" label="申请号" width="190" />
-              <el-table-column prop="applyTime" label="申请时间" width="170" />
-              <el-table-column label="患者" width="130">
+            <el-table v-loading="loading" :data="rows">
+              <el-table-column label="患者与原因" min-width="220">
                 <template #default="{ row }">
-                  {{ row.patientName }}
-                  <div class="muted">{{ row.patientPhone }}</div>
+                  <div class="primary-cell">
+                    <strong>{{ row.patientName }}</strong>
+                    <span>{{ row.patientPhone || '无手机号' }}</span>
+                  </div>
+                  <small>{{ row.reason || '未填写申请原因' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column prop="chargeNo" label="收费单号" width="180" />
-              <el-table-column label="金额" width="100">
+              <el-table-column label="金额" width="110" align="right">
                 <template #default="{ row }">
-                  <span class="money">¥{{ Number(row.amount).toFixed(2) }}</span>
+                  <strong class="amount">¥{{ Number(row.amount).toFixed(2) }}</strong>
                 </template>
               </el-table-column>
-              <el-table-column label="取药状态" width="100">
+              <el-table-column label="审核状态" width="120">
                 <template #default="{ row }">
-                  <el-tag :type="PRES_STATUS[row.presStatus]?.type" size="small">
-                    {{ PRES_STATUS[row.presStatus]?.text }}
-                  </el-tag>
+                  <span class="neutral-tag" :class="{ pending: row.status === 1 }">
+                    {{ REVIEW_STATUS[row.status] || '状态待确认' }}
+                  </span>
+                  <small>{{ PRES_STATUS[row.presStatus] || '取药状态待确认' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column prop="reason" label="申请原因" min-width="180" />
-              <el-table-column label="审核状态" width="100">
+              <el-table-column label="申请信息" min-width="190">
                 <template #default="{ row }">
-                  <el-tag :type="REVIEW_STATUS[row.status]?.type" size="small">
-                    {{ REVIEW_STATUS[row.status]?.text }}
-                  </el-tag>
+                  <span>申请 {{ row.applyTime }}</span>
+                  <small>{{ row.requestNo }} · {{ row.chargeNo }}</small>
+                  <small v-if="row.status !== 1">{{ row.reviewRemark || '无审核意见' }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="审核信息" min-width="180">
+              <el-table-column label="操作" width="172" fixed="right" align="right">
                 <template #default="{ row }">
-                  <template v-if="row.status !== 1">
-                    <div>{{ row.reviewerName }} · {{ row.reviewTime }}</div>
-                    <div class="muted">{{ row.reviewRemark || '无审核意见' }}</div>
-                  </template>
-                  <span v-else class="muted">等待处理</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="操作" width="150" fixed="right">
-                <template #default="{ row }">
-                  <template v-if="row.status === 1">
+                  <div v-if="row.status === 1" class="row-actions">
                     <el-button
                       v-permission="'charge:refund'"
-                      link
-                      type="success"
+                      type="primary"
+                      class="core-action"
                       @click="approveRequest(row)"
                     >
                       通过
                     </el-button>
                     <el-button
                       v-permission="'charge:refund'"
-                      link
                       type="danger"
+                      plain
                       @click="rejectRequest(row)"
                     >
                       驳回
                     </el-button>
-                  </template>
+                  </div>
                   <span v-else class="muted">已处理</span>
                 </template>
               </el-table-column>
@@ -382,16 +392,15 @@ onMounted(loadToday)
 
     <el-dialog v-model="collectVisible" title="收费确认" width="520px">
       <template v-if="current">
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="患者">
-            {{ current.patientName }}（{{ current.patientGender === 1 ? '男' : '女' }}）
-          </el-descriptions-item>
-          <el-descriptions-item label="处方号">{{ current.presNo }}</el-descriptions-item>
-          <el-descriptions-item label="诊断">{{ current.diagnosis }}</el-descriptions-item>
+        <div class="dialog-patient">
+          <strong>{{ current.patientName }}</strong>
+          <span>{{ current.diagnosis }}</span>
+        </div>
+        <el-descriptions :column="3" border>
           <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
           <el-descriptions-item label="处方金额">¥{{ Number(current.presAmount).toFixed(2) }}</el-descriptions-item>
           <el-descriptions-item label="应收合计">
-            <span class="money big">¥{{ Number(current.totalAmount).toFixed(2) }}</span>
+            <strong class="amount big">¥{{ Number(current.totalAmount).toFixed(2) }}</strong>
           </el-descriptions-item>
         </el-descriptions>
 
@@ -405,11 +414,7 @@ onMounted(loadToday)
             </el-radio-group>
           </el-form-item>
         </el-form>
-        <el-alert
-          type="info"
-          :closable="false"
-          title="收费后处方状态变为「已缴费」，患者即可到药房取药。"
-        />
+        <p class="dialog-note">收费后处方状态变为「已缴费」，患者即可到药房取药。</p>
       </template>
       <template #footer>
         <el-button @click="collectVisible = false">取消</el-button>
@@ -420,40 +425,191 @@ onMounted(loadToday)
 </template>
 
 <style scoped>
-.today-bar {
+.charge-page {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
+}
+
+.charge-page > *,
+.charge-tabs,
+.charge-tabs :deep(.el-tabs__content),
+.charge-tabs :deep(.el-tab-pane) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.charge-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-hairline);
+  border-radius: 14px;
+}
+
+.summary-primary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
+.summary-primary strong {
+  color: var(--ink-primary);
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-primary em {
+  color: #934927;
+  font-size: 16px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.summary-secondary {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 16px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.charge-tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
 }
 
-.stat .label {
+.tab-badge {
+  display: inline-grid;
+  min-width: 21px;
+  height: 21px;
+  margin-left: 6px;
+  padding: 0 5px;
+  color: #fff;
+  background: var(--el-color-warning);
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 21px;
+  place-items: center;
+}
+
+.primary-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.primary-cell strong,
+.secondary-strong {
+  color: var(--ink-primary);
+  font-weight: 680;
+}
+
+.primary-cell span,
+.primary-cell + small,
+.secondary-strong + small,
+.breakdown,
+.muted {
+  color: var(--ink-secondary);
   font-size: 13px;
-  color: #909399;
 }
 
-.stat .value {
-  margin-top: 6px;
-  font-size: 22px;
-  font-weight: 600;
+.primary-cell + small,
+.secondary-strong + small {
+  display: block;
+  margin-top: 3px;
 }
 
-.money {
-  color: #f56c6c;
-  font-weight: 600;
+.amount,
+.secondary-strong,
+.breakdown {
+  display: block;
 }
 
-.money.big {
+.amount {
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 720;
+}
+
+.amount.big {
+  font-size: 20px;
+}
+
+.neutral-tag {
+  display: inline-flex;
+  padding: 3px 8px;
+  color: #12633f;
+  background: #e6f2eb;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.neutral-tag.refunded {
+  color: #9d2e25;
+  background: #fbecea;
+}
+
+.neutral-tag.pending {
+  color: #8e4a25;
+  background: #faece4;
+}
+
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dialog-patient {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.dialog-patient strong {
   font-size: 18px;
 }
 
-.danger {
-  color: #f56c6c;
-  font-weight: 600;
+.dialog-patient span,
+.dialog-note {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
-.muted {
-  color: #909399;
-  font-size: 12px;
+@media (max-width: 900px) {
+  .charge-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .summary-secondary {
+    justify-content: flex-start;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 520px) {
+  .summary-primary {
+    flex-wrap: wrap;
+  }
+
+  .row-actions {
+    min-width: 154px;
+  }
 }
 </style>

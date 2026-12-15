@@ -298,12 +298,40 @@ public class ChargeService {
         long refundCount = chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
                 .eq(Charge::getPayStatus, 3)
                 .ge(Charge::getRefundTime, start));
+        List<Prescription> pendingPrescriptions = presMapper.selectList(
+                Wrappers.<Prescription>lambdaQuery()
+                        .eq(Prescription::getStatus, 1));
+        BigDecimal pendingAmount = pendingPrescriptions.isEmpty() ? BigDecimal.ZERO
+                : pendingAmount(pendingPrescriptions);
+        long pendingRefundCount = refundRequestMapper.selectCount(
+                Wrappers.<RefundRequest>lambdaQuery()
+                        .eq(RefundRequest::getStatus, 1));
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("count", count);
         summary.put("amount", chargeMapper.sumPaidSince(start));
         summary.put("refundCount", refundCount);
         summary.put("refundAmount", chargeMapper.sumRefundedSince(start));
+        summary.put("pendingCount", pendingPrescriptions.size());
+        summary.put("pendingAmount", pendingAmount);
+        summary.put("pendingRefundCount", pendingRefundCount);
         return summary;
+    }
+
+    private BigDecimal pendingAmount(List<Prescription> pending) {
+        Map<Long, Registration> registrations = registrationMapper.selectBatchIds(
+                        pending.stream().map(Prescription::getRegId).distinct().toList())
+                .stream()
+                .collect(Collectors.toMap(Registration::getId, Function.identity()));
+        BigDecimal amount = BigDecimal.ZERO;
+        for (Prescription prescription : pending) {
+            Registration registration = registrations.get(prescription.getRegId());
+            BigDecimal prescriptionAmount = prescription.getTotalAmount() == null
+                    ? BigDecimal.ZERO : prescription.getTotalAmount();
+            BigDecimal registrationFee = registration == null || registration.getRegFee() == null
+                    ? BigDecimal.ZERO : registration.getRegFee();
+            amount = amount.add(prescriptionAmount).add(registrationFee);
+        }
+        return amount;
     }
 
     private String nextChargeNo() {

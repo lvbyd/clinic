@@ -47,6 +47,18 @@ const patientRules = {
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
 const canSubmit = computed(() => !!patient.value && !!picked.value)
+const currentStep = computed(() => {
+  if (!patient.value) return 1
+  if (!picked.value) return 2
+  return 3
+})
+const missingItems = computed(() => {
+  const items = []
+  if (!patient.value) items.push('选择患者')
+  if (!selectedDept.value) items.push('选择科室')
+  if (!picked.value) items.push('选择医生号源')
+  return items
+})
 
 function today() {
   const d = new Date()
@@ -188,13 +200,26 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="workbench">
+  <div class="registration-page">
+    <ol class="step-list" aria-label="挂号步骤">
+      <li :class="{ active: currentStep === 1, done: currentStep > 1 }">
+        <span>1</span><strong>选择患者</strong>
+      </li>
+      <li :class="{ active: currentStep === 2, done: currentStep > 2 }">
+        <span>2</span><strong>选择科室号源</strong>
+      </li>
+      <li :class="{ active: currentStep === 3 }">
+        <span>3</span><strong>确认挂号</strong>
+      </li>
+    </ol>
+
+    <div class="workbench">
     <div class="col col-left">
       <el-card shadow="never" class="panel">
         <template #header>
           <div class="panel-header">
-            <span>患者检索</span>
-            <el-button v-permission="'reg:add'" link type="primary" @click="openPatientDialog">快速建档</el-button>
+            <span><b>1</b> 选择患者</span>
+            <el-button v-permission="'reg:add'" plain @click="openPatientDialog">快速建档</el-button>
           </div>
         </template>
         <el-input
@@ -232,7 +257,7 @@ onMounted(async () => {
       <el-card shadow="never" class="panel">
         <template #header>
           <div class="panel-header">
-            <span>选择科室与号源</span>
+            <span><b>2</b> 选择科室号源</span>
             <el-date-picker
               v-model="date"
               type="date"
@@ -270,6 +295,7 @@ onMounted(async () => {
                 :key="s.id"
                 size="small"
                 :type="isPicked(s) ? 'primary' : 'default'"
+                :plain="isPicked(s)"
                 :disabled="s.status !== 1 || s.remainNum === 0"
                 @click="chooseSlot(doctor, s)"
               >
@@ -288,7 +314,7 @@ onMounted(async () => {
       <el-card shadow="never" class="panel list-panel">
         <template #header>
           <div class="panel-header">
-            <span>当日挂号（{{ date }}）</span>
+            <span>当日挂号记录 · {{ date }}</span>
             <div class="summary">
               <el-tag size="small">挂号 {{ summary.total }}</el-tag>
               <el-tag size="small" type="warning">待接诊 {{ summary.waiting }}</el-tag>
@@ -297,7 +323,7 @@ onMounted(async () => {
           </div>
         </template>
 
-        <el-table v-loading="loadingList" :data="registrations" border stripe size="small">
+        <el-table v-loading="loadingList" :data="registrations" size="small">
           <el-table-column prop="regNo" label="挂号单号" width="180" />
           <el-table-column prop="patientName" label="患者" width="100" />
           <el-table-column prop="deptName" label="科室" width="90" />
@@ -319,8 +345,8 @@ onMounted(async () => {
               <el-button
                 v-if="row.visitStatus === 1"
                 v-permission="'reg:cancel'"
-                link
                 type="danger"
+                plain
                 @click="cancelRegistration(row)"
               >
                 退号
@@ -333,8 +359,8 @@ onMounted(async () => {
     </div>
 
     <div class="col col-right">
-      <el-card shadow="never" class="panel">
-        <template #header>挂号确认</template>
+      <el-card shadow="never" class="panel confirm-panel" :class="{ ready: canSubmit }">
+        <template #header><span><b>3</b> 确认挂号</span></template>
 
         <div class="confirm-block">
           <div class="field">
@@ -362,10 +388,15 @@ onMounted(async () => {
             <span v-else class="placeholder">未选择号源</span>
           </div>
 
-          <div class="field">
-            <span class="label">挂号费</span>
-            <span class="money">{{ picked ? `¥${Number(picked.slot.regFee).toFixed(2)}` : '—' }}</span>
-          </div>
+        </div>
+
+        <ul v-if="!canSubmit" class="missing-list">
+          <li v-for="item in missingItems" :key="item">还缺：{{ item }}</li>
+        </ul>
+
+        <div class="confirm-total" :class="{ active: canSubmit }">
+          <span>挂号费</span>
+          <strong>{{ picked ? `¥${Number(picked.slot.regFee).toFixed(2)}` : '待选择号源' }}</strong>
         </div>
 
         <el-button
@@ -381,6 +412,7 @@ onMounted(async () => {
         <div class="muted tip">挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。</div>
       </el-card>
     </div>
+  </div>
   </div>
 
   <el-dialog v-model="patientDialog" title="快速建档" width="520px">
@@ -600,5 +632,279 @@ onMounted(async () => {
 .tip {
   margin-top: 10px;
   line-height: 18px;
+}
+
+.registration-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.workbench {
+  width: 100%;
+  min-width: 0;
+}
+
+.col-center,
+.list-panel,
+.list-panel :deep(.el-card__body) {
+  min-width: 0;
+}
+
+.list-panel {
+  overflow: hidden;
+}
+
+.step-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-hairline);
+  border-radius: 12px;
+  list-style: none;
+}
+
+.step-list li {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.step-list li + li::before {
+  width: 24px;
+  height: 1px;
+  margin-right: 4px;
+  background: var(--line-strong);
+  content: "";
+}
+
+.step-list li > span {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  place-items: center;
+}
+
+.step-list li.active {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.step-list li.active > span {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.step-list li.done > span {
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  border-color: #9abcb6;
+}
+
+.panel-header > span,
+.confirm-panel :deep(.el-card__header) {
+  color: var(--ink-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.panel-header > span b,
+.confirm-panel :deep(.el-card__header) b {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  margin-right: 5px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 50%;
+  font-size: 12px;
+  place-items: center;
+}
+
+.patient-item,
+.dept-card {
+  min-height: 48px;
+  border-color: var(--line-hairline);
+  border-radius: 9px;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.patient-item:hover,
+.dept-card:hover {
+  background: #f6f9f8;
+  border-color: #9abcb6;
+}
+
+.patient-item.active,
+.dept-card.active {
+  background: var(--bg-accent-soft);
+  border-color: var(--accent);
+}
+
+.patient-item .muted,
+.doctor-head .muted,
+.dept-loc {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.slot {
+  margin-left: 0;
+}
+
+.slots .el-button {
+  min-height: 40px;
+}
+
+.confirm-panel {
+  position: sticky;
+  top: 16px;
+}
+
+.confirm-panel.ready {
+  border-color: #8eb8b1;
+}
+
+.missing-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.missing-list li {
+  padding: 4px 8px;
+  color: #8e4a25;
+  background: #faece4;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.confirm-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 12px 0;
+  color: var(--ink-secondary);
+  border-top: 1px solid var(--line-hairline);
+  font-size: 13px;
+}
+
+.confirm-total strong {
+  color: var(--ink-secondary);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.confirm-total.active strong {
+  color: var(--accent);
+  font-size: 24px;
+}
+
+.confirm-panel :deep(.el-button--primary) {
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.list-panel {
+  opacity: 0.94;
+}
+
+.list-panel .panel-header > span {
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
+.secondary-strong {
+  display: block;
+  color: var(--ink-primary);
+  font-weight: 650;
+}
+
+.secondary-strong + small {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+@media (max-width: 1100px) {
+  .workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+
+  .col-left,
+  .col-center,
+  .col-right {
+    width: auto;
+    min-width: 0;
+  }
+
+  .col-left {
+    grid-column: 1;
+  }
+
+  .col-center {
+    grid-column: 1;
+  }
+
+  .col-right {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (max-width: 760px) {
+  .step-list {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .step-list li + li::before {
+    display: none;
+  }
+
+  .workbench {
+    display: flex;
+    align-items: stretch;
+    flex-direction: column;
+    width: 100%;
+  }
+
+  .col-left,
+  .col-center,
+  .col-right {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .col-right {
+    order: -1;
+  }
+
+  .confirm-panel {
+    position: static;
+  }
+
+  .panel-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
 }
 </style>

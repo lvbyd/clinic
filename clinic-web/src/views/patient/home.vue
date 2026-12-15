@@ -1,347 +1,390 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { RouterLink } from 'vue-router'
 import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
-import PhotoCarousel from '../../components/PhotoCarousel.vue'
-import careTeamPhoto from '../../assets/images/generated/care-team.jpg'
-import consultationPhoto from '../../assets/images/generated/consultation.jpg'
-import pharmacyPhoto from '../../assets/images/generated/pharmacy.jpg'
 import serviceHallPhoto from '../../assets/images/generated/service-hall.jpg'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
-import hospitalIcon from '../../assets/images/patient/hospital.svg'
-import profileIcon from '../../assets/images/patient/profile.svg'
 
-const router = useRouter()
 const store = useUserStore()
-const summary = ref({
-  waitingCount: 0,
-  pendingChargeCount: 0,
-  pendingChargeAmount: 0,
-  completedCount: 0
-})
-const recent = ref([])
-const loading = ref(false)
+const summary = ref(null)
+const recent = ref(null)
+const summaryLoading = ref(true)
+const recentLoading = ref(true)
+const summaryError = ref('')
+const recentError = ref('')
 
-const STATUS = {
-  1: { text: '待接诊', type: 'warning' },
-  2: { text: '接诊中', type: 'primary' },
-  3: { text: '已开方', type: 'success' },
-  4: { text: '已完成', type: 'info' },
-  5: { text: '已退号', type: 'danger' },
-  6: { text: '已退费', type: 'danger' }
+const REG_STATUS = {
+  1: { text: '待接诊', tone: 'pending' },
+  2: { text: '接诊中', tone: 'pending' },
+  3: { text: '已开方', tone: 'neutral' },
+  4: { text: '已完成', tone: 'success' },
+  5: { text: '已退号', tone: 'neutral' },
+  6: { text: '已退费', tone: 'neutral' }
 }
 
-const journeyItems = [
-  {
-    step: '01',
-    title: '预约挂号',
-    description: '按日期选择科室、医生和仍有号源的时段。',
-    path: '/patient/booking',
-    icon: bookingIcon,
-    action: '选择号源'
-  },
-  {
-    step: '02',
-    title: '到院就诊',
-    description: '在“我的挂号”查看就诊时间和当前诊疗状态。',
-    path: '/patient/appointments',
-    icon: appointmentsIcon,
-    action: '查看安排'
-  },
-  {
-    step: '03',
-    title: '缴费取药',
-    description: '线上完成缴费，再查看药房取药与退费进度。',
-    path: '/patient/prescriptions',
-    icon: paymentIcon,
-    action: '处理缴费'
-  }
-]
+function localDateKey(date = new Date()) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
 
-const serviceItems = [
-  {
-    title: '医生处方单',
-    description: '放大查看完整处方笺与用药明细',
-    path: '/patient/slips',
-    icon: prescriptionIcon
-  },
-  {
-    title: '医院信息',
-    description: '门诊时间、到院指引与最新公告',
-    path: '/patient/hospital',
-    icon: hospitalIcon
-  },
-  {
-    title: '个人中心',
-    description: '维护联系方式、过敏史与账号设置',
-    path: '/patient/profile',
-    icon: profileIcon
-  }
-]
-
-const homeSlides = [
-  {
-    src: consultationPhoto,
-    alt: '全科医生在诊室与老年患者平和交流',
-    position: '74% center'
-  },
-  {
-    src: careTeamPhoto,
-    alt: '社区医院医护团队走过明亮走廊',
-    position: '58% center'
-  },
-  {
-    src: serviceHallPhoto,
-    alt: '护士在门诊服务台协助患者查看资料',
-    position: '64% center'
-  },
-  {
-    src: pharmacyPhoto,
-    alt: '药师在整洁的社区医院药房整理药品',
-    position: '76% center'
-  }
-]
-
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 11) {
-    return '上午好'
-  }
-  if (hour < 14) {
-    return '中午好'
-  }
-  if (hour < 18) {
-    return '下午好'
-  }
-  return '晚上好'
-})
-
+const todayKey = localDateKey()
 const todayLabel = new Intl.DateTimeFormat('zh-CN', {
   month: 'long',
   day: 'numeric',
   weekday: 'long'
 }).format(new Date())
 
-const heroFact = computed(() => {
-  if (summary.value.waitingCount > 0) {
-    return `当前有 ${summary.value.waitingCount} 个待就诊或接诊中的安排`
-  }
-  if (summary.value.pendingChargeCount > 0) {
-    return `还有 ${summary.value.pendingChargeCount} 笔费用等待处理`
-  }
-  return '在线选择科室与医生，预约完成后会自动进入我的挂号'
+const greeting = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 11) return '上午好'
+  if (hour < 14) return '中午好'
+  if (hour < 18) return '下午好'
+  return '晚上好'
 })
 
-onMounted(async () => {
-  loading.value = true
+function displayName(name) {
+  const value = String(name || '朋友').trim()
+  return value.length > 16 ? `${value.slice(0, 15)}…` : value
+}
+
+async function loadSummary() {
+  summaryLoading.value = true
+  summaryError.value = ''
   try {
-    const [s, page] = await Promise.all([
-      patientApi.summary(),
-      patientApi.registrations({ page: 1, size: 5 })
-    ])
-    summary.value = s || summary.value
-    recent.value = page?.records || []
+    const result = await patientApi.summary()
+    if (!result || typeof result !== 'object' || !('pendingChargeCount' in result)) {
+      throw new Error('摘要数据为空')
+    }
+    summary.value = result
+  } catch {
+    summary.value = null
+    summaryError.value = '暂时无法读取待办摘要，请重试。'
   } finally {
-    loading.value = false
+    summaryLoading.value = false
+  }
+}
+
+async function loadRecent() {
+  recentLoading.value = true
+  recentError.value = ''
+  try {
+    const page = await patientApi.registrations({ page: 1, size: 1 })
+    recent.value = page?.records?.[0] || null
+  } catch {
+    recent.value = null
+    recentError.value = '最近挂号暂时无法读取，请重试。'
+  } finally {
+    recentLoading.value = false
+  }
+}
+
+onMounted(() => {
+  Promise.allSettled([loadSummary(), loadRecent()])
+})
+
+const appointmentIsToday = computed(() => {
+  return summary.value?.nextRegistration?.workDate === todayKey
+})
+
+const appointmentStatus = computed(() => {
+  return REG_STATUS[summary.value?.nextRegistration?.visitStatus] || REG_STATUS[1]
+})
+
+const pendingTotal = computed(() => {
+  return Number(summary.value?.pendingChargeCount || 0)
+})
+
+const pendingAmount = computed(() => {
+  const value = Number(summary.value?.pendingChargeAmount || 0)
+  return Number.isFinite(value) ? value : 0
+})
+
+const readyPickup = computed(() => Number(summary.value?.readyPickupCount || 0))
+
+const nextStep = computed(() => {
+  const value = summary.value
+  if (!value) return null
+
+  if (pendingTotal.value > 0) {
+    return {
+      type: 'pending',
+      kicker: '优先处理',
+      title: `有 ${pendingTotal.value} 笔费用待处理`,
+      amount: `¥${pendingAmount.value.toFixed(2)}`,
+      description: '完成缴费后，处方会进入取药队列。',
+      primaryLabel: '立即缴费',
+      primaryPath: '/patient/prescriptions',
+      secondaryLabel: '查看处方单',
+      secondaryPath: '/patient/slips'
+    }
+  }
+
+  const appointment = value.nextRegistration
+  if (appointment) {
+    return {
+      type: 'appointment',
+      kicker: appointmentIsToday.value ? '今日就诊' : '后续安排',
+      title: appointmentIsToday.value
+        ? (appointment.visitStatus === 2 ? '今日接诊中' : '今日有就诊安排')
+        : '下一次就诊',
+      department: appointment.deptName || '科室待确认',
+      doctor: appointment.doctorName || '医生待确认',
+      date: appointment.workDate || '日期待确认',
+      slot: appointment.timeSlot || '时段待确认',
+      status: appointmentStatus.value.text,
+      statusTone: appointmentStatus.value.tone,
+      primaryLabel: '查看就诊安排',
+      primaryPath: '/patient/appointments',
+      secondaryLabel: '',
+      secondaryPath: ''
+    }
+  }
+
+  if (readyPickup.value > 0) {
+    return {
+      type: 'pickup',
+      kicker: '取药提醒',
+      title: `有 ${readyPickup.value} 张处方待取药`,
+      description: '费用已缴清，可到药房出示处方信息取药。',
+      primaryLabel: '查看取药状态',
+      primaryPath: '/patient/prescriptions',
+      secondaryLabel: '',
+      secondaryPath: ''
+    }
+  }
+
+  return {
+    type: 'empty',
+    kicker: '开始就诊',
+    title: '需要看诊时，先预约一个时段',
+    description: '选择科室、医生和号源后，挂号会出现在“我的挂号”中。',
+    primaryLabel: '在线预约挂号',
+    primaryPath: '/patient/booking',
+    secondaryLabel: '',
+    secondaryPath: ''
   }
 })
+
+const quickActions = computed(() => {
+  const value = summary.value
+  const prescriptionBadge = value
+    ? Number(value.pendingChargeCount || 0) + Number(value.readyPickupCount || 0)
+    : 0
+  return [
+    {
+      key: 'booking',
+      title: '在线挂号',
+      description: '选择科室、医生与时段',
+      path: '/patient/booking',
+      icon: bookingIcon,
+      badge: 0
+    },
+    {
+      key: 'appointments',
+      title: '我的挂号',
+      description: '查看时间、状态与退号',
+      path: '/patient/appointments',
+      icon: appointmentsIcon,
+      badge: value ? Number(value.waitingCount || 0) : 0
+    },
+    {
+      key: 'prescriptions',
+      title: '缴费取药',
+      description: '处理费用并查看取药进度',
+      path: '/patient/prescriptions',
+      icon: paymentIcon,
+      badge: prescriptionBadge
+    },
+    {
+      key: 'slips',
+      title: '医生处方单',
+      description: '查看完整处方笺与明细',
+      path: '/patient/slips',
+      icon: prescriptionIcon,
+      badge: 0
+    }
+  ]
+})
+
+function recentStatus(record) {
+  return REG_STATUS[record?.visitStatus] || { text: '状态待确认', tone: 'neutral' }
+}
 </script>
 
 <template>
-  <div v-loading="loading" class="patient-home">
-    <section class="home-hero" data-enter>
-      <div class="hero-photo">
-        <PhotoCarousel
-          :slides="homeSlides"
-          :interval="5200"
-          label="患者首页主视觉图片"
-        />
-      </div>
+  <div class="patient-home">
+    <section class="home-hero" aria-labelledby="home-title">
+      <img :src="serviceHallPhoto" alt="" class="hero-image" />
+      <div class="hero-mask" aria-hidden="true" />
       <div class="hero-copy">
-        <div class="hero-message">
-          <span class="hero-date"><i />{{ todayLabel }}</span>
-          <h1>
-            {{ greeting }}，{{ store.displayName || '朋友' }}
-            <span>今天也从容一点。</span>
-          </h1>
-          <p>
-            预约、候诊、缴费和取药，都可以从这里找到入口。需要时再来，不必一直守着页面。
-          </p>
-        </div>
-        <div class="hero-controls">
-          <div class="hero-actions">
-            <el-button type="primary" size="large" @click="router.push('/patient/booking')">
-              在线预约挂号
-            </el-button>
-            <el-button size="large" @click="router.push('/patient/appointments')">
-              查看我的挂号
-            </el-button>
-          </div>
-          <button
-            type="button"
-            class="hero-fact"
-            @click="router.push(summary.waitingCount ? '/patient/appointments' : '/patient/booking')"
-          >
-            <span class="fact-dot" aria-hidden="true" />
-            <span>{{ heroFact }}</span>
-            <strong>前往查看 <span aria-hidden="true">→</span></strong>
-          </button>
-        </div>
+        <p class="hero-date">{{ todayLabel }}</p>
+        <h1 id="home-title">{{ greeting }}，{{ displayName(store.displayName) }}</h1>
+        <p class="hero-lead">待办、缴费和就诊安排都集中在这里，先看下一步要处理什么。</p>
       </div>
     </section>
 
-    <section class="overview-section">
-      <div class="status-column">
-        <button type="button" class="status-card teal" @click="router.push('/patient/appointments')">
-          <span>待就诊</span>
-          <strong>{{ summary.waitingCount }}</strong>
-          <small>待接诊与接诊中的挂号</small>
-          <i aria-hidden="true">查看挂号 →</i>
-        </button>
-        <button type="button" class="status-card orange" @click="router.push('/patient/prescriptions')">
-          <span>待缴费</span>
-          <strong>{{ summary.pendingChargeCount }}</strong>
-          <small>合计 ¥{{ Number(summary.pendingChargeAmount || 0).toFixed(2) }}</small>
-          <i aria-hidden="true">前往处理 →</i>
-        </button>
-        <button type="button" class="status-card pale" @click="router.push('/patient/appointments')">
-          <span>已完成就诊</span>
-          <strong>{{ summary.completedCount }}</strong>
-          <small>含已完成发药的挂号</small>
-          <i aria-hidden="true">查看记录 →</i>
-        </button>
+    <section
+      v-if="summaryLoading"
+      class="next-step-card is-loading"
+      aria-label="正在读取下一步安排"
+    >
+      <div class="skeleton-line short" />
+      <div class="skeleton-line title" />
+      <div class="skeleton-line medium" />
+      <div class="skeleton-button" />
+    </section>
+
+    <section v-else-if="summaryError" class="next-step-card is-error" role="alert">
+      <div>
+        <span class="step-kicker">下一步暂不可用</span>
+        <h2>待办信息没有成功加载</h2>
+        <p>{{ summaryError }} 页面不会把接口失败当作“没有待办”。</p>
+      </div>
+      <button type="button" class="primary-action button-reset" @click="loadSummary">重新读取</button>
+    </section>
+
+    <section
+      v-else-if="nextStep"
+      class="next-step-card"
+      :class="`is-${nextStep.type}`"
+      aria-labelledby="next-step-title"
+    >
+      <div class="step-main">
+        <span class="step-kicker">{{ nextStep.kicker }}</span>
+        <h2 id="next-step-title">{{ nextStep.title }}</h2>
+
+        <template v-if="nextStep.type === 'pending'">
+          <strong class="pending-amount">{{ nextStep.amount }}</strong>
+          <p>{{ nextStep.description }}</p>
+        </template>
+
+        <template v-else-if="nextStep.type === 'appointment'">
+          <div class="appointment-summary">
+            <strong>{{ nextStep.department }} · {{ nextStep.doctor }}</strong>
+            <span>{{ nextStep.date }} {{ nextStep.slot }}</span>
+            <em :class="`status-tone-${nextStep.statusTone}`">{{ nextStep.status }}</em>
+          </div>
+        </template>
+
+        <template v-else>
+          <p>{{ nextStep.description }}</p>
+        </template>
       </div>
 
-      <div class="recent-panel">
-        <div class="panel-heading">
+      <div class="step-actions">
+        <RouterLink :to="nextStep.primaryPath" class="primary-action">
+          <span>{{ nextStep.primaryLabel }}</span>
+          <span aria-hidden="true">→</span>
+        </RouterLink>
+        <RouterLink
+          v-if="nextStep.secondaryPath"
+          :to="nextStep.secondaryPath"
+          class="secondary-action"
+        >
+          {{ nextStep.secondaryLabel }}
+        </RouterLink>
+      </div>
+    </section>
+
+    <section class="quick-section" aria-labelledby="quick-title">
+      <div class="section-heading">
+        <h2 id="quick-title">常用入口</h2>
+        <span>只用这四个入口完成日常就诊</span>
+      </div>
+
+      <div class="quick-grid">
+        <RouterLink
+          v-for="item in quickActions"
+          :key="item.key"
+          :to="item.path"
+          class="quick-card"
+        >
+          <span class="quick-icon"><img :src="item.icon" alt="" /></span>
+          <span class="quick-copy">
+            <strong>{{ item.title }}</strong>
+            <small>{{ item.description }}</small>
+          </span>
+          <span v-if="item.badge > 0" class="quick-badge" :aria-label="`${item.badge} 项待处理`">
+            {{ item.badge > 99 ? '99+' : item.badge }}
+          </span>
+          <span class="quick-arrow" aria-hidden="true">→</span>
+        </RouterLink>
+      </div>
+    </section>
+
+    <div class="home-lower">
+      <section class="recent-card" aria-labelledby="recent-title">
+        <div class="section-heading recent-heading">
           <div>
-            <h2>最近挂号</h2>
+            <h2 id="recent-title">最近一次挂号</h2>
+            <p v-if="summary && Number(summary.completedCount || 0) > 0" class="completed-note">
+              已完成 {{ summary.completedCount }} 次就诊
+            </p>
           </div>
-          <el-button link type="primary" @click="router.push('/patient/appointments')">
-            查看全部挂号
-          </el-button>
+          <RouterLink to="/patient/appointments" class="text-link">查看全部挂号 →</RouterLink>
         </div>
 
-        <div v-if="!recent.length" class="recent-empty">
-          <img :src="bookingIcon" alt="" />
+        <div v-if="recentLoading" class="recent-loading" aria-label="正在读取最近挂号">
+          <span />
+          <div>
+            <i />
+            <b />
+          </div>
+        </div>
+
+        <div v-else-if="recentError" class="recent-state is-error" role="alert">
+          <div>
+            <strong>最近挂号没有更新</strong>
+            <p>{{ recentError }}</p>
+          </div>
+          <button type="button" class="secondary-action button-reset" @click="loadRecent">重试</button>
+        </div>
+
+        <div v-else-if="!recent" class="recent-state">
           <div>
             <strong>还没有挂号记录</strong>
             <p>选择方便的时间，预约后再来查看就诊安排。</p>
           </div>
-          <el-button type="primary" @click="router.push('/patient/booking')">开始预约</el-button>
+          <RouterLink to="/patient/booking" class="secondary-action">开始预约</RouterLink>
         </div>
 
-        <template v-else>
-          <div class="recent-mobile-list">
-            <button
-              v-for="row in recent"
-              :key="row.regId"
-              type="button"
-              class="recent-mobile-item"
-              @click="router.push('/patient/appointments')"
-            >
-              <span>
-                <strong>{{ row.deptName }} · {{ row.doctorName }}</strong>
-                <small>{{ row.workDate }} {{ row.timeSlot }}</small>
-              </span>
-              <el-tag :type="STATUS[row.visitStatus]?.type" size="small">
-                {{ STATUS[row.visitStatus]?.text }}
-              </el-tag>
-            </button>
+        <article v-else class="recent-record">
+          <div class="record-date">
+            <span>{{ recent.workDate || '日期待确认' }}</span>
+            <strong>{{ recent.timeSlot || '时段待确认' }}</strong>
           </div>
-
-          <el-table class="recent-table" :data="recent" size="large">
-            <el-table-column prop="deptName" label="科室" min-width="90" />
-            <el-table-column prop="doctorName" label="医生" min-width="90" />
-            <el-table-column label="就诊时间" min-width="165">
-              <template #default="{ row }">{{ row.workDate }} {{ row.timeSlot }}</template>
-            </el-table-column>
-            <el-table-column prop="regNo" label="挂号单号" min-width="160" />
-            <el-table-column label="状态" width="92">
-              <template #default="{ row }">
-                <el-tag :type="STATUS[row.visitStatus]?.type" size="small">
-                  {{ STATUS[row.visitStatus]?.text }}
-                </el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
-        </template>
-      </div>
-    </section>
-
-    <section class="journey-section">
-      <div class="section-heading">
-        <div>
-          <h2>从预约到取药，一次就找对入口</h2>
-        </div>
-        <RouterLink to="/patient/hospital" class="text-link">先看去院指引 <span>→</span></RouterLink>
-      </div>
-
-      <div class="journey-grid">
-        <button
-          v-for="item in journeyItems"
-          :key="item.path"
-          type="button"
-          class="journey-card"
-          @click="router.push(item.path)"
-        >
-          <span class="journey-number">{{ item.step }}</span>
-          <img :src="item.icon" alt="" class="journey-icon" />
-          <span class="journey-copy">
-            <strong>{{ item.title }}</strong>
-            <small>{{ item.description }}</small>
+          <div class="record-main">
+            <strong>{{ recent.deptName || '科室待确认' }} · {{ recent.doctorName || '医生待确认' }}</strong>
+            <span>挂号单号 {{ recent.regNo || '暂缺' }}</span>
+          </div>
+          <span class="record-status" :class="`status-tone-${recentStatus(recent).tone}`">
+            {{ recentStatus(recent).text }}
           </span>
-          <span class="journey-action">{{ item.action }} <i aria-hidden="true">→</i></span>
-        </button>
-      </div>
-    </section>
+          <RouterLink to="/patient/appointments" class="record-link" aria-label="查看这次挂号">
+            →
+          </RouterLink>
+        </article>
+      </section>
 
-    <section class="service-section">
-      <div class="section-heading">
+      <aside class="hospital-guide" aria-labelledby="guide-title">
+        <span class="guide-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M5 20V8.5L12 4l7 4.5V20M8.5 20v-6h7v6M9 10.5h6M12 7.5v6" />
+          </svg>
+        </span>
         <div>
-          <h2>常用服务</h2>
-          <p class="section-description">其他需要，也都近一步。</p>
+          <h2 id="guide-title">到院前先确认</h2>
+          <p>查看门诊时间、院区位置和最新服务调整，再安排出发。</p>
         </div>
-      </div>
-      <div class="service-grid">
-        <button
-          v-for="item in serviceItems"
-          :key="item.path"
-          type="button"
-          class="service-card"
-          @click="router.push(item.path)"
-        >
-          <img :src="item.icon" alt="" />
-          <span>
-            <strong>{{ item.title }}</strong>
-            <small>{{ item.description }}</small>
-          </span>
-          <i aria-hidden="true">↗</i>
-        </button>
-      </div>
-    </section>
-
-    <section class="hospital-banner">
-      <div class="hospital-photo">
-        <img
-          :src="serviceHallPhoto"
-          alt="护士在门诊服务台协助患者查看资料"
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-      <div class="hospital-copy">
-        <h2>门诊安排、交通指引和公告，先看清再出发。</h2>
-        <p>医院信息页汇集门诊时间、到院路线与最新停诊、服务调整通知。</p>
-        <el-button type="primary" @click="router.push('/patient/hospital')">
-          查看医院信息
-        </el-button>
-      </div>
-    </section>
+        <RouterLink to="/patient/hospital" class="secondary-action">查看到院指引</RouterLink>
+      </aside>
+    </div>
   </div>
 </template>
 
@@ -352,636 +395,659 @@ onMounted(async () => {
 
 .home-hero {
   position: relative;
-  display: flex;
-  align-items: flex-end;
-  min-height: 580px;
+  height: 316px;
   overflow: hidden;
-  background: var(--patient-paper);
-  border: 1px solid var(--patient-line);
-  border-radius: 28px;
-  box-shadow: 0 22px 70px rgba(21, 68, 61, 0.08);
+  color: #fff;
+  background: #0d5049;
+  border-radius: 20px;
 }
 
-.home-hero::after {
+.hero-image,
+.hero-mask {
   position: absolute;
-  z-index: 1;
-  inset: 0;
-  background: rgba(7, 39, 35, 0.63);
-  content: "";
-  pointer-events: none;
-}
-
-.hero-photo {
-  position: absolute;
-  z-index: 0;
   inset: 0;
   width: 100%;
   height: 100%;
-  overflow: hidden;
-  background: #193e39;
+}
+
+.hero-image {
+  object-fit: cover;
+  object-position: 62% 48%;
+}
+
+.hero-mask {
+  background: rgba(10, 58, 53, 0.76);
 }
 
 .hero-copy {
   position: relative;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.65fr);
-  gap: clamp(28px, 5vw, 72px);
-  align-items: end;
-  width: 100%;
-  padding: clamp(42px, 5vw, 68px) clamp(32px, 4.5vw, 58px);
-  color: #fff;
-}
-
-.hero-controls {
+  z-index: 1;
   display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: stretch;
-  padding-bottom: 2px;
-}
-
-.hero-message {
-  min-width: 0;
-}
-
-.hero-message > .hero-date {
-  min-height: 28px;
-}
-
-.hero-message > h1 {
   max-width: 760px;
-}
-
-.hero-message > p {
-  max-width: 650px;
-  margin: 20px 0 0;
-  color: #d5e5e2;
-  font-size: 16px;
-  line-height: 1.85;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  padding: 32px 40px 64px;
 }
 
 .hero-date {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  color: #c3e1dc;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-}
-
-.hero-date i {
-  width: 8px;
-  height: 8px;
-  background: var(--patient-orange);
-  border-radius: 50%;
-  box-shadow: 0 0 0 5px rgba(244, 177, 151, 0.18);
+  margin: 0;
+  color: #c9ddd9;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .hero-copy h1 {
-  max-width: 660px;
-  margin: 20px 0 0;
-  color: #fff;
-  font-family: var(--patient-font-display);
-  font-size: clamp(38px, 5vw, 68px);
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+  font-family: var(--patient-title-font);
+  font-size: clamp(34px, 3.2vw, 40px);
   font-weight: 650;
-  letter-spacing: -0.035em;
-  line-height: 1.08;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
 }
 
-.hero-copy h1 span {
+.hero-lead {
+  max-width: 620px;
+  margin: 12px 0 0;
+  color: #e1efec;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.next-step-card {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+  width: calc(100% - 48px);
+  min-height: 218px;
+  margin: -48px auto 0;
+  padding: 28px 32px;
+  background: var(--patient-paper);
+  border: 1px solid var(--patient-line);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(17, 55, 50, 0.09);
+}
+
+.next-step-card.is-pending {
+  border-color: #e5c4b3;
+}
+
+.step-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.step-kicker {
+  color: var(--patient-teal);
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.is-pending .step-kicker {
+  color: var(--patient-orange-deep);
+}
+
+.step-main h2 {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  color: var(--patient-ink);
+  font-size: clamp(23px, 2.2vw, 30px);
+  font-weight: 720;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.step-main p {
+  max-width: 680px;
+  margin: 10px 0 0;
+  color: var(--patient-muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.pending-amount {
   display: block;
-  margin-top: 8px;
-  color: #f4b296;
+  margin-top: 4px;
+  color: var(--patient-orange-deep);
+  font-size: 28px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  line-height: 1.25;
 }
 
-.hero-actions {
+.appointment-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 0;
-}
-
-.hero-actions :deep(.el-button) {
-  min-height: 48px;
-  padding-inline: 22px;
-  border-radius: 12px;
-}
-
-.patient-home .home-hero .hero-copy .hero-actions :deep(.el-button.el-button--primary) {
-  --el-button-text-color: var(--patient-ink);
-  --el-button-bg-color: #f3ad90;
-  --el-button-border-color: #f3ad90;
-  --el-button-hover-text-color: var(--patient-ink);
-  --el-button-hover-bg-color: #ffc1a8;
-  --el-button-hover-border-color: #ffc1a8;
-  color: var(--patient-ink);
-  background: #f3ad90;
-  border-color: #f3ad90;
-  box-shadow: none;
-}
-
-.hero-actions :deep(.el-button--default) {
-  color: #fff;
-  background: rgba(8, 43, 39, 0.45);
-  border-color: rgba(255, 255, 255, 0.48);
-}
-
-.hero-fact {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  max-width: none;
-  margin-top: 16px;
-  padding: 13px 15px;
-  color: #e0eeeb;
-  text-align: left;
-  background: rgba(8, 43, 39, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 13px;
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
-  transition: border-color 0.18s ease, transform 0.18s ease;
+  gap: 8px 12px;
+  margin-top: 12px;
+  color: var(--patient-muted);
 }
 
-.hero-fact:hover {
-  border-color: var(--patient-teal);
-  transform: translateY(-2px);
-}
-
-.hero-fact strong {
-  color: #f5b498;
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.fact-dot {
-  width: 8px;
-  height: 8px;
-  background: #f4b296;
-  border-radius: 50%;
-}
-
-.home-hero :deep(.carousel-arrow) {
-  top: 84px;
-  transform: none;
-}
-
-.home-hero :deep(.carousel-arrow:hover) {
-  transform: scale(1.05);
-}
-
-.home-hero :deep(.carousel-arrow.previous) {
-  right: 72px;
-  left: auto;
-}
-
-.home-hero :deep(.carousel-arrow.next) {
-  right: 20px;
-}
-
-.journey-section,
-.overview-section,
-.service-section,
-.hospital-banner {
-  margin-top: 72px;
-}
-
-.section-heading,
-.panel-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-  margin-bottom: 22px;
-}
-
-.section-heading h2,
-.panel-heading h2,
-.hospital-copy h2 {
-  margin: 0;
+.appointment-summary strong {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   color: var(--patient-ink);
-  font-family: var(--patient-font-display);
-  font-size: clamp(24px, 3vw, 36px);
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  line-height: 1.22;
-  text-wrap: balance;
+  font-size: 15px;
+  font-weight: 680;
 }
 
-.section-description {
-  max-width: 560px;
+.appointment-summary span,
+.appointment-summary em {
+  font-size: 13px;
+}
+
+.appointment-summary em,
+.record-status {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.status-tone-pending {
+  color: #8f4827;
+  background: var(--patient-orange-wash);
+}
+
+.status-tone-success {
+  color: #12633f;
+  background: #e6f2eb;
+}
+
+.status-tone-neutral {
+  color: var(--ink-secondary);
+  background: #edf0ee;
+}
+
+.step-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  min-width: 180px;
+}
+
+.primary-action,
+.secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 18px;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.primary-action {
+  color: #fff;
+  background: var(--patient-teal);
+  border: 1px solid var(--patient-teal);
+}
+
+.primary-action:hover {
+  background: var(--patient-teal-deep);
+  border-color: var(--patient-teal-deep);
+  transform: translateY(-1px);
+}
+
+.secondary-action {
+  color: var(--patient-teal);
+  background: transparent;
+  border: 1px solid #9abcb6;
+}
+
+.secondary-action:hover {
+  background: var(--patient-teal-wash);
+  border-color: var(--patient-teal);
+  transform: translateY(-1px);
+}
+
+.button-reset {
+  align-self: flex-start;
+}
+
+.is-error {
+  align-items: center;
+  border-color: #dfc8bf;
+}
+
+.is-error h2 {
+  margin: 6px 0 0;
+  color: var(--patient-ink);
+  font-size: 24px;
+}
+
+.is-error p {
   margin: 8px 0 0;
   color: var(--patient-muted);
   font-size: 14px;
-  line-height: 1.7;
+}
+
+.next-step-card.is-loading {
+  display: block;
+}
+
+.skeleton-line,
+.skeleton-button,
+.recent-loading span,
+.recent-loading i,
+.recent-loading b {
+  background: #e7ece8;
+  border-radius: 999px;
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+
+.skeleton-line {
+  height: 14px;
+  margin-bottom: 13px;
+}
+
+.skeleton-line.short {
+  width: 90px;
+}
+
+.skeleton-line.title {
+  width: min(440px, 72%);
+  height: 28px;
+}
+
+.skeleton-line.medium {
+  width: min(560px, 86%);
+}
+
+.skeleton-button {
+  width: 150px;
+  height: 44px;
+  margin-top: 18px;
+}
+
+.quick-section {
+  margin-top: 28px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.section-heading h2 {
+  margin: 0;
+  color: var(--patient-ink);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.section-heading > span {
+  color: var(--patient-muted);
+  font-size: 13px;
+}
+
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.quick-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  min-height: 112px;
+  padding: 16px;
+  color: inherit;
+  background: var(--patient-paper);
+  border: 1px solid var(--patient-line);
+  border-radius: 14px;
+  text-decoration: none;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.quick-card:hover {
+  border-color: #9bbdb6;
+  transform: translateY(-2px);
+}
+
+.quick-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  background: var(--patient-teal-wash);
+  border-radius: 12px;
+  place-items: center;
+}
+
+.quick-icon img {
+  width: 30px;
+  height: 30px;
+}
+
+.quick-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.quick-copy strong {
+  overflow-wrap: anywhere;
+  color: var(--patient-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.quick-copy small {
+  color: var(--patient-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.quick-badge {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-grid;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  color: #fff;
+  background: var(--patient-orange);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  place-items: center;
+}
+
+.quick-arrow {
+  color: var(--patient-teal);
+  font-size: 18px;
+  transition: transform 0.16s ease;
+}
+
+.quick-card:hover .quick-arrow {
+  transform: translateX(2px);
+}
+
+.home-lower {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.75fr);
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.recent-card,
+.hospital-guide {
+  background: var(--patient-paper);
+  border: 1px solid var(--patient-line);
+  border-radius: 14px;
+}
+
+.recent-card {
+  min-width: 0;
+  padding: 20px 24px;
+}
+
+.recent-heading {
+  margin-bottom: 14px;
+}
+
+.completed-note {
+  margin: 4px 0 0;
+  color: var(--patient-muted);
+  font-size: 13px;
 }
 
 .text-link {
   display: inline-flex;
-  flex: 0 0 auto;
   align-items: center;
-  gap: 7px;
   min-height: 44px;
   color: var(--patient-teal);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 650;
   text-decoration: none;
 }
 
-.text-link span {
-  transition: transform 0.18s ease;
-}
-
-.text-link:hover span {
-  transform: translateX(3px);
-}
-
-.journey-grid {
+.recent-record {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.journey-card {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto 40px;
   gap: 16px;
-  min-height: 190px;
-  padding: 24px;
-  overflow: hidden;
-  color: inherit;
-  text-align: left;
-  background: var(--patient-paper);
-  border: 1px solid var(--patient-line);
-  border-radius: 20px;
-  cursor: pointer;
-  font: inherit;
-  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  align-items: center;
+  min-height: 92px;
+  padding: 14px 12px;
+  background: #f7f5ef;
+  border-radius: 12px;
 }
 
-.journey-card:hover {
-  border-color: #a8c6be;
-  box-shadow: 0 17px 38px rgba(19, 63, 56, 0.09);
-  transform: translateY(-3px);
-}
-
-.journey-number {
-  position: absolute;
-  top: 18px;
-  right: 20px;
-  color: #d8dfda;
-  font-family: var(--patient-font-display);
-  font-size: 36px;
-  font-weight: 700;
-}
-
-.journey-icon {
-  width: 52px;
-  height: 52px;
-}
-
-.journey-copy {
+.record-date,
+.record-main {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 8px;
-  padding-right: 28px;
+  gap: 4px;
 }
 
-.journey-copy strong {
-  color: var(--patient-ink);
-  font-family: var(--patient-font-display);
-  font-size: 20px;
+.record-date {
+  padding-right: 16px;
+  border-right: 1px solid var(--patient-line);
 }
 
-.journey-copy small {
+.record-date span,
+.record-main span {
   color: var(--patient-muted);
   font-size: 13px;
-  line-height: 1.7;
 }
 
-.journey-action {
-  grid-column: 1 / -1;
-  align-self: end;
-  color: var(--patient-teal);
-  font-size: 12px;
+.record-date strong,
+.record-main strong {
+  overflow-wrap: anywhere;
+  color: var(--patient-ink);
+  font-size: 15px;
   font-weight: 700;
 }
 
-.journey-action i {
-  margin-left: 4px;
-  font-style: normal;
+.record-link {
+  display: inline-grid;
+  width: 40px;
+  height: 40px;
+  color: var(--patient-teal);
+  border: 1px solid #9abcb6;
+  border-radius: 9px;
+  font-size: 18px;
+  font-weight: 700;
+  text-decoration: none;
+  place-items: center;
 }
 
-.overview-section {
-  display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+.record-link:hover {
+  background: var(--patient-teal-wash);
+}
+
+.recent-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 92px;
+  padding: 16px;
+  background: #f7f5ef;
+  border-radius: 12px;
+}
+
+.recent-state strong {
+  color: var(--patient-ink);
+  font-size: 15px;
+}
+
+.recent-state p {
+  margin: 5px 0 0;
+  color: var(--patient-muted);
+  font-size: 14px;
+}
+
+.recent-loading {
+  display: flex;
+  align-items: center;
   gap: 16px;
-  align-items: stretch;
+  min-height: 92px;
+  padding: 16px;
+  background: #f7f5ef;
+  border-radius: 12px;
 }
 
-.status-column {
+.recent-loading > span {
+  width: 110px;
+  height: 46px;
+  flex: 0 0 auto;
+}
+
+.recent-loading div {
   display: grid;
+  flex: 1;
   gap: 10px;
 }
 
-.status-card {
-  display: flex;
-  min-height: 132px;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 18px;
-  color: inherit;
-  text-align: left;
-  background: var(--patient-paper);
-  border: 1px solid var(--patient-line);
-  border-radius: 18px;
-  cursor: pointer;
-  font: inherit;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+.recent-loading i,
+.recent-loading b {
+  display: block;
+  width: 64%;
+  height: 14px;
 }
 
-.status-card:hover {
-  box-shadow: 0 15px 32px rgba(19, 63, 56, 0.09);
-  transform: translateY(-2px);
+.recent-loading b {
+  width: 42%;
 }
 
-.status-card.teal {
-  color: #fff;
-  background: var(--patient-teal);
-  border-color: var(--patient-teal);
+.hospital-guide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px 14px;
+  align-content: center;
+  padding: 20px 24px;
 }
 
-.status-card.orange {
-  background: var(--patient-orange-wash);
-  border-color: #efd3c3;
+.guide-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  color: var(--patient-teal);
+  background: var(--patient-teal-wash);
+  border-radius: 12px;
+  place-items: center;
 }
 
-.status-card.pale {
-  background: #eef1e9;
+.guide-icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.7;
 }
 
-.status-card > span {
-  font-size: 12px;
-  font-weight: 650;
-  opacity: 0.78;
-}
-
-.status-card strong {
-  margin-top: 3px;
-  font-size: 31px;
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-}
-
-.status-card small {
-  margin-top: 5px;
-  font-size: 12px;
-  line-height: 1.45;
-  opacity: 0.82;
-}
-
-.status-card i {
-  margin-top: auto;
-  font-size: 12px;
-  font-style: normal;
+.hospital-guide h2 {
+  margin: 2px 0 0;
+  color: var(--patient-ink);
+  font-size: 18px;
   font-weight: 700;
 }
 
-.recent-panel {
-  min-width: 0;
-  padding: 24px;
-  background: var(--patient-paper);
-  border: 1px solid var(--patient-line);
-  border-radius: 20px;
-  box-shadow: 0 10px 34px rgba(19, 59, 53, 0.05);
-}
-
-.panel-heading {
-  align-items: center;
-  margin-bottom: 16px;
-}
-
-.panel-heading h2 {
-  font-size: 28px;
-}
-
-.recent-empty {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  min-height: 260px;
-  padding: 28px;
-  background: #f5f7f2;
-  border: 1px dashed #cbd9d4;
-  border-radius: 15px;
-}
-
-.recent-empty img {
-  width: 54px;
-  height: 54px;
-}
-
-.recent-empty div {
-  flex: 1;
-}
-
-.recent-empty strong {
-  color: var(--patient-ink);
-  font-family: var(--patient-font-display);
-  font-size: 18px;
-}
-
-.recent-empty p {
+.hospital-guide p {
   margin: 6px 0 0;
   color: var(--patient-muted);
-  font-size: 13px;
-}
-
-.recent-mobile-list {
-  display: none;
-}
-
-.recent-table :deep(.el-table__inner-wrapper::before) {
-  display: none;
-}
-
-.service-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.service-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  min-height: 104px;
-  padding: 18px;
-  color: inherit;
-  text-align: left;
-  background: var(--patient-paper);
-  border: 1px solid var(--patient-line);
-  border-radius: 17px;
-  cursor: pointer;
-  font: inherit;
-  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.service-card:hover {
-  border-color: #a8c6be;
-  box-shadow: 0 14px 30px rgba(19, 63, 56, 0.08);
-  transform: translateY(-2px);
-}
-
-.service-card img {
-  flex: 0 0 auto;
-  width: 48px;
-  height: 48px;
-}
-
-.service-card > span {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.service-card strong {
-  color: var(--patient-ink);
-  font-family: var(--patient-font-display);
-  font-size: 17px;
-}
-
-.service-card small {
-  color: var(--patient-muted);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.service-card > i {
-  color: var(--patient-teal);
-  font-size: 18px;
-  font-style: normal;
-}
-
-.hospital-banner {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  height: 360px;
-  min-height: 360px;
-  overflow: hidden;
-  background: #e8ede5;
-  border: 1px solid #d8e0d8;
-  border-radius: 24px;
-}
-
-.hospital-photo {
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.hospital-photo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 70% center;
-  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.hospital-banner:hover .hospital-photo img {
-  transform: scale(1.025);
-}
-
-.hospital-copy {
-  align-self: center;
-  padding: clamp(28px, 5vw, 58px);
-}
-
-.hospital-copy h2 {
-  max-width: 620px;
-}
-
-.hospital-copy p {
-  max-width: 560px;
-  margin: 16px 0 22px;
-  color: var(--patient-muted-strong);
   font-size: 14px;
-  line-height: 1.8;
+  line-height: 1.55;
 }
 
-@media (max-width: 980px) {
-  .hero-copy {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
+.hospital-guide .secondary-action {
+  grid-column: 2;
+  justify-self: start;
+}
 
-  .journey-grid,
-  .service-grid {
-    grid-template-columns: 1fr;
-  }
+.patient-home a:focus-visible,
+.patient-home button:focus-visible {
+  outline: 3px solid rgba(20, 107, 97, 0.34);
+  outline-offset: 2px;
+}
 
-  .journey-card {
-    min-height: 160px;
-  }
-
-  .overview-section {
-    grid-template-columns: 1fr;
-  }
-
-  .status-column {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@keyframes pulse {
+  to {
+    opacity: 0.48;
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1040px) {
+  .quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-lower {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
   .home-hero {
-    min-height: 640px;
-    border-radius: 22px;
+    height: 256px;
+    border-radius: 16px;
   }
 
   .hero-copy {
-    gap: 20px;
-    padding: 30px 20px 24px;
+    padding: 24px 20px 48px;
   }
 
   .hero-copy h1 {
-    font-size: 39px;
+    font-size: clamp(28px, 8vw, 32px);
   }
 
-  .hero-actions {
-    display: grid;
+  .hero-lead {
+    font-size: 14px;
   }
 
-  .hero-actions :deep(.el-button) {
-    width: 100%;
-    margin-left: 0;
+  .next-step-card {
+    align-items: stretch;
+    width: calc(100% - 24px);
+    min-height: 0;
+    flex-direction: column;
+    gap: 18px;
+    margin-top: -36px;
+    padding: 20px;
   }
 
-  .hero-fact {
-    grid-template-columns: auto 1fr;
+  .step-actions {
+    min-width: 0;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
-  .hero-fact strong {
-    grid-column: 2;
+  .step-actions > * {
+    min-height: 44px;
   }
 
-  .hero-photo {
-    height: 100%;
+  .primary-action {
+    flex: 1 1 170px;
   }
 
-  .journey-section,
-  .overview-section,
-  .service-section,
-  .hospital-banner {
-    margin-top: 52px;
+  .quick-section {
+    margin-top: 24px;
   }
 
   .section-heading {
@@ -990,120 +1056,102 @@ onMounted(async () => {
     gap: 4px;
   }
 
-  .section-heading h2 {
-    font-size: 27px;
-  }
-
-  .status-column {
-    grid-template-columns: 1fr;
-  }
-
-  .status-card {
-    min-height: 116px;
-  }
-
-  .recent-panel {
-    padding: 18px;
-  }
-
-  .recent-table {
-    display: none;
-  }
-
-  .recent-mobile-list {
-    display: grid;
+  .quick-grid {
     gap: 8px;
   }
 
-  .recent-mobile-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 68px;
-    padding: 12px;
-    color: inherit;
-    text-align: left;
-    background: #f5f7f2;
-    border: 1px solid var(--patient-line);
-    border-radius: 12px;
-    cursor: pointer;
-    font: inherit;
+  .quick-card {
+    grid-template-columns: 1fr auto;
+    min-height: 132px;
+    padding: 14px;
   }
 
-  .recent-mobile-item > span {
-    display: flex;
-    min-width: 0;
-    flex: 1;
-    flex-direction: column;
-    gap: 5px;
+  .quick-icon {
+    width: 40px;
+    height: 40px;
   }
 
-  .recent-mobile-item strong,
-  .recent-mobile-item small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .quick-copy {
+    grid-column: 1 / -1;
   }
 
-  .recent-mobile-item small {
-    overflow: visible;
-    line-height: 1.5;
-    text-overflow: clip;
-    white-space: normal;
+  .quick-card {
+    padding-top: 44px;
   }
 
-  .recent-mobile-item strong {
-    color: var(--patient-ink);
-    font-size: 13px;
+  .quick-icon {
+    position: absolute;
+    top: 12px;
+    left: 14px;
   }
 
-  .recent-mobile-item small {
-    color: var(--patient-muted);
-    font-size: 12px;
+  .quick-arrow {
+    position: absolute;
+    top: 18px;
+    right: 14px;
   }
 
-  .recent-empty {
+  .recent-card,
+  .hospital-guide {
+    padding: 18px;
+  }
+
+  .recent-record {
+    grid-template-columns: minmax(0, 1fr) auto 40px;
+    gap: 10px;
+  }
+
+  .record-date {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: baseline;
+    padding: 0 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--patient-line);
+  }
+
+  .recent-state {
     align-items: flex-start;
-    min-height: 220px;
     flex-direction: column;
-  }
-
-  .recent-empty :deep(.el-button) {
-    width: 100%;
-  }
-
-  .hospital-banner {
-    grid-template-columns: 1fr;
-    height: auto;
-    min-height: 0;
-  }
-
-  .hospital-photo {
-    height: 240px;
-    min-height: 0;
-  }
-
-  .hospital-copy {
-    padding: 28px 22px;
-  }
-
-  .hospital-copy :deep(.el-button) {
-    width: 100%;
   }
 }
 
 @media (max-width: 420px) {
   .hero-copy h1 {
-    font-size: 34px;
+    font-size: 29px;
   }
 
-  .hero-message > p {
-    font-size: 14px;
+  .quick-copy small {
+    min-height: 58px;
   }
 
-  .hero-photo {
-    height: 100%;
+  .step-actions {
+    flex-direction: column;
+  }
+
+  .step-actions > * {
+    width: 100%;
+  }
+
+  .step-actions .primary-action {
+    flex: 0 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line,
+  .skeleton-button,
+  .recent-loading span,
+  .recent-loading i,
+  .recent-loading b {
+    animation: none;
+  }
+
+  .primary-action,
+  .secondary-action,
+  .quick-card,
+  .quick-arrow {
+    transition: none;
   }
 }
 </style>

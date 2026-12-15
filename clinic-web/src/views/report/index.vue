@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
@@ -17,8 +17,22 @@ const slotRef = ref()
 
 const charts = []
 
-const AXIS_COLOR = '#909399'
-const SPLIT_COLOR = '#ebeef5'
+const AXIS_COLOR = '#4c5d60'
+const SPLIT_COLOR = '#e2e7e5'
+
+const coreConclusion = computed(() => {
+  const pendingCharge = Number(overview.value.pendingCharge || 0)
+  const pendingDispense = Number(overview.value.pendingDispense || 0)
+  if (pendingCharge >= pendingDispense && pendingCharge > 0) {
+    return `当前优先处理待收费处方：${pendingCharge} 张`
+  }
+  if (pendingDispense > 0) return `当前优先处理待发药处方：${pendingDispense} 张`
+  return '当前没有待收费或待发药积压'
+})
+
+const coreDetail = computed(() => {
+  return `今日挂号 ${overview.value.todayVisits} 人次 · 已收费 ${overview.value.todayCharges} 笔 · 收入 ¥${Number(overview.value.todayRevenue || 0).toFixed(2)}`
+})
 
 function init(el, option) {
   if (!el) {
@@ -53,8 +67,8 @@ function lineOption(labels, values, name) {
         smooth: true,
         symbolSize: 6,
         data: values,
-        itemStyle: { color: '#409eff' },
-        areaStyle: { color: 'rgba(64,158,255,0.12)' }
+        itemStyle: { color: '#0f766e' },
+        areaStyle: { color: 'rgba(15,118,110,0.1)' }
       }
     ]
   }
@@ -85,7 +99,7 @@ function barOption(labels, values, name, money = false) {
         type: 'bar',
         barMaxWidth: 36,
         data: values,
-        itemStyle: { color: '#67c23a', borderRadius: [4, 4, 0, 0] }
+        itemStyle: { color: '#0f766e', borderRadius: [4, 4, 0, 0] }
       }
     ]
   }
@@ -131,7 +145,7 @@ function hBarOption(data) {
         type: 'bar',
         barMaxWidth: 18,
         data: data.map((d) => d.value),
-        itemStyle: { color: '#e6a23c', borderRadius: [0, 4, 4, 0] }
+        itemStyle: { color: '#0f766e', borderRadius: [0, 4, 4, 0] }
       }
     ]
   }
@@ -178,28 +192,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <div class="overview">
-      <el-card shadow="never" class="stat">
-        <div class="label">今日挂号</div>
-        <div class="value">{{ overview.todayVisits }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">今日收费笔数</div>
-        <div class="value">{{ overview.todayCharges }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">今日收入</div>
-        <div class="value money">¥{{ Number(overview.todayRevenue || 0).toFixed(2) }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">待收费处方</div>
-        <div class="value">{{ overview.pendingCharge }}</div>
-      </el-card>
-      <el-card shadow="never" class="stat">
-        <div class="label">待发药处方</div>
-        <div class="value">{{ overview.pendingDispense }}</div>
-      </el-card>
-    </div>
+    <section class="conclusion">
+      <span>当前结论</span>
+      <strong>{{ coreConclusion }}</strong>
+      <p>{{ coreDetail }}</p>
+    </section>
 
     <div class="grid">
       <el-card shadow="never">
@@ -228,27 +225,36 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.overview {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+.conclusion {
+  display: flex;
+  align-items: baseline;
   gap: 12px;
   margin-bottom: 12px;
+  padding: 18px 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-hairline);
+  border-radius: 14px;
 }
 
-.stat .label {
+.conclusion > span {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.conclusion strong {
+  color: var(--ink-primary);
+  font-size: 20px;
+}
+
+.conclusion p {
+  margin: 0 0 0 auto;
+  color: var(--ink-secondary);
   font-size: 13px;
-  color: #909399;
-}
-
-.stat .value {
-  margin-top: 6px;
-  font-size: 22px;
-  font-weight: 600;
-}
-
-.money {
-  color: #f56c6c;
-  font-weight: 600;
 }
 
 .grid {
@@ -266,12 +272,19 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1200px) {
-  .overview {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .conclusion {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .conclusion p {
+    margin-left: 0;
   }
 }
 </style>

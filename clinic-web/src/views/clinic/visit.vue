@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { clinicApi } from '../../api/clinic'
@@ -15,6 +15,7 @@ const detail = ref(null)
 
 const diagnosis = ref('')
 const advice = ref('')
+const diagnosisError = ref('')
 const rows = ref([])
 const medicineOptions = ref([])
 const medicinePool = reactive({})
@@ -67,7 +68,16 @@ async function searchMedicine(keyword) {
 }
 
 function defaultRow() {
-  return { medicineId: null, spec: '', price: 0, quantity: 1, dosage: '', frequency: 'bid', days: 3 }
+  return {
+    medicineId: null,
+    spec: '',
+    price: 0,
+    quantity: 1,
+    dosage: '',
+    frequency: 'bid',
+    days: 3,
+    error: ''
+  }
 }
 
 function addRow() {
@@ -79,6 +89,7 @@ function removeRow(index) {
 }
 
 function onMedicineChange(row) {
+  row.error = ''
   const med = medicinePool[row.medicineId]
   if (med) {
     row.spec = med.spec
@@ -101,16 +112,25 @@ async function startVisit() {
 }
 
 async function submit() {
+  diagnosisError.value = ''
   if (!diagnosis.value.trim()) {
-    ElMessage.warning('请填写诊断')
+    diagnosisError.value = '请先填写诊断，再提交处方'
+    await nextTick()
+    document.querySelector('.diagnosis-field textarea')?.focus()
     return
   }
   if (!rows.value.length) {
-    ElMessage.warning('请至少添加一种药品')
+    ElMessage.warning('请先添加一种药品')
+    addRow()
     return
   }
-  if (rows.value.some((row) => !row.medicineId)) {
-    ElMessage.warning('存在未选择药品的明细行')
+  const invalidIndex = rows.value.findIndex((row) => !row.medicineId)
+  if (invalidIndex >= 0) {
+    rows.value.forEach((row) => {
+      if (!row.medicineId) row.error = '请选择药品'
+    })
+    await nextTick()
+    document.querySelector(`.medicine-row-${invalidIndex} .el-select input`)?.focus()
     return
   }
   const confirm = await ElMessageBox.confirm(
@@ -153,29 +173,32 @@ onMounted(async () => {
 
     <el-card v-if="reg" shadow="never" class="patient-card">
       <div class="patient-head">
-        <div class="patient-name">
-          {{ reg.patientName }}
-          <span class="muted">{{ reg.patientGender === 1 ? '男' : '女' }}</span>
-          <el-tag :type="STATUS[reg.visitStatus]?.type" size="small" style="margin-left: 8px">
-            {{ STATUS[reg.visitStatus]?.text }}
-          </el-tag>
+        <div class="patient-identity">
+          <span class="patient-name">{{ reg.patientName }}</span>
+          <span class="patient-demographic">
+            {{ reg.patientGender === 1 ? '男' : reg.patientGender === 2 ? '女' : '性别待确认' }}
+            <template v-if="reg.patientAge != null"> · {{ reg.patientAge }} 岁</template>
+          </span>
+          <span class="patient-status" :class="`status-${reg.visitStatus}`">
+            {{ STATUS[reg.visitStatus]?.text || '状态待确认' }}
+          </span>
         </div>
-        <div class="muted">
-          {{ reg.regNo }} · {{ reg.deptName }} · {{ reg.doctorName }} · {{ reg.workDate }} {{ reg.timeSlot }}
+        <div class="visit-context">
+          <strong>{{ reg.deptName }} · {{ reg.doctorName }}</strong>
+          <span>{{ reg.workDate }} {{ reg.timeSlot }}</span>
         </div>
       </div>
+      <div v-if="reg.allergyHistory" class="allergy-risk" role="alert">
+        <strong>过敏史</strong>
+        <span>{{ reg.allergyHistory }}</span>
+      </div>
+      <div v-else class="allergy-none">未记录已知过敏史</div>
       <div class="patient-meta">
-        <span>身份证：{{ reg.idCard || '—' }}</span>
-        <span>手机号：{{ reg.patientPhone || '—' }}</span>
-        <span>挂号时间：{{ reg.regTime }}</span>
+        <span>挂号单号 {{ reg.regNo }}</span>
+        <span>手机号 {{ reg.patientPhone || '—' }}</span>
+        <span>身份证 {{ reg.idCard || '—' }}</span>
+        <span>挂号时间 {{ reg.regTime }}</span>
       </div>
-      <el-alert
-        v-if="reg.allergyHistory"
-        type="error"
-        :closable="false"
-        :title="`过敏史：${reg.allergyHistory}`"
-        class="allergy"
-      />
     </el-card>
 
     <div v-if="reg" class="layout">
@@ -197,42 +220,50 @@ onMounted(async () => {
           </template>
 
           <el-form label-width="70px">
-            <el-form-item label="诊断" required>
-              <el-input v-model="diagnosis" type="textarea" :rows="2" maxlength="255" show-word-limit placeholder="如 急性上呼吸道感染" />
+            <el-form-item label="诊断" required class="diagnosis-field" :error="diagnosisError">
+              <el-input
+                v-model="diagnosis"
+                type="textarea"
+                :rows="2"
+                maxlength="255"
+                show-word-limit
+                placeholder="如 急性上呼吸道感染"
+                @input="diagnosisError = ''"
+              />
             </el-form-item>
             <el-form-item label="医嘱">
               <el-input v-model="advice" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="如 多饮水，注意休息，症状加重及时复诊" />
             </el-form-item>
           </el-form>
 
-          <div class="prescribe-head">
-            <span>处方明细</span>
-            <el-button v-permission="'clinic:prescribe'" size="small" @click="addRow">添加药品</el-button>
-          </div>
+          <div class="prescribe-head"><span>处方明细</span></div>
 
-          <el-table :data="rows" border size="small">
+          <el-table :data="rows" :row-class-name="({ rowIndex }) => `medicine-row-${rowIndex}`">
             <el-table-column label="药品" min-width="220">
               <template #default="{ row }">
-                <el-select
-                  v-model="row.medicineId"
-                  filterable
-                  remote
-                  :remote-method="searchMedicine"
-                  :loading="searching"
-                  placeholder="输入药品名称搜索"
-                  style="width: 100%"
-                  @change="onMedicineChange(row)"
-                >
-                  <el-option
-                    v-for="m in medicineOptions"
-                    :key="m.id"
-                    :label="`${m.medName} ${m.spec || ''}`"
-                    :value="m.id"
+                <div :class="{ 'field-invalid': row.error }">
+                  <el-select
+                    v-model="row.medicineId"
+                    filterable
+                    remote
+                    :remote-method="searchMedicine"
+                    :loading="searching"
+                    placeholder="输入药品名称搜索"
+                    style="width: 100%"
+                    @change="onMedicineChange(row)"
                   >
-                    <span>{{ m.medName }}</span>
-                    <span class="muted" style="float: right">{{ m.spec }} · ¥{{ Number(m.price).toFixed(2) }}</span>
-                  </el-option>
-                </el-select>
+                    <el-option
+                      v-for="m in medicineOptions"
+                      :key="m.id"
+                      :label="`${m.medName} ${m.spec || ''}`"
+                      :value="m.id"
+                    >
+                      <span>{{ m.medName }}</span>
+                      <span class="muted" style="float: right">{{ m.spec }} · ¥{{ Number(m.price).toFixed(2) }}</span>
+                    </el-option>
+                  </el-select>
+                  <span v-if="row.error" class="field-error">{{ row.error }}</span>
+                </div>
               </template>
             </el-table-column>
             <el-table-column label="规格" width="120">
@@ -276,7 +307,12 @@ onMounted(async () => {
           </el-table>
 
           <div class="submit-bar">
-            <el-button @click="addRow">添加药品</el-button>
+            <div class="submit-summary">
+              <span>共 {{ rows.length }} 种药品</span>
+              <strong>处方合计 ¥{{ total.toFixed(2) }}</strong>
+            </div>
+            <div class="submit-actions">
+            <el-button v-permission="'clinic:prescribe'" @click="addRow">添加药品</el-button>
             <el-button
               v-permission="'clinic:prescribe'"
               type="primary"
@@ -285,6 +321,7 @@ onMounted(async () => {
             >
               提交处方
             </el-button>
+            </div>
           </div>
         </el-card>
 
@@ -362,32 +399,110 @@ onMounted(async () => {
 }
 
 .patient-card {
-  margin: 12px 0;
+  margin: 16px 0;
 }
 
 .patient-head {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
+.patient-identity {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .patient-name {
-  font-size: 16px;
-  font-weight: 600;
+  overflow-wrap: anywhere;
+  color: var(--ink-primary);
+  font-size: 20px;
+  font-weight: 720;
+}
+
+.patient-demographic {
+  color: var(--ink-secondary);
+  font-size: 14px;
+}
+
+.patient-status {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.status-1 {
+  color: #8e4a25;
+  background: #faece4;
+}
+
+.status-2 {
+  color: var(--accent);
+  background: var(--bg-accent-soft);
+}
+
+.status-3 {
+  color: #12633f;
+  background: #e6f2eb;
+}
+
+.visit-context {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  text-align: right;
+}
+
+.visit-context strong {
+  color: var(--ink-primary);
+  font-size: 14px;
+}
+
+.allergy-risk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  color: #9d2e25;
+  background: #fbecea;
+  border: 1px solid #e8b9b3;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+.allergy-risk strong {
+  flex: 0 0 auto;
+}
+
+.allergy-risk span {
+  overflow-wrap: anywhere;
+}
+
+.allergy-none {
+  margin-top: 12px;
+  color: var(--ink-secondary);
+  font-size: 13px;
 }
 
 .patient-meta {
   display: flex;
   gap: 18px;
-  margin-top: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-hairline);
   font-size: 13px;
-  color: #606266;
+  color: var(--ink-secondary);
   flex-wrap: wrap;
-}
-
-.allergy {
-  margin-top: 10px;
 }
 
 .layout {
@@ -416,25 +531,70 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 6px 0 10px;
-  font-weight: 600;
+  margin: 20px 0 10px;
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .submit-bar {
+  position: sticky;
+  z-index: 5;
+  bottom: 12px;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 16px;
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px rgba(24, 34, 36, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+.submit-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-right: auto;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.submit-summary strong {
+  color: var(--ink-primary);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.submit-actions {
+  display: flex;
   gap: 8px;
-  margin-top: 12px;
+}
+
+.field-error {
+  display: block;
+  margin-top: 4px;
+  color: #b9382c;
+  font-size: 12px;
+}
+
+.field-invalid :deep(.el-select__wrapper) {
+  box-shadow: 0 0 0 1px var(--el-color-danger) inset;
 }
 
 .money {
-  color: #f56c6c;
-  font-weight: 600;
+  color: var(--ink-primary);
+  font-variant-numeric: tabular-nums;
+  font-weight: 680;
 }
 
 .muted {
-  color: #909399;
-  font-size: 12px;
+  color: var(--ink-secondary);
+  font-size: 13px;
 }
 
 .history-title {
@@ -445,11 +605,56 @@ onMounted(async () => {
 }
 
 .history-body {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .history-item {
   margin-top: 4px;
   color: #606266;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+  }
+
+  .side {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .visit-page {
+    padding-bottom: 132px;
+  }
+
+  .visit-context {
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .submit-bar {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .submit-summary {
+    align-items: flex-start;
+  }
+
+  .submit-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .submit-actions :deep(.el-button) {
+    width: 100%;
+    min-height: 44px;
+    margin-left: 0;
+  }
 }
 </style>

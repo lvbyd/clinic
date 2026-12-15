@@ -1,0 +1,311 @@
+{
+  "at": "2026-12-15T08:51:06.893Z",
+  "screenshots": [
+    {
+      "name": "queue-1440",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n医生接诊\n排班号源\n医生\n李医生\n社区医院 · 多岗位工作区\n医生接诊\n医生\n李医生\n退出登录\n更多筛选\n⌄\n查询\n重置\n下一位\n阿布都热合曼·买买提艾力\n过敏：青霉素、头孢类抗生素过敏\n2026-12-15 09:00-10:00 · 已等待 2 小时 10 分钟\n开始接诊\n患者\n\t\n时段与等待\n\t\n科室 / 医生\n\t\n状态\n\t\n操作\n阿布都热合曼·买买提艾力\n男 · 67 岁\n过敏：青霉素、头孢类抗生素过敏\nR202612150001\n\t\n2026-12-15 09:00-10:00\n已等待 2 小时 10 分钟\n\t\n全科医学科老年慢病联合门诊\n张明\n\t\n待接诊\n\t\n接诊\n\n\n林晓梅\n女 · 34 岁\nR202612150002\n\t\n2026-12-15 10:00-11:00\n已等待 42 分钟\n\t\n全科医学科\n张明\n\t\n接诊中\n\t\n继续接诊\n共 2 条\n10条/页\n1\n前往\n页",
+        "actionText": "开始接诊",
+        "actionTop": 176,
+        "actionBottom": 212,
+        "viewportHeight": 900,
+        "pageWidth": 1440,
+        "viewportWidth": 1440,
+        "tableTitleCount": 0,
+        "rowCount": 2,
+        "coreButtonCount": 3
+      },
+      "exceptions": []
+    },
+    {
+      "name": "queue-390",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n医生接诊\n排班号源\n医生\n李医生\n医生接诊\n退出登录\n更多筛选\n⌄\n查询\n重置\n下一位\n阿布都热合曼·买买提艾力\n过敏：青霉素、头孢类抗生素过敏\n2026-12-15 09:00-10:00 · 已等待 2 小时 10 分钟\n开始接诊\n患者\n\t\n时段与等待\n\t\n科室 / 医生\n\t\n状态\n\t\n操作\n阿布都热合曼·买买提艾力\n男 · 67 岁\n过敏：青霉素、头孢类抗生素过敏\nR202612150001\n\t\n2026-12-15 09:00-10:00\n已等待 2 小时 10 分钟\n\t\n全科医学科老年慢病联合门诊\n张明\n\t\n待接诊\n\t\n接诊\n\n\n林晓梅\n女 · 34 岁\nR202612150002\n\t\n2026-12-15 10:00-11:00\n已等待 42 分钟\n\t\n全科医学科\n张明\n\t\n接诊中\n\t\n继续接诊\n共 2 条\n1",
+        "actionText": "开始接诊",
+        "actionTop": 305,
+        "actionBottom": 345,
+        "viewportHeight": 844,
+        "pageWidth": 390,
+        "viewportWidth": 390,
+        "tableTitleCount": 0,
+        "rowCount": 2,
+        "coreButtonCount": 3
+      },
+      "exceptions": []
+    },
+    {
+      "name": "charge-1440",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n挂号台\n收费结算\n收费员\n周敏\n社区医院 · 多岗位工作区\n收费结算\n收费员\n周敏\n退出登录\n待收费\n7 张\n应收 ¥1238.40\n今日已收费 26 笔 · ¥4386.50\n今日退费 2 笔 · ¥136.80\n待审核退费 3 笔\n待收费\n7\n收费记录\n退费审核\n3\n查询\n重置\n患者与诊断\n\t\n应收合计\n\t\n构成\n\t\n等待\n\t\n操作\n陈晓雨\n女\n急性上呼吸道感染伴持续性咳嗽，需要结合既往用药情况复核处方\n\t\n¥238.40\n\t\n挂号 ¥10.00 · 处方 ¥228.40\n\t\n已等待 44 分钟\nP202612150021 · R202612150001\n\t\n收费\n共 7 条\n10条/页\n1\n前往\n页",
+        "actionText": "收费",
+        "actionTop": 351,
+        "actionBottom": 387,
+        "viewportHeight": 900,
+        "pageWidth": 1440,
+        "viewportWidth": 1440,
+        "tableTitleCount": 0,
+        "rowCount": 1,
+        "coreButtonCount": 1
+      },
+      "exceptions": []
+    },
+    {
+      "name": "charge-390",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n挂号台\n收费结算\n收费员\n周敏\n收费结算\n退出登录\n待收费\n7 张\n应收 ¥1238.40\n今日已收费 26 笔 · ¥4386.50\n今日退费 2 笔 · ¥136.80\n待审核退费 3 笔\n待收费\n7\n收费记录\n退费审核\n3\n查询\n重置\n患者与诊断\n\t\n应收合计\n\t\n构成\n\t\n等待\n\t\n操作\n陈晓雨\n女\n急性上呼吸道感染伴持续性咳嗽，需要结合既往用药情况复核处方\n\t\n¥238.40\n\t\n挂号 ¥10.00 · 处方 ¥228.40\n\t\n已等待 44 分钟\nP202612150021 · R202612150001\n\t\n收费\n共 7 条\n1",
+        "actionText": "收费",
+        "actionTop": 470,
+        "actionBottom": 510,
+        "viewportHeight": 844,
+        "pageWidth": 390,
+        "viewportWidth": 390,
+        "tableTitleCount": 0,
+        "rowCount": 1,
+        "coreButtonCount": 1
+      },
+      "exceptions": []
+    },
+    {
+      "name": "dispense-1440",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n药房发药\n药品库存\n药师\n吴静\n社区医院 · 多岗位工作区\n药房发药\n药师\n吴静\n退出登录\n更多筛选\n⌄\n查询\n重置\n患者与药品\n\t\n等待与开方\n\t\n金额\n\t\n状态与风险\n\t\n操作\n王女士\n3 种药品\n开方医生 张明 · 高血压、糖尿病复诊\n\t\n已等待 1 小时 30 分钟\nP202612150031 · 2026-12-15T15:20:46\n\t\n¥186.50\n\t\n待发药\n缺货\n近效期\n\t\n核对并发药\n\n\n何先生\n2 种药品\n开方医生 欧阳 · 急性支气管炎\n\t\n已等待 24 分钟\nP202612150032 · 2026-12-15T16:26:46\n\t\n¥74.20\n\t\n待发药\n\t\n核对并发药\n共 5 条\n10条/页\n1\n前往\n页",
+        "actionText": "核对并发药",
+        "actionTop": 223,
+        "actionBottom": 259,
+        "viewportHeight": 900,
+        "pageWidth": 1440,
+        "viewportWidth": 1440,
+        "tableTitleCount": 0,
+        "rowCount": 2,
+        "coreButtonCount": 2
+      },
+      "exceptions": []
+    },
+    {
+      "name": "dispense-390",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n药房发药\n药品库存\n药师\n吴静\n药房发药\n退出登录\n更多筛选\n⌄\n查询\n重置\n患者与药品\n\t\n等待与开方\n\t\n金额\n\t\n状态与风险\n\t\n操作\n王女士\n3 种药品\n开方医生 张明 · 高血压、糖尿病复诊\n\t\n已等待 1 小时 30 分钟\nP202612150031 · 2026-12-15T15:20:46\n\t\n¥186.50\n\t\n待发药\n缺货\n近效期\n\t\n核对并发药\n\n\n何先生\n2 种药品\n开方医生 欧阳 · 急性支气管炎\n\t\n已等待 24 分钟\nP202612150032 · 2026-12-15T16:26:46\n\t\n¥74.20\n\t\n待发药\n\t\n核对并发药\n共 5 条\n1",
+        "actionText": "核对并发药",
+        "actionTop": 269,
+        "actionBottom": 309,
+        "viewportHeight": 844,
+        "pageWidth": 390,
+        "viewportWidth": 390,
+        "tableTitleCount": 0,
+        "rowCount": 2,
+        "coreButtonCount": 2
+      },
+      "exceptions": []
+    },
+    {
+      "name": "registration-1440",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n挂号台\n收费结算\n收费员\n周敏\n社区医院 · 多岗位工作区\n挂号台\n收费员\n周敏\n退出登录\n1\n选择患者\n2\n选择科室号源\n3\n确认挂号\n1 选择患者\n快速建档\n查询\n\n输入关键字检索患者\n\n2 选择科室号源\n全科医学科\n门诊一层东区\n心血管内科\n门诊二层\n张明\n主任医师\n擅长：慢病管理、呼吸系统疾病\n09:00-10:00（余 4）\n10:00-11:00（余 0）\n当日挂号记录 · 2026-12-15\n挂号 18\n待接诊 7\n已退号 1\n挂号单号\n\t\n患者\n\t\n科室\n\t\n医生\n\t\n时段\n\t\n挂号费\n\t\n状态\n\t\n挂号时间\n\t\n操作\nR202612150001\n\t\n阿布都热合曼·买买提艾力\n\t\n全科医学科老年慢病联合门诊\n\t\n张明\n\t\n09:00-10:00\n\t\n¥10.00\n\t\n待接诊\n\t\n2026-12-15T16:30:46\n\t\n退号\n3 确认挂号\n患者\n未选择\n科室\n全科医学科\n医生\n未选择号源\n时段\n未选择号源\n还缺：选择患者\n还缺：选择医生号源\n挂号费\n待选择号源\n确认挂号\n挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。",
+        "actionText": "确认挂号",
+        "actionTop": 483,
+        "actionBottom": 527,
+        "viewportHeight": 900,
+        "pageWidth": 1440,
+        "viewportWidth": 1440,
+        "tableTitleCount": 0,
+        "rowCount": 1,
+        "coreButtonCount": 0
+      },
+      "exceptions": []
+    },
+    {
+      "name": "registration-390",
+      "checks": {
+        "ready": true,
+        "noPageOverflow": true,
+        "noDuplicateTableTitle": true,
+        "coreActionVisible": true,
+        "contentPresent": true,
+        "noRuntimeException": true
+      },
+      "metrics": {
+        "bodyText": "社区医院门诊\n诊疗与药房系统\n工作台\n挂号台\n收费结算\n收费员\n周敏\n挂号台\n退出登录\n1\n选择患者\n2\n选择科室号源\n3\n确认挂号\n1 选择患者\n快速建档\n查询\n\n输入关键字检索患者\n\n2 选择科室号源\n全科医学科\n门诊一层东区\n心血管内科\n门诊二层\n张明\n主任医师\n擅长：慢病管理、呼吸系统疾病\n09:00-10:00（余 4）\n10:00-11:00（余 0）\n当日挂号记录 · 2026-12-15\n挂号 18\n待接诊 7\n已退号 1\n挂号单号\n\t\n患者\n\t\n科室\n\t\n医生\n\t\n时段\n\t\n挂号费\n\t\n状态\n\t\n挂号时间\n\t\n操作\nR202612150001\n\t\n阿布都热合曼·买买提艾力\n\t\n全科医学科老年慢病联合门诊\n\t\n张明\n\t\n09:00-10:00\n\t\n¥10.00\n\t\n待接诊\n\t\n2026-12-15T16:30:46\n\t\n退号\n3 确认挂号\n患者\n未选择\n科室\n全科医学科\n医生\n未选择号源\n时段\n未选择号源\n还缺：选择患者\n还缺：选择医生号源\n挂号费\n待选择号源\n确认挂号\n挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。",
+        "actionText": "确认挂号",
+        "actionTop": 531,
+        "actionBottom": 575,
+        "viewportHeight": 844,
+        "pageWidth": 390,
+        "viewportWidth": 390,
+        "tableTitleCount": 0,
+        "rowCount": 1,
+        "coreButtonCount": 0
+      },
+      "exceptions": []
+    }
+  ],
+  "smoke": [
+    {
+      "route": "/audit",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/basic/department",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/basic/employee",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/basic/medicine",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/basic/patient",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/charge",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/clinic/queue",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/hospital",
+      "passed": false,
+      "table": false,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/pharmacy/dispense",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/pharmacy/stock",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/schedule",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/system",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/patient/appointments",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    },
+    {
+      "route": "/patient/slips",
+      "passed": true,
+      "table": true,
+      "titleCount": 0,
+      "overflow": false,
+      "exceptions": []
+    }
+  ]
+}

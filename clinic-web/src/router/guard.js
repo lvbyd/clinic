@@ -31,6 +31,10 @@ router.beforeEach(async (to) => {
     return { path: '/patient/home' }
   }
 
+  if (to.path === '/schedule' && !store.hasPerm('schedule:view')) {
+    return { path: '/404' }
+  }
+
   registerMenuRoutes(store.menus)
   return true
 })
