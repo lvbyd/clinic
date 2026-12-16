@@ -41,7 +41,7 @@ service.interceptors.response.use(
     if (!error.config?.silent) {
       ElMessage.error(msg)
     }
-    return Promise.reject(error)
+    return Promise.reject(new Error(msg))
   }
 )
 

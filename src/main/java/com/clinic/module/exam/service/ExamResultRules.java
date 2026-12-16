@@ -5,7 +5,8 @@ public final class ExamResultRules {
     public static int inferAbnormal(String range, String value) {
         try {
             if (range == null || value == null) return 3;
-            Matcher matcher = Pattern.compile("-?\\d+(?:\\.\\d+)?").matcher(range);
+            // Numeric medical ranges use '-' as separator (for example 3.5-9.5).
+            Matcher matcher = Pattern.compile("\\d+(?:\\.\\d+)?").matcher(range);
             List<Double> numbers = new ArrayList<>();
             while (matcher.find()) numbers.add(Double.parseDouble(matcher.group()));
             if (numbers.size() < 2) return 3;

@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
 import bookingPhoto from '../../assets/images/generated/booking.jpg'
 
 const router = useRouter()
+const route = useRoute()
 
 const date = ref(today())
 const departments = ref([])
@@ -26,7 +27,8 @@ function today() {
 async function loadDepartments() {
   departments.value = (await patientApi.departments()) || []
   if (!deptId.value && departments.value.length) {
-    deptId.value = departments.value[0].id
+    const preferred = departments.value.find(item => item.name === route.query.deptName)
+    deptId.value = (preferred || departments.value[0]).id
   }
 }
 
@@ -37,7 +39,12 @@ async function loadSchedules() {
   }
   loading.value = true
   try {
-    doctors.value = (await patientApi.schedules({ deptId: deptId.value, date: date.value })) || []
+    const rows = (await patientApi.schedules({ deptId: deptId.value, date: date.value })) || []
+    doctors.value = route.query.doctorName
+      ? [...rows].sort((left, right) =>
+        Number(right.doctorName === route.query.doctorName) -
+        Number(left.doctorName === route.query.doctorName))
+      : rows
   } finally {
     loading.value = false
   }
@@ -125,6 +132,9 @@ onMounted(async () => {
             <div class="doctor-head">
               <span class="doctor-name">{{ doctor.doctorName }}</span>
               <el-tag size="small" type="info">{{ doctor.title || '医师' }}</el-tag>
+              <el-tag size="small" type="success">
+                余 {{ doctor.slots.reduce((sum, slot) => sum + Number(slot.remainNum || 0), 0) }} 号
+              </el-tag>
               <span class="muted">擅长：{{ doctor.specialty || '普通门诊' }}</span>
             </div>
             <div class="slots">

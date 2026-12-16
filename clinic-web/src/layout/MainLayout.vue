@@ -72,6 +72,7 @@ function menuBadge(path) {
   }
   if (path === '/pharmacy/dispense') count = counts.dispense
   if (path === '/pharmacy/stock') count = counts.lowStock
+  if (path === '/exam/workbench') count = counts.examWaiting
   if (count == null || count <= 0) return ''
   return count > 99 ? '99+' : String(count)
 }
@@ -82,6 +83,7 @@ function menuBadgeLabel(path) {
     '/charge': '待收费与退费审核',
     '/pharmacy/dispense': '待发药',
     '/pharmacy/stock': '库存预警'
+    ,'/exam/workbench': '待检查'
   }
   return `${labels[path] || '待办'} ${menuBadge(path)}${path === '/clinic/queue' ? ' 人' : ' 项'}`
 }

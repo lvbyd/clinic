@@ -8,6 +8,8 @@ import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -30,6 +32,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccessDeniedException.class)
     public Result<Void> handleAccessDenied(AccessDeniedException e) {
         return Result.fail(ErrorCode.FORBIDDEN);
+    }
+
+    @ExceptionHandler(DuplicateKeyException.class)
+    public Result<Void> handleDuplicate(DuplicateKeyException exception) {
+        log.error("duplicate data", exception);
+        return Result.fail(ErrorCode.BIZ_ERROR, "该业务数据已缴费或已提交，请勿重复操作");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public Result<Void> handleIntegrity(DataIntegrityViolationException exception) {
+        log.error("data integrity violation", exception);
+        return Result.fail(ErrorCode.BIZ_ERROR, "缴费数据写入失败：数据库字段或约束不一致，请联系管理员检查迁移脚本");
     }
 
     @ExceptionHandler(Exception.class)

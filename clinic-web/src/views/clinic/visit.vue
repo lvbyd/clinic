@@ -27,7 +27,17 @@ const searching = ref(false)
 const recordSaving = ref(false)
 const examItems = ref([])
 const selectedExams = ref([])
+const examKeyword = ref('')
 const examOrders = ref([])
+const EXAM_CATEGORIES = { 1: '检验科', 2: '影像科', 3: '功能检查', 4: '超声检查' }
+const examGroups = computed(() => Object.entries(EXAM_CATEGORIES).map(([category, label]) => ({
+  category: Number(category), label,
+  items: examItems.value.filter(item => item.category === Number(category) &&
+    (!examKeyword.value.trim() || `${item.itemName}${item.itemCode}`.toLowerCase()
+      .includes(examKeyword.value.trim().toLowerCase())))
+})).filter(group => group.items.length))
+const selectedExamTotal = computed(() => examItems.value.filter(item => selectedExams.value.includes(item.id))
+  .reduce((sum, item) => sum + Number(item.price || 0), 0))
 const recordForm = reactive({ chiefComplaint: '', presentIllness: '', pastHistory: '', physicalExam: '', temperature: null, systolicBp: null, diastolicBp: null })
 
 const FREQUENCIES = [
@@ -43,6 +53,7 @@ const STATUS = {
   2: { text: '接诊中', type: 'primary' },
   3: { text: '已开方', type: 'success' }
 }
+const EXAM_STATUS = { 1: '待缴费', 2: '待检查', 3: '检查中', 4: '已出报告', 5: '已取消', 6: '已退费' }
 
 const reg = computed(() => detail.value?.registration)
 const visitStatus = computed(() => reg.value?.visitStatus)
@@ -291,16 +302,33 @@ onMounted(async () => {
           </el-form>
 
           <div class="exam-picker">
-            <strong>检查项目</strong>
-            <el-checkbox-group v-model="selectedExams">
-              <el-checkbox v-for="item in examItems" :key="item.id" :value="item.id">
-                {{ item.itemName }}（¥{{ Number(item.price).toFixed(2) }}）
-              </el-checkbox>
+            <div class="exam-picker-head"><strong>检查项目</strong><span>已选 {{ selectedExams.length }} 项 · 合计 ¥{{ selectedExamTotal.toFixed(2) }}</span></div>
+            <el-input v-model="examKeyword" clearable placeholder="搜索项目名称或编码" style="max-width:320px" />
+            <el-checkbox-group v-model="selectedExams" class="exam-group-list">
+              <section v-for="group in examGroups" :key="group.category">
+                <h4>{{ group.label }}</h4>
+                <div>
+                  <el-checkbox v-for="item in group.items" :key="item.id" :value="item.id">
+                    {{ item.itemName }}（¥{{ Number(item.price).toFixed(2) }}{{ item.fastingRequired ? ' · 空腹' : '' }}）
+                  </el-checkbox>
+                </div>
+              </section>
             </el-checkbox-group>
-            <el-button v-permission="'exam:order'" @click="orderExams">开具所选检查</el-button>
+            <el-button v-permission="'exam:order'" :disabled="!selectedExams.length" @click="orderExams">开具所选检查</el-button>
           </div>
-          <el-alert v-if="examOrders.length" type="info" :closable="false"
-            :title="`本挂号检查单：${examOrders.map(e => `${e.order.orderNo}（${e.order.status}）`).join('、')}`" />
+          <div v-if="examOrders.length" class="visit-exams">
+            <article v-for="exam in examOrders" :key="exam.order.id">
+              <div><strong>{{ exam.order.orderNo }}</strong><span>{{ EXAM_STATUS[exam.order.status] }}</span></div>
+              <ul>
+                <li v-for="item in exam.items" :key="item.id">
+                  {{ item.itemName }}：
+                  <template v-if="item.resultValue">{{ item.resultValue }} {{ item.resultUnit || item.unit }}</template>
+                  <template v-else>尚未出结果</template>
+                  <em v-if="item.conclusion"> · {{ item.conclusion }}</em>
+                </li>
+              </ul>
+            </article>
+          </div>
 
           <div class="prescribe-head"><span>处方明细</span></div>
 
@@ -431,9 +459,10 @@ onMounted(async () => {
             <el-alert
               type="success"
               :closable="false"
-              title="处方已提交，状态为「待缴费」，请引导患者前往收费窗口。"
+              title="处方已提交，状态为「待缴费」，请引导患者前往收费窗口。患者需要复诊时，请为其创建新的挂号；新挂号可再次接诊和开具处方。"
               style="margin-top: 12px"
             />
+            <el-button style="margin-top: 12px" @click="router.push('/clinic/queue')">返回候诊队列</el-button>
           </template>
           <el-empty v-else description="未找到本次处方" :image-size="70" />
         </el-card>
@@ -670,6 +699,8 @@ onMounted(async () => {
   border: 1px solid var(--line);
   border-radius: 10px;
 }
+.exam-picker-head{display:flex;justify-content:space-between;gap:12px}.exam-picker-head span{color:var(--accent);font-size:13px;font-weight:700}.exam-group-list{display:grid;gap:10px}.exam-group-list section{display:grid;gap:6px}.exam-group-list h4{margin:0;color:var(--ink-secondary);font-size:13px}.exam-group-list section>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 12px}.exam-group-list :deep(.el-checkbox){margin-right:0}
+.visit-exams{display:grid;gap:8px;margin:12px 0}.visit-exams article{padding:12px;background:var(--bg-page);border:1px solid var(--line);border-radius:10px}.visit-exams article>div{display:flex;justify-content:space-between}.visit-exams article>div span{color:var(--accent);font-size:13px}.visit-exams ul{margin:8px 0 0;padding-left:18px;color:var(--ink-secondary);font-size:13px;line-height:1.8}.visit-exams em{font-style:normal;color:var(--ink-primary)}
 
 .money {
   color: var(--ink-primary);

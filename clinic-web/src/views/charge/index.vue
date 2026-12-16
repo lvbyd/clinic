@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { chargeApi } from '../../api/charge'
 import { paymentApi } from '../../api/payment'
+import { examApi } from '../../api/exam'
 import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const pendingRef = ref()
@@ -45,8 +46,28 @@ watch(
   }
 )
 
-function fetchPending(params) {
-  return chargeApi.pendingPage(params)
+async function fetchPending(params) {
+  const [prescriptionPage, examRows] = await Promise.all([
+    chargeApi.pendingPage(params),
+    examApi.pendingForCharge({ keyword: params.keyword })
+  ])
+  const exams = (examRows || []).map(row => ({
+    chargeKind: 'exam',
+    examOrderId: row.order.id,
+    presNo: row.order.orderNo,
+    regId: row.order.regId,
+    regNo: '',
+    patientName: row.patientName,
+    patientGender: row.patientGender,
+    diagnosis: `检查：${row.items.map(item => item.itemName).join('、')}${row.fastingRequired ? '（空腹）' : ''}`,
+    regFee: 0,
+    presAmount: 0,
+    examAmount: row.order.totalAmount,
+    totalAmount: row.order.totalAmount,
+    createTime: row.order.orderedTime
+  }))
+  const records = [...exams, ...(prescriptionPage?.records || [])]
+  return { ...prescriptionPage, total: Number(prescriptionPage?.total || 0) + exams.length, records }
 }
 
 function fetchRecords(params) {
@@ -86,7 +107,12 @@ async function openPayments(row) {
 async function submitCollect() {
   collecting.value = true
   try {
-    await chargeApi.collect({ presId: current.value.presId, payType: payType.value })
+    if (current.value.chargeKind === 'exam') {
+      await examApi.pay(current.value.examOrderId, { payType: payType.value,
+        idempotencyKey: `window-exam-pay:${current.value.presNo}` })
+    } else {
+      await chargeApi.collect({ presId: current.value.presId, payType: payType.value })
+    }
     ElMessage.success(`收费成功，应收 ¥${Number(current.value.totalAmount).toFixed(2)}`)
     collectVisible.value = false
     pendingRef.value?.load()
@@ -234,7 +260,7 @@ onBeforeUnmount(() => {
                     class="core-action"
                     @click="openCollect(row)"
                   >
-                    收费
+                    {{ row.chargeKind === 'exam' ? '收取检查费' : '收费' }}
                   </el-button>
                 </template>
               </el-table-column>

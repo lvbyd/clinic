@@ -46,6 +46,8 @@ import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
 import com.clinic.module.system.entity.SysUser;
+import com.clinic.module.exam.entity.ExamOrder;
+import com.clinic.module.exam.mapper.ExamOrderMapper;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -82,6 +84,7 @@ public class PatientPortalService {
     private final SysUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
+    private final ExamOrderMapper examOrderMapper;
 
     public PatientPortalService(PatientMapper patientMapper, RegistrationMapper registrationMapper,
                                 PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
@@ -91,7 +94,8 @@ public class PatientPortalService {
                                 ScheduleService scheduleService, RegistrationService registrationService,
                                 ChargeService chargeService, RefundRequestService refundRequestService,
                                 SysUserMapper userMapper,
-                                PasswordEncoder passwordEncoder, AuditLogService auditLogService) {
+                                PasswordEncoder passwordEncoder, AuditLogService auditLogService,
+                                ExamOrderMapper examOrderMapper) {
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.presMapper = presMapper;
@@ -108,6 +112,7 @@ public class PatientPortalService {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.auditLogService = auditLogService;
+        this.examOrderMapper = examOrderMapper;
     }
 
     public PatientProfileVO profile(LoginUser user) {
@@ -210,7 +215,11 @@ public class PatientPortalService {
                 amount = amount.add(presAmountOf(pres, regs.get(pres.getRegId())));
             }
         }
-        return new PortalSummaryVO(waiting, pending.size(), amount, completed,
+        List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
+                .eq(ExamOrder::getPatientId, patient.getId()).eq(ExamOrder::getStatus, 1));
+        amount = amount.add(pendingExams.stream().map(ExamOrder::getTotalAmount)
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
+        return new PortalSummaryVO(waiting, pending.size() + pendingExams.size(), amount, completed,
                 readyPickup, nextRegistrationOf(patient));
     }
 

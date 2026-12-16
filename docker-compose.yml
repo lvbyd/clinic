@@ -1,0 +1,31 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: clinic-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_DATABASE: clinic
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+    volumes:
+      - clinic-mysql-data:/var/lib/mysql
+      - ./sql/m1_schema.sql:/docker-entrypoint-initdb.d/01_m1.sql:ro
+      - ./sql/m2_schema.sql:/docker-entrypoint-initdb.d/02_m2.sql:ro
+      - ./sql/m3_schema.sql:/docker-entrypoint-initdb.d/03_m3.sql:ro
+      - ./sql/m4_schema.sql:/docker-entrypoint-initdb.d/04_m4.sql:ro
+      - ./sql/m5_schema.sql:/docker-entrypoint-initdb.d/05_m5.sql:ro
+      - ./sql/m6_schema.sql:/docker-entrypoint-initdb.d/06_m6.sql:ro
+      - ./sql/m7_patient_schema.sql:/docker-entrypoint-initdb.d/07_m7.sql:ro
+      - ./sql/m8_operations_schema.sql:/docker-entrypoint-initdb.d/08_m8.sql:ro
+      - ./sql/m9_refund_review_schema.sql:/docker-entrypoint-initdb.d/09_m9.sql:ro
+      - ./sql/m10_hospital_content_schema.sql:/docker-entrypoint-initdb.d/10_m10.sql:ro
+      - ./sql/m11_schema.sql:/docker-entrypoint-initdb.d/11_m11.sql:ro
+      - ./sql/m12_seed_enrich.sql:/docker-entrypoint-initdb.d/12_m12.sql:ro
+
+volumes:
+  clinic-mysql-data:

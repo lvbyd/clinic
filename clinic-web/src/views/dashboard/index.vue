@@ -6,6 +6,7 @@ import { useStaffBadgesStore } from '../../store/staffBadges'
 import { registrationApi } from '../../api/registration'
 import { pharmacyApi } from '../../api/pharmacy'
 import { chargeApi } from '../../api/charge'
+import { examApi } from '../../api/exam'
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
 const PAGE_SIZE = 20
@@ -34,6 +35,12 @@ const data = reactive({
     pending: 0,
     oldest: null,
     lowStock: 0
+  },
+  exam: {
+    waiting: 0,
+    unpaid: 0,
+    reported: 0,
+    oldest: null
   }
 })
 
@@ -42,7 +49,8 @@ const ready = reactive({
   chargePending: false,
   refundReviews: false,
   pharmacyPending: false,
-  stockAlerts: false
+  stockAlerts: false,
+  examWaiting: false
 })
 
 let refreshTimer
@@ -114,6 +122,27 @@ async function loadDashboard(force = false) {
   const initial = !hasLoaded.value
   if (initial) loading.value = true
   else refreshing.value = true
+
+  if (store.user?.roleCode === 'examiner') {
+    try {
+      const rows = await examApi.workbench({}, { silent: true })
+      data.exam.waiting = rows.filter(row => row.order.status === 2).length
+      data.exam.unpaid = rows.filter(row => row.order.status === 1).length
+      data.exam.reported = rows.filter(row => row.order.status === 4).length
+      data.exam.oldest = rows.filter(row => row.order.status === 2)
+        .sort((a, b) => toTime(a.order.orderedTime) - toTime(b.order.orderedTime))[0] || null
+      ready.examWaiting = true
+      failedLabels.value = []
+      lastUpdated.value = new Date()
+    } catch {
+      ready.examWaiting = false
+      failedLabels.value = ['检查队列']
+    }
+    hasLoaded.value = true
+    loading.value = false
+    refreshing.value = false
+    return
+  }
 
   await staffBadges.loadBadges({ force, withOldest: true })
   const counts = staffBadges.counts
@@ -212,6 +241,23 @@ function oldestText(prefix, item, timeField, fallback) {
 
 const allTasks = computed(() => {
   const tasks = []
+  if (store.hasPerm('exam:execute') && ready.examWaiting) {
+    tasks.push({
+      key: 'exam',
+      order: 5,
+      title: '处理待检查项目',
+      actionTitle: '现在开始检查并录入报告',
+      listTitle: '处理待检查项目',
+      count: data.exam.waiting,
+      unit: '张',
+      oldestAt: data.exam.oldest?.order?.orderedTime,
+      description: data.exam.oldest
+        ? `最早待检查：${data.exam.oldest.patientName} · 已等待 ${ageText(data.exam.oldest.order.orderedTime)}`
+        : '待检查队列已清空',
+      path: '/exam/workbench',
+      action: '进入检查工作台'
+    })
+  }
   if (store.hasPerm('clinic:view') && ready.registrationQueue) {
     tasks.push({
       key: 'waiting',
@@ -323,7 +369,8 @@ const primaryDecision = computed(() => {
   const priority = {
     doctor: ['waiting'],
     cashier: ['charge', 'refunds'],
-    pharmacist: ['dispense', 'stock']
+    pharmacist: ['dispense', 'stock'],
+    examiner: ['exam']
   }[role] || []
   const task = priority
     .map((key) => pendingTasks.value.find((item) => item.key === key))
@@ -339,6 +386,7 @@ const primaryDecision = computed(() => {
     dispense: '待发药优先',
     refunds: '候诊和待收费已清空，接着审核退费',
     stock: '待发药已清空，先处理库存预警'
+    ,exam: '待检查队列优先'
   }
   return {
     task,
@@ -371,6 +419,11 @@ const orderedPendingTasks = computed(() => {
 
 const singleTaskOverview = computed(() => {
   const items = []
+  if (ready.examWaiting) {
+    items.push({ label: '待检查', value: `${data.exam.waiting} 张` })
+    items.push({ label: '未缴费', value: `${data.exam.unpaid} 张` })
+    items.push({ label: '今日已出报告', value: `${data.exam.reported} 张` })
+  }
   if (ready.registrationQueue) items.push({ label: '候诊队列', value: `${data.registration.activeWaiting} 人` })
   if (ready.chargePending) items.push({ label: '待收费处方', value: `${data.charge.pending} 张` })
   if (ready.refundReviews) items.push({ label: '待审核退费', value: `${data.charge.pendingRefunds} 笔` })
@@ -397,6 +450,9 @@ const roleShortcuts = computed(() => {
     admin: [
       { label: '挂号台', path: '/registration', permission: 'reg:view' },
       { label: '统计报表', path: '/report', permission: 'report:view' }
+    ],
+    examiner: [
+      { label: '进入检查工作台', path: '/exam/workbench', permission: 'exam:execute' }
     ]
   }[role] || []
   return candidates.filter((item) => store.hasPerm(item.permission))
@@ -441,7 +497,13 @@ const pharmacistStockAlert = computed(() => {
       <div class="skeleton-card list-skeleton" />
     </div>
 
-    <div v-else-if="hasAnyData" class="decision-grid">
+    <template v-else-if="hasAnyData">
+      <section v-if="store.user?.roleCode === 'examiner'" class="examiner-metrics">
+        <article><span>待检查</span><strong>{{ data.exam.waiting }}</strong><small>当前可录入结果</small></article>
+        <article><span>未缴费</span><strong>{{ data.exam.unpaid }}</strong><small>等待患者或窗口缴费</small></article>
+        <article><span>今日已出报告</span><strong>{{ data.exam.reported }}</strong><small>已完成检查报告</small></article>
+      </section>
+      <div class="decision-grid">
       <section class="primary-card" :class="{ 'is-clear': !primaryTask }">
         <template v-if="primaryTask">
           <span class="primary-kicker">第一优先</span>
@@ -543,7 +605,8 @@ const pharmacistStockAlert = computed(() => {
           <p>新任务出现后会按优先级显示。</p>
         </div>
       </section>
-    </div>
+      </div>
+    </template>
 
     <section v-else class="unavailable-panel">
       <h2>暂时无法读取工作台数据</h2>
@@ -568,6 +631,39 @@ const pharmacistStockAlert = computed(() => {
   gap: 16px;
   color: var(--ink-secondary);
   font-size: 13px;
+}
+
+.examiner-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.examiner-metrics article {
+  display: grid;
+  gap: 4px;
+  padding: 16px 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+.examiner-metrics span,
+.examiner-metrics small {
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+
+.examiner-metrics strong {
+  color: var(--accent);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 680px) {
+  .examiner-metrics {
+    grid-template-columns: 1fr;
+  }
 }
 
 .meta-actions {

@@ -259,11 +259,16 @@ WHERE r.role_code = 'admin'
 
 INSERT IGNORE INTO sys_role_permission (role_id, permission_id, create_by)
 SELECT r.id, p.id, 'migration' FROM sys_role r JOIN sys_permission p
-WHERE (r.role_code='doctor' AND (p.perm_code IN ('menu:dashboard','menu:clinic','menu:exam','clinic:view','clinic:prescribe','reg:view','schedule:view','record:view','record:edit','exam:view','exam:order','exam:report')))
+WHERE (r.role_code='doctor' AND (p.perm_code IN ('menu:dashboard','menu:clinic','clinic:view','clinic:prescribe','reg:view','schedule:view','record:view','record:edit','exam:view','exam:order','exam:report')))
    OR (r.role_code='pharmacist' AND p.perm_code IN ('menu:dashboard','menu:dispense','menu:stock','pharmacy:view','pharmacy:dispense','stock:view','stock:edit','dispense:trace'))
    OR (r.role_code='cashier' AND p.perm_code IN ('menu:dashboard','menu:registration','menu:charge','reg:view','reg:add','reg:cancel','schedule:view','charge:view','charge:add','charge:refund','payment:view'))
    OR (r.role_code='examiner' AND p.perm_code IN ('menu:dashboard','menu:exam','exam:view','exam:execute','exam:report','record:view'))
    OR (r.role_code='patient' AND p.perm_code IN ('menu:patient-home','menu:patient-booking','menu:patient-appointments','menu:patient-prescriptions','menu:patient-slips','menu:patient-exams','menu:patient-records','menu:patient-hospital','menu:patient-profile','patient:self'));
+
+DELETE rp FROM sys_role_permission rp
+JOIN sys_role r ON r.id=rp.role_id
+JOIN sys_permission p ON p.id=rp.permission_id
+WHERE r.role_code='doctor' AND p.perm_code='menu:exam';
 
 INSERT IGNORE INTO exam_item (item_code,item_name,category,dept_id,price,unit,reference_range,specimen,fasting_required,report_hours,sort_no)
 SELECT x.code,x.name,x.cat,d.id,x.price,x.unit,x.ref_range,x.specimen,x.fasting,x.hours,x.sort
@@ -285,6 +290,50 @@ INSERT INTO sys_user (username,password,real_name,phone,role_id,status,create_by
 SELECT 'examiner','$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC','陈检验','13800000006',r.id,1,'migration',0
 FROM sys_role r WHERE r.role_code='examiner' AND NOT EXISTS (SELECT 1 FROM sys_user WHERE username='examiner');
 UPDATE employee SET user_id=(SELECT id FROM sys_user WHERE username='examiner' LIMIT 1) WHERE emp_no='E001';
+
+-- M11 relative-date demo registrations: one registration per patient per day.
+INSERT IGNORE INTO schedule (doctor_id, dept_id, work_date, time_slot, total_num, remain_num, reg_fee, version, status, deleted)
+SELECT e.id, e.dept_id, DATE_ADD(CURDATE(), INTERVAL d.offset_day DAY), t.slot, 12,
+       GREATEST(12 - (SELECT COUNT(*) FROM registration r JOIN schedule s2 ON s2.id=r.schedule_id
+                      WHERE s2.doctor_id=e.id AND s2.work_date=DATE_ADD(CURDATE(), INTERVAL d.offset_day DAY)
+                        AND s2.time_slot=t.slot AND r.deleted=0 AND r.visit_status NOT IN (5,6)), 0),
+       10.00, 0, 1, 0
+FROM employee e
+JOIN (SELECT 0 offset_day UNION ALL SELECT 1 UNION ALL SELECT 2) d
+JOIN (SELECT '08:00-09:00' slot UNION ALL SELECT '09:00-10:00' UNION ALL SELECT '14:00-15:00') t
+WHERE e.emp_no='D001';
+
+SET @s0a=(SELECT id FROM schedule WHERE doctor_id=(SELECT id FROM employee WHERE emp_no='D001')
+          AND work_date=CURDATE() AND time_slot='08:00-09:00' LIMIT 1);
+SET @s0b=(SELECT id FROM schedule WHERE doctor_id=(SELECT id FROM employee WHERE emp_no='D001')
+          AND work_date=CURDATE() AND time_slot='09:00-10:00' LIMIT 1);
+SET @s1a=(SELECT id FROM schedule WHERE doctor_id=(SELECT id FROM employee WHERE emp_no='D001')
+          AND work_date=DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND time_slot='08:00-09:00' LIMIT 1);
+SET @s1b=(SELECT id FROM schedule WHERE doctor_id=(SELECT id FROM employee WHERE emp_no='D001')
+          AND work_date=DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND time_slot='09:00-10:00' LIMIT 1);
+SET @s1c=(SELECT id FROM schedule WHERE doctor_id=(SELECT id FROM employee WHERE emp_no='D001')
+          AND work_date=DATE_ADD(CURDATE(), INTERVAL 1 DAY) AND time_slot='14:00-15:00' LIMIT 1);
+
+INSERT IGNORE INTO registration (reg_no,patient_id,doctor_id,dept_id,schedule_id,reg_fee,source,visit_status,active_flag,reg_time,deleted)
+SELECT x.reg_no,p.id,d.doctor_id,d.dept_id,x.schedule_id,x.fee,x.source,x.status,x.active,DATE_SUB(NOW(),INTERVAL x.minutes MINUTE),0
+FROM (
+ SELECT 'R-DEMO-M11-TODAY-PENDING' reg_no,1 patient_id,0 fee,1 source,1 status,1 active,@s0a schedule_id,15 minutes UNION ALL
+ SELECT 'R-DEMO-M11-TODAY-DONE',2,10.00,2,4,1,@s0b,60 UNION ALL
+ SELECT 'R-DEMO-M11-TOM-PENDING',1,10.00,2,1,1,@s1a,10 UNION ALL
+ SELECT 'R-DEMO-M11-TOM-DONE',2,10.00,1,4,1,@s1b,90 UNION ALL
+ SELECT 'R-DEMO-M11-TOM-CANCEL',3,10.00,1,5,NULL,@s1c,30
+) x JOIN patient p ON p.id=x.patient_id
+JOIN schedule d ON d.id=x.schedule_id
+WHERE NOT EXISTS (SELECT 1 FROM registration r WHERE r.reg_no=x.reg_no);
+
+SET @done0=(SELECT id FROM registration WHERE reg_no='R-DEMO-M11-TODAY-DONE' LIMIT 1);
+SET @pend1=(SELECT id FROM registration WHERE reg_no='R-DEMO-M11-TOM-PENDING' LIMIT 1);
+INSERT IGNORE INTO charge (charge_no,patient_id,reg_id,amount,reg_fee,pres_amount,pay_type,pay_status,cashier_id,pay_time,deleted)
+SELECT 'C-DEMO-M11-TODAY-DONE',r.patient_id,r.id,10.00,10.00,0.00,2,2,NULL,NOW(),0
+FROM registration r WHERE r.id=@done0;
+INSERT IGNORE INTO charge (charge_no,patient_id,reg_id,amount,reg_fee,pres_amount,pay_type,pay_status,cashier_id,pay_time,deleted)
+SELECT 'C-DEMO-M11-TOM-PENDING',r.patient_id,r.id,10.00,10.00,0.00,2,2,NULL,NOW(),0
+FROM registration r WHERE r.id=@pend1;
 
 UPDATE prescription p JOIN medical_record m ON m.reg_id=p.reg_id SET p.record_id=m.id WHERE p.record_id IS NULL;
 INSERT IGNORE INTO medical_record (reg_id,patient_id,doctor_id,diagnosis,advice,status,signed_time,create_time,create_by)

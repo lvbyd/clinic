@@ -4,6 +4,7 @@ import { useUserStore } from './user'
 import { clinicApi } from '../api/clinic'
 import { chargeApi } from '../api/charge'
 import { pharmacyApi } from '../api/pharmacy'
+import { examApi } from '../api/exam'
 
 const TTL = 60 * 1000
 const SUCCESS_TTL = 5 * 60 * 1000
@@ -36,6 +37,7 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
     pendingRefunds: null,
     dispense: null,
     lowStock: null
+    ,examWaiting: null
   })
   const oldestRecords = reactive({
     waiting: null,
@@ -146,6 +148,12 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
           { warnOnly: true, page: 1, size: 1 }, { silent: true }
         )
         parts.lowStock = Number(result?.total || 0)
+      })
+    }
+    if (userStore.hasPerm('exam:execute')) {
+      run('待检查队列', async () => {
+        const rows = await examApi.workbench({ status: 2 }, { silent: true })
+        parts.examWaiting = Array.isArray(rows) ? rows.length : 0
       })
     }
 

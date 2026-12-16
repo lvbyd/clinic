@@ -24,8 +24,18 @@ public class ExamController {
     public Result<Void> pay(@PathVariable Long id,@RequestParam(required=false) Integer payType,@RequestParam(required=false) String idempotencyKey,@AuthenticationPrincipal LoginUser user){service.pay(id,payType,idempotencyKey,user);return Result.ok();}
     @GetMapping("/workbench") @PreAuthorize("hasAuthority('exam:execute')")
     public Result<List<ExamOrderVO>> workbench(@RequestParam(required=false) Integer status){return Result.ok(service.queue(status));}
+    @GetMapping("/charge/pending") @PreAuthorize("hasAuthority('charge:view')")
+    public Result<List<ExamOrderVO>> pendingForCharge(@RequestParam(required=false) String keyword) {
+        return Result.ok(service.pendingForCharge(keyword));
+    }
     @PostMapping("/order/{id}/result") @PreAuthorize("hasAuthority('exam:execute')")
     public Result<Void> result(@PathVariable Long id,@RequestBody RecordExamItemDTO dto,@AuthenticationPrincipal LoginUser user){service.record(id,dto,user);return Result.ok();}
+    @PostMapping("/order/{id}/result/batch") @PreAuthorize("hasAuthority('exam:execute')")
+    public Result<Void> resultBatch(@PathVariable Long id, @Valid @RequestBody RecordExamBatchDTO dto,
+                                    @AuthenticationPrincipal LoginUser user) {
+        service.recordBatch(id, dto.items(), user);
+        return Result.ok();
+    }
     @GetMapping("/registration/{regId}") @PreAuthorize("hasAuthority('exam:view')")
     public Result<List<ExamOrderVO>> byReg(@PathVariable Long regId){return Result.ok(service.byRegistration(regId));}
     @GetMapping("/patient/mine") @PreAuthorize("hasAuthority('patient:self')")

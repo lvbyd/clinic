@@ -43,6 +43,16 @@ async function cancel(row) {
 function goPrescriptions() {
   router.push('/patient/prescriptions')
 }
+
+function rebook(row) {
+  router.push({
+    path: '/patient/booking',
+    query: {
+      deptName: row.deptName || undefined,
+      doctorName: row.doctorName || undefined
+    }
+  })
+}
 </script>
 
 <template>
@@ -112,6 +122,14 @@ function goPrescriptions() {
               @click="goPrescriptions"
             >
               查看处方
+            </el-button>
+            <el-button
+              v-if="[3, 4, 6].includes(row.visitStatus)"
+              type="primary"
+              plain
+              @click="rebook(row)"
+            >
+              再次挂号
             </el-button>
             <span v-if="[2, 5].includes(row.visitStatus)" class="muted">—</span>
           </template>

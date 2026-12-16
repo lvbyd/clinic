@@ -1,0 +1,68 @@
+# 社区医院门诊系统
+
+Spring Boot 3 + MyBatis-Plus + MySQL + Vue 3 + Element Plus。
+
+## 一键启动
+
+### 1. 初始化 MySQL
+
+已有 MySQL 时，按顺序执行迁移；`m11_schema.sql` 可重复执行，并会生成相对日期的演示排班和挂号：
+
+```powershell
+.\start-clinic.ps1 -MysqlUser root -MysqlPassword 123456 -InitDbOnly
+```
+
+或使用 Docker 启动 MySQL：
+
+```powershell
+docker compose up -d mysql
+```
+
+Compose 会把 `sql/m1_schema.sql` 至 `sql/m11_schema.sql` 挂载到 MySQL 初始化目录。若已经存在 `clinic` 数据库和卷，需要手工执行 M11 增量迁移。
+
+### 2. 启动后端和前端
+
+```powershell
+.\start-clinic.ps1 -MysqlUser root -MysqlPassword 123456
+```
+
+脚本会依次执行 `m1`–`m11`、Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。也可分开运行：
+
+```powershell
+.\mvnw.cmd -DskipTests package
+java -jar target\clinic-1.0.0.jar
+cd clinic-web
+npm install
+npm run dev
+```
+
+## 演示账号
+
+除检验师外，默认密码均为 `123456`：
+
+| 角色 | 账号 |
+|---|---|
+| 管理员 | `admin` |
+| 医生 | `doctor` |
+| 药师 | `pharmacist` |
+| 收费员 | `cashier` |
+| 检验检查医生 | `examiner` |
+| 患者 | `13900000001` |
+| 新增医生演示账号 | `doc04` 至 `doc12` |
+
+## 数据库
+
+- 当前共 26 张表，不创建 AI 表。
+- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，最后执行 `sql/m12_seed_enrich.sql`。
+- `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
+- `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目和未来 7 天轮转排班。
+
+## 验证
+
+```powershell
+.\mvnw.cmd test
+cd clinic-web
+npm run build
+```
+
+安全整改仍按独立计划执行，本轮不将其标记为已完成。
