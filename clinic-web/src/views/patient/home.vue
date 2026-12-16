@@ -9,6 +9,7 @@ import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
+import { experienceApi } from '../../api/experience'
 
 const store = useUserStore()
 const summary = ref(null)
@@ -17,6 +18,7 @@ const summaryLoading = ref(true)
 const recentLoading = ref(true)
 const summaryError = ref('')
 const recentError = ref('')
+const articles = ref([])
 
 const REG_STATUS = {
   1: { text: '待接诊', tone: 'pending' },
@@ -85,8 +87,12 @@ async function loadRecent() {
   }
 }
 
+async function loadArticles() {
+  try { articles.value = (await experienceApi.articles()).slice(0, 3) } catch { articles.value = [] }
+}
+
 onMounted(() => {
-  Promise.allSettled([loadSummary(), loadRecent()])
+  Promise.allSettled([loadSummary(), loadRecent(), loadArticles()])
 })
 
 const appointmentIsToday = computed(() => {
@@ -188,26 +194,26 @@ const quickActions = computed(() => {
     },
     {
       key: 'appointments',
-      title: '我的挂号',
-      description: '查看时间、状态与退号',
-      path: '/patient/appointments',
-      icon: appointmentsIcon,
+      title: '缴费',
+      description: '处方与检查费用一站处理',
+      path: '/patient/prescriptions',
+      icon: paymentIcon,
       badge: value ? Number(value.waitingCount || 0) : 0
     },
     {
       key: 'prescriptions',
-      title: '缴费取药',
-      description: '处理费用并查看取药进度',
-      path: '/patient/prescriptions',
-      icon: paymentIcon,
+      title: '报告',
+      description: '预约检查并查看结果解读',
+      path: '/patient/exams',
+      icon: prescriptionIcon,
       badge: prescriptionBadge
     },
     {
       key: 'slips',
-      title: '医生处方单',
-      description: '查看完整处方笺与明细',
-      path: '/patient/slips',
-      icon: prescriptionIcon,
+      title: '我的',
+      description: '就诊人、健康档案与个人设置',
+      path: '/patient/profile',
+      icon: appointmentsIcon,
       badge: 0
     }
   ]
@@ -387,6 +393,25 @@ function recentStatus(record) {
       </aside>
     </div>
 
+    <section class="health-services" aria-labelledby="health-service-title">
+      <div class="section-heading"><h2 id="health-service-title">健康服务</h2><span>从自查到复诊，把服务向前延伸一步</span></div>
+      <div class="service-grid">
+        <RouterLink to="/patient/triage"><span>01</span><h3>症状自查</h3><p>按部位选择症状，获得科室建议与急症提醒。</p></RouterLink>
+        <RouterLink to="/patient/self-exam"><span>02</span><h3>自助开单</h3><p>常规复查不挂号，选择项目后直接缴费。</p></RouterLink>
+        <RouterLink to="/patient/consultation"><span>03</span><h3>在线复诊</h3><p>向 180 天内面诊过的医生继续咨询。</p></RouterLink>
+        <RouterLink to="/patient/archive"><span>04</span><h3>健康档案</h3><p>聚合就诊时间轴、居家血压血糖趋势。</p></RouterLink>
+      </div>
+    </section>
+
+    <section v-if="articles.length" class="science-section">
+      <div class="section-heading"><h2>健康科普</h2><RouterLink to="/patient/hospital">查看全部科普 →</RouterLink></div>
+      <div class="science-grid">
+        <RouterLink v-for="item in articles" :key="item.id" :to="`/patient/article/${item.id}`">
+          <span>科普</span><h3>{{ item.title }}</h3><p>{{ item.summary }}</p><b>阅读全文 →</b>
+        </RouterLink>
+      </div>
+    </section>
+
     <section class="health-management-card" aria-labelledby="health-management-title">
       <img
         :src="healthManagementPhoto"
@@ -410,6 +435,20 @@ function recentStatus(record) {
 .patient-home {
   padding-bottom: 12px;
 }
+
+.health-services,.science-section { margin-top:28px; }
+.service-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+.service-grid a,.science-grid a { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
+.service-grid span,.science-grid span { color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.1em; }
+.service-grid h3,.science-grid h3 { margin:10px 0 7px; font-size:17px; }
+.service-grid p,.science-grid p { margin:0; color:var(--patient-muted); line-height:1.65; }
+.science-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+.science-grid b { display:block; margin-top:14px; color:var(--patient-teal); font-size:13px; }
+:global(.patient-shell.is-elder) .health-services,
+:global(.patient-shell.is-elder) .science-section,
+:global(.patient-shell.is-elder) .home-lower { display:none; }
+:global(.patient-shell.is-elder) .quick-grid { grid-template-columns:repeat(2,1fr); }
+@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}}
 
 .home-hero {
   position: relative;

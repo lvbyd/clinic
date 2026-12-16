@@ -13,6 +13,7 @@
     "echarts": "^6.1.0",
     "element-plus": "^2.7.6",
     "pinia": "^2.1.7",
+    "qrcode": "^1.5.4",
     "vue": "^3.4.31",
     "vue-router": "^4.4.0"
   },

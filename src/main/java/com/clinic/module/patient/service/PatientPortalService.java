@@ -85,6 +85,7 @@ public class PatientPortalService {
     private final PasswordEncoder passwordEncoder;
     private final AuditLogService auditLogService;
     private final ExamOrderMapper examOrderMapper;
+    private final PatientExperienceService experienceService;
 
     public PatientPortalService(PatientMapper patientMapper, RegistrationMapper registrationMapper,
                                 PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
@@ -95,7 +96,8 @@ public class PatientPortalService {
                                 ChargeService chargeService, RefundRequestService refundRequestService,
                                 SysUserMapper userMapper,
                                 PasswordEncoder passwordEncoder, AuditLogService auditLogService,
-                                ExamOrderMapper examOrderMapper) {
+                                ExamOrderMapper examOrderMapper,
+                                PatientExperienceService experienceService) {
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.presMapper = presMapper;
@@ -113,6 +115,7 @@ public class PatientPortalService {
         this.passwordEncoder = passwordEncoder;
         this.auditLogService = auditLogService;
         this.examOrderMapper = examOrderMapper;
+        this.experienceService = experienceService;
     }
 
     public PatientProfileVO profile(LoginUser user) {
@@ -240,7 +243,17 @@ public class PatientPortalService {
     @Transactional
     public RegistrationVO createRegistration(Long scheduleId, LoginUser user) {
         Patient patient = currentPatient(user);
-        return registrationService.create(new RegistrationDTO(patient.getId(), scheduleId, 2), user.getId());
+        RegistrationVO result = registrationService.create(
+                new RegistrationDTO(patient.getId(), scheduleId, 2), user.getId());
+        try {
+            experienceService.publish(user.getId(), patient.getId(), "REG_SUCCESS", "挂号成功",
+                    "已为 " + patient.getName() + " 挂号：" + result.deptName() + " · "
+                            + result.doctorName() + "，" + result.workDate() + " " + result.timeSlot(),
+                    "/patient/appointments", result.id());
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚挂号主流程
+        }
+        return result;
     }
 
     public IPage<PatientRegistrationVO> registrations(long page, long size, Integer visitStatus,
@@ -369,9 +382,11 @@ public class PatientPortalService {
         if (user == null || !"patient".equals(user.getRoleCode())) {
             throw new BizException(ErrorCode.FORBIDDEN, "仅患者账号可访问");
         }
-        Patient patient = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
-                .eq(Patient::getUserId, user.getId())
-                .last("LIMIT 1"));
+        Long selectedId = com.clinic.module.patient.support.PatientContext.get();
+        Patient patient = selectedId == null
+                ? patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
+                    .eq(Patient::getUserId, user.getId()).last("LIMIT 1"))
+                : patientMapper.selectById(selectedId);
         if (patient == null) {
             throw new BizException(ErrorCode.FORBIDDEN, "当前账号未关联患者档案");
         }

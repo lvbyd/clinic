@@ -14,6 +14,7 @@ const revenueRef = ref()
 const deptRef = ref()
 const medicineRef = ref()
 const slotRef = ref()
+const satisfaction = ref([])
 
 const charts = []
 
@@ -152,15 +153,17 @@ function hBarOption(data) {
 }
 
 async function loadAll() {
-  const [ov, visits, revenue, dept, medicine, slot] = await Promise.all([
+  const [ov, visits, revenue, dept, medicine, slot, satisfactionRows] = await Promise.all([
     reportApi.overview(),
     reportApi.visitTrend(7),
     reportApi.revenue(7),
     reportApi.dept(30),
     reportApi.medicineTop(30, 10),
-    reportApi.slotHeat(7)
+    reportApi.slotHeat(7),
+    reportApi.satisfaction()
   ])
   overview.value = ov || overview.value
+  satisfaction.value = satisfactionRows || []
 
   init(visitRef.value, lineOption(visits.map((i) => i.label), visits.map((i) => i.value), '挂号量'))
   init(
@@ -220,6 +223,17 @@ onBeforeUnmount(() => {
     <el-card shadow="never" style="margin-top: 12px">
       <template #header>时段热度（近 7 天挂号量）</template>
       <div ref="slotRef" class="chart short"></div>
+    </el-card>
+    <el-card shadow="never" style="margin-top: 12px">
+      <template #header>科室满意度排行</template>
+      <el-table :data="satisfaction" empty-text="暂无匿名评价">
+        <el-table-column type="index" label="排名" width="80" />
+        <el-table-column prop="deptName" label="科室" />
+        <el-table-column prop="evaluations" label="评价数" width="120" />
+        <el-table-column label="平均满意度" width="160">
+          <template #default="{ row }">{{ Number(row.satisfaction || 0).toFixed(2) }} / 5</template>
+        </el-table-column>
+      </el-table>
     </el-card>
   </div>
 </template>

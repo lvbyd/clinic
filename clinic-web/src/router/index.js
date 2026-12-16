@@ -22,6 +22,16 @@ const viewMap = {
   '/patient/records': () => import('../views/patient/records.vue'),
   '/patient/hospital': () => import('../views/patient/hospital.vue'),
   '/patient/profile': () => import('../views/patient/profile.vue'),
+  '/patient/family': () => import('../views/patient/family.vue'),
+  '/patient/card': () => import('../views/patient/card.vue'),
+  '/patient/notifications': () => import('../views/patient/notifications.vue'),
+  '/patient/invoice/:chargeId': () => import('../views/patient/invoice.vue'),
+  '/patient/triage': () => import('../views/patient/health.vue'),
+  '/patient/self-exam': () => import('../views/patient/health.vue'),
+  '/patient/consultation': () => import('../views/patient/health.vue'),
+  '/patient/archive': () => import('../views/patient/health.vue'),
+  '/patient/article/:id': () => import('../views/patient/article.vue'),
+  '/doctor/care': () => import('../views/clinic/care-assistant.vue'),
   '/basic/department': () => import('../views/basic/department.vue'),
   '/basic/employee': () => import('../views/basic/employee.vue'),
   '/basic/medicine': () => import('../views/basic/medicine.vue'),
@@ -107,6 +117,72 @@ const router = createRouter({
           name: 'menu:/patient/profile',
           component: () => import('../views/patient/profile.vue'),
           meta: { title: '个人中心' }
+        },
+        {
+          path: 'patient/exams',
+          name: 'menu:/patient/exams',
+          component: viewMap['/patient/exams'],
+          meta: { title: '检查报告' }
+        },
+        {
+          path: 'patient/family',
+          name: 'PatientFamily',
+          component: viewMap['/patient/family'],
+          meta: { title: '就诊人管理' }
+        },
+        {
+          path: 'patient/card',
+          name: 'PatientCard',
+          component: viewMap['/patient/card'],
+          meta: { title: '电子就诊卡' }
+        },
+        {
+          path: 'patient/notifications',
+          name: 'PatientNotifications',
+          component: viewMap['/patient/notifications'],
+          meta: { title: '消息中心' }
+        },
+        {
+          path: 'patient/invoice/:chargeId',
+          name: 'PatientInvoice',
+          component: viewMap['/patient/invoice/:chargeId'],
+          meta: { title: '电子发票' }
+        },
+        {
+          path: 'patient/triage',
+          name: 'PatientTriage',
+          component: viewMap['/patient/triage'],
+          meta: { title: '症状自查', feature: 'triage' }
+        },
+        {
+          path: 'patient/self-exam',
+          name: 'PatientSelfExam',
+          component: viewMap['/patient/self-exam'],
+          meta: { title: '自助开单', feature: 'self-exam' }
+        },
+        {
+          path: 'patient/consultation',
+          name: 'PatientConsultation',
+          component: viewMap['/patient/consultation'],
+          meta: { title: '在线复诊', feature: 'consultation' }
+        },
+        {
+          path: 'patient/archive',
+          name: 'PatientArchive',
+          component: viewMap['/patient/archive'],
+          meta: { title: '健康档案', feature: 'archive' }
+        },
+        {
+          path: 'patient/article/:id',
+          name: 'PatientArticle',
+          component: viewMap['/patient/article/:id'],
+          meta: { title: '健康科普' }
+        },
+        {
+          path: 'doctor/care',
+          name: 'DoctorCare',
+          component: viewMap['/doctor/care'],
+          meta: { title: '随诊与评价' }
         }
       ]
     },

@@ -13,6 +13,11 @@ service.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
+  const selectedPatientId = Number(localStorage.getItem('clinic_selected_patient'))
+  if (selectedPatientId && config.url?.startsWith('/patient/')
+    && !config.url.startsWith('/patient/family') && !config.url.startsWith('/patient/profile')) {
+    config.params = { ...(config.params || {}), patientId: selectedPatientId }
+  }
   return config
 })
 

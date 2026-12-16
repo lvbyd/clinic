@@ -16,6 +16,12 @@ const passwordRef = ref()
 const bindVisible = ref(false)
 const binding = ref(false)
 const bindRef = ref()
+const elderMode = ref(localStorage.getItem('clinic_elder_mode') === '1')
+
+function toggleElder(value) {
+  localStorage.setItem('clinic_elder_mode', value ? '1' : '0')
+  window.dispatchEvent(new Event('clinic-elder-change'))
+}
 
 const form = reactive({
   phone: '',
@@ -161,6 +167,20 @@ onMounted(load)
       <el-button @click="router.push('/patient/appointments')">查看我的挂号</el-button>
     </PatientPageIntro>
 
+    <el-card shadow="never" class="service-links">
+      <template #header><strong>我的健康服务</strong></template>
+      <div class="feature-link-grid">
+        <button @click="router.push('/patient/family')"><b>就诊人管理</b><span>本人及家人档案</span></button>
+        <button @click="router.push('/patient/card')"><b>电子就诊卡</b><span>出示专用二维码</span></button>
+        <button @click="router.push('/patient/notifications')"><b>消息中心</b><span>查看就诊进度</span></button>
+        <button @click="router.push('/patient/archive')"><b>健康档案</b><span>时间轴与健康趋势</span></button>
+      </div>
+      <div class="elder-switch">
+        <div><b>适老模式</b><span>字号放大 1.25 倍，按钮加高，首页突出四个大入口</span></div>
+        <el-switch v-model="elderMode" active-text="已开启" inactive-text="未开启" @change="toggleElder" />
+      </div>
+    </el-card>
+
     <el-card shadow="never">
       <template #header>个人资料</template>
 
@@ -270,6 +290,14 @@ onMounted(load)
   gap: 10px;
   margin-top: 16px;
 }
+
+.service-links { margin-bottom: 18px; }
+.feature-link-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.feature-link-grid button { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; padding: 15px; color: inherit; text-align: left; cursor: pointer; background: #f3f8f6; border: 1px solid #d7e4e1; border-radius: 11px; }
+.feature-link-grid span, .elder-switch span { color: var(--ink-secondary); font-size: 12px; }
+.elder-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-top: 18px; margin-top: 18px; border-top: 1px solid #e4ebe9; }
+.elder-switch div { display: flex; flex-direction: column; gap: 4px; }
+@media(max-width:760px){.feature-link-grid{grid-template-columns:repeat(2,1fr)}.elder-switch{align-items:flex-start;flex-direction:column}}
 
 .profile :deep(.el-card__header) {
   color: var(--patient-ink);

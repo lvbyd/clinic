@@ -31,6 +31,7 @@ import com.clinic.security.LoginUser;
 import com.clinic.module.record.entity.MedicalRecord;
 import com.clinic.module.record.mapper.MedicalRecordMapper;
 import com.clinic.module.record.service.MedicalRecordService;
+import com.clinic.module.patient.service.PatientExperienceService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -65,12 +66,14 @@ public class ClinicService {
     private final ScheduleMapper scheduleMapper;
     private final MedicalRecordMapper recordMapper;
     private final MedicalRecordService recordService;
+    private final PatientExperienceService experienceService;
 
     public ClinicService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                          RegistrationMapper registrationMapper, PatientMapper patientMapper,
                          EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
                          MedicineMapper medicineMapper, ScheduleMapper scheduleMapper,
-                         MedicalRecordMapper recordMapper, MedicalRecordService recordService) {
+                         MedicalRecordMapper recordMapper, MedicalRecordService recordService,
+                         PatientExperienceService experienceService) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.registrationMapper = registrationMapper;
@@ -81,6 +84,7 @@ public class ClinicService {
         this.scheduleMapper = scheduleMapper;
         this.recordMapper = recordMapper;
         this.recordService = recordService;
+        this.experienceService = experienceService;
     }
 
     public IPage<QueueVO> queue(long page, long size, Integer visitStatus, Long deptId,
@@ -256,6 +260,15 @@ public class ClinicService {
                 .set(Registration::getVisitStatus, 3);
         if (registrationMapper.update(null, update) == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变更，请刷新后重试");
+        }
+        try {
+            Patient owner = patientMapper.selectById(reg.getPatientId());
+            if (owner != null) experienceService.publish(owner.getUserId(), owner.getId(), "RX_PAY",
+                    "处方待缴费", "处方 " + pres.getPresNo() + " 已开具，共 "
+                            + items.size() + " 种药品，合计 ¥" + pres.getTotalAmount(),
+                    "/patient/prescriptions", pres.getId());
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚处方主流程
         }
         return pres.getId();
     }

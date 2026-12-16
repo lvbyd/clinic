@@ -3,15 +3,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../store/user'
 import { useStaffBadgesStore } from '../store/staffBadges'
+import { usePatientStore } from '../store/patient'
+import { experienceApi } from '../api/experience'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
 
 const store = useUserStore()
 const staffBadges = useStaffBadgesStore()
+const patientStore = usePatientStore()
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const patientMenuOpen = ref(false)
 const patientCareOpen = ref(false)
+const unreadCount = ref(0)
+const elderMode = ref(localStorage.getItem('clinic_elder_mode') === '1')
 const staffMenuOpen = ref(false)
 const patientMenuButton = ref()
 const patientMenu = ref()
@@ -31,14 +36,43 @@ const patientCareNavigation = [
   { label: '医生处方单', path: '/patient/slips' }
 ]
 const patientProfileNavigation = { label: '个人中心', path: '/patient/profile' }
+const patientHealthNavigation = [
+  { label: '症状自查', path: '/patient/triage' },
+  { label: '自助开单', path: '/patient/self-exam' },
+  { label: '在线复诊', path: '/patient/consultation' },
+  { label: '健康档案', path: '/patient/archive' }
+]
 const patientAllNavigation = [
   ...patientNavigation,
   ...patientCareNavigation,
+  ...patientHealthNavigation,
+  { label: '电子就诊卡', path: '/patient/card' },
+  { label: '就诊人管理', path: '/patient/family' },
+  { label: '消息中心', path: '/patient/notifications' },
   patientProfileNavigation
 ]
 const isPatientCareRoute = computed(() =>
   patientCareNavigation.some((item) => route.path === item.path)
 )
+
+function reloadElderMode() {
+  elderMode.value = localStorage.getItem('clinic_elder_mode') === '1'
+}
+
+function switchPatient(value) {
+  patientStore.select(value)
+  window.location.reload()
+}
+
+async function refreshPatientShell() {
+  if (!store.isPatient) return
+  try {
+    await patientStore.load()
+    unreadCount.value = await experienceApi.unread()
+  } catch {
+    // 页面仍可使用，请求层已负责展示非静默错误
+  }
+}
 
 const staffIcons = {
   '/dashboard': ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],
@@ -99,6 +133,7 @@ const patientInitial = computed(() => store.displayName?.trim().slice(0, 1) || '
 
 function logout() {
   store.reset()
+  patientStore.reset()
   router.replace('/login')
 }
 
@@ -176,12 +211,17 @@ onBeforeUnmount(() => {
   document.body.style.overflow = ''
   window.clearInterval(staffBadgeTimer)
   document.removeEventListener('visibilitychange', refreshBadgesWhenVisible)
+  window.removeEventListener('clinic-elder-change', reloadElderMode)
 })
 
 let staffBadgeTimer
 
 onMounted(() => {
-  if (store.isPatient) return
+  if (store.isPatient) {
+    refreshPatientShell()
+    window.addEventListener('clinic-elder-change', reloadElderMode)
+    return
+  }
   staffBadges.loadBadges({ withOldest: true })
   staffBadgeTimer = window.setInterval(() => {
     staffBadges.loadBadges({ force: true, withOldest: true })
@@ -191,7 +231,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="store.isPatient" class="patient-shell">
+  <div v-if="store.isPatient" class="patient-shell" :class="{ 'is-elder': elderMode }">
     <header class="patient-header" @keydown="handlePatientMenuKeydown">
       <div class="patient-header-inner">
         <button
@@ -250,6 +290,27 @@ onMounted(() => {
         </nav>
 
         <div class="patient-header-actions">
+          <label class="patient-selector">
+            <span>当前就诊人</span>
+            <select
+              :value="patientStore.selectedPatientId"
+              aria-label="切换当前就诊人"
+              @change="switchPatient($event.target.value)"
+            >
+              <option v-for="person in patientStore.family" :key="person.patientId" :value="person.patientId">
+                {{ person.name }}（{{ person.relation }}）
+              </option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="patient-bell"
+            aria-label="打开消息中心"
+            @click="router.push('/patient/notifications')"
+          >
+            <span aria-hidden="true">⌁</span>
+            <b v-if="unreadCount">{{ unreadCount > 99 ? '99+' : unreadCount }}</b>
+          </button>
           <button
             type="button"
             class="patient-account"
@@ -366,6 +427,10 @@ onMounted(() => {
             >
               {{ menuBadge(menu.path) }}
             </span>
+          </el-menu-item>
+          <el-menu-item v-if="store.user?.roleCode === 'doctor'" index="/doctor/care">
+            <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4h8v4H8zM6 8h12v12H6zM9 13h6M12 10v6" /></svg></span>
+            <template #title>随诊与评价</template>
           </el-menu-item>
         </el-menu>
       </el-scrollbar>
@@ -614,6 +679,56 @@ onMounted(() => {
   gap: 7px;
 }
 
+.patient-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--patient-muted);
+  font-size: 12px;
+}
+
+.patient-selector select {
+  max-width: 150px;
+  height: 38px;
+  padding: 0 8px;
+  color: var(--patient-ink);
+  background: #fff;
+  border: 1px solid rgba(18, 53, 49, 0.16);
+  border-radius: 9px;
+  font: inherit;
+}
+
+.patient-bell {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid rgba(18, 53, 49, 0.12);
+  border-radius: 50%;
+}
+
+.patient-bell b {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  padding: 2px 5px;
+  color: #fff;
+  background: #d94f3d;
+  border-radius: 10px;
+  font-size: 10px;
+}
+
+.patient-shell.is-elder {
+  font-size: 125%;
+}
+
+.patient-shell.is-elder :deep(.el-button) {
+  min-height: 50px;
+  padding-inline: 22px;
+}
+
 .patient-account {
   display: inline-flex;
   align-items: center;
@@ -731,6 +846,15 @@ onMounted(() => {
 
   .patient-header-actions {
     margin-left: auto;
+  }
+
+  .patient-account,
+  .patient-selector > span {
+    display: none;
+  }
+
+  .patient-selector select {
+    max-width: 116px;
   }
 
   .patient-menu-button {

@@ -3,10 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
+import { experienceApi } from '../../api/experience'
+import { usePatientStore } from '../../store/patient'
 import bookingPhoto from '../../assets/images/generated/booking.jpg'
 
 const router = useRouter()
 const route = useRoute()
+const patientStore = usePatientStore()
 
 const date = ref(today())
 const departments = ref([])
@@ -15,8 +18,13 @@ const doctors = ref([])
 const loading = ref(false)
 const submitting = ref(false)
 const picked = ref(null)
+const favorites = ref([])
+const myDoctorsOnly = ref(false)
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
+const visibleDoctors = computed(() => myDoctorsOnly.value
+  ? doctors.value.filter(doctor => favorites.value.some(item => item.doctorId === doctor.doctorId))
+  : doctors.value)
 
 function today() {
   const d = new Date()
@@ -28,6 +36,7 @@ async function loadDepartments() {
   departments.value = (await patientApi.departments()) || []
   if (!deptId.value && departments.value.length) {
     const preferred = departments.value.find(item => item.name === route.query.deptName)
+      || departments.value.find(item => String(item.id) === String(route.query.deptId))
     deptId.value = (preferred || departments.value[0]).id
   }
 }
@@ -75,13 +84,44 @@ async function submit() {
   }
 }
 
+function isFavorite(doctorId) {
+  return favorites.value.some(item => item.doctorId === doctorId)
+}
+
+async function toggleFavorite(doctor) {
+  if (isFavorite(doctor.doctorId)) {
+    await experienceApi.unfavorite(doctor.doctorId)
+  } else {
+    await experienceApi.favorite(doctor.doctorId)
+  }
+  favorites.value = await experienceApi.favorites()
+}
+
 watch([deptId, date], () => {
   picked.value = null
   loadSchedules()
 })
 
 onMounted(async () => {
+  favorites.value = await experienceApi.favorites()
   await loadDepartments()
+  if (route.query.doctorName && deptId.value) {
+    let located = false
+    for (let offset = 0; offset < 7 && !located; offset++) {
+      const target = new Date()
+      target.setDate(target.getDate() + offset)
+      const pad = n => String(n).padStart(2, '0')
+      const dateKey = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`
+      const rows = await patientApi.schedules({ deptId: deptId.value, date: dateKey })
+      if (rows.some(row => row.doctorName === route.query.doctorName && row.slots?.some(slot => slot.status === 1 && slot.remainNum > 0))) {
+        date.value = dateKey
+        located = true
+      }
+    }
+    if (!located) {
+      ElMessage.info('该医生未来 7 天暂无可约号源，已为您展示同科室其他医生')
+    }
+  }
   await loadSchedules()
 })
 </script>
@@ -103,6 +143,9 @@ onMounted(async () => {
         <template #header>
           <div class="card-head">
             <span>选择科室与号源</span>
+            <el-button :type="myDoctorsOnly ? 'primary' : 'default'" plain @click="myDoctorsOnly = !myDoctorsOnly">
+              {{ myDoctorsOnly ? '正在看：我的医生' : '只看我的医生' }}
+            </el-button>
             <el-date-picker
               v-model="date"
               type="date"
@@ -128,8 +171,15 @@ onMounted(async () => {
         </div>
 
         <div v-loading="loading" class="doctor-area">
-          <div v-for="doctor in doctors" :key="doctor.doctorId" class="doctor-card">
+          <div v-for="doctor in visibleDoctors" :key="doctor.doctorId" class="doctor-card">
             <div class="doctor-head">
+              <button
+                type="button"
+                class="favorite-star"
+                :class="{ active: isFavorite(doctor.doctorId) }"
+                :aria-label="isFavorite(doctor.doctorId) ? '取消收藏医生' : '收藏医生'"
+                @click="toggleFavorite(doctor)"
+              >{{ isFavorite(doctor.doctorId) ? '★' : '☆' }}</button>
               <span class="doctor-name">{{ doctor.doctorName }}</span>
               <el-tag size="small" type="info">{{ doctor.title || '医师' }}</el-tag>
               <el-tag size="small" type="success">
@@ -151,7 +201,7 @@ onMounted(async () => {
             </div>
           </div>
           <el-empty
-            v-if="!loading && !doctors.length"
+            v-if="!loading && !visibleDoctors.length"
             :description="`${selectedDept?.name || ''} 该日暂无号源`"
             :image-size="70"
           />
@@ -166,6 +216,10 @@ onMounted(async () => {
           <span class="label">科室</span>
           <span v-if="selectedDept" class="value">{{ selectedDept.name }}</span>
           <span v-else class="placeholder">未选择</span>
+        </div>
+        <div class="field">
+          <span class="label">就诊人</span>
+          <span class="value">{{ patientStore.selectedLabel }}</span>
         </div>
         <div class="field">
           <span class="label">医生</span>
@@ -200,6 +254,23 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.favorite-star {
+  width: 32px;
+  height: 32px;
+  color: #9baba8;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  font-size: 23px;
+  line-height: 1;
+}
+
+.favorite-star.active {
+  color: #e39a22;
+  background: #fff4dd;
+}
+
 .layout {
   display: flex;
   gap: 12px;

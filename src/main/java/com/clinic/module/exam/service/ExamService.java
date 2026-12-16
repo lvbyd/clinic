@@ -18,6 +18,7 @@ import com.clinic.module.exam.mapper.ExamOrderMapper;
 import com.clinic.module.payment.service.PaymentService;
 import com.clinic.module.record.entity.MedicalRecord;
 import com.clinic.module.record.mapper.MedicalRecordMapper;
+import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.security.LoginUser;
@@ -53,17 +54,20 @@ public class ExamService {
     private final AuditLogService auditLogService;
     private final PatientMapper patientMapper;
     private final EmployeeMapper employeeMapper;
+    private final PatientExperienceService experienceService;
 
     public ExamService(ExamItemMapper itemMapper, ExamOrderMapper orderMapper,
                        ExamOrderItemMapper orderItemMapper, MedicalRecordMapper recordMapper,
                        RegistrationMapper registrationMapper, ChargeMapper chargeMapper,
                        PaymentService paymentService, AuditLogService auditLogService,
-                       PatientMapper patientMapper, EmployeeMapper employeeMapper) {
+                       PatientMapper patientMapper, EmployeeMapper employeeMapper,
+                       PatientExperienceService experienceService) {
         this.itemMapper = itemMapper; this.orderMapper = orderMapper; this.orderItemMapper = orderItemMapper;
         this.recordMapper = recordMapper; this.registrationMapper = registrationMapper;
         this.chargeMapper = chargeMapper; this.paymentService = paymentService; this.auditLogService = auditLogService;
         this.patientMapper = patientMapper;
         this.employeeMapper = employeeMapper;
+        this.experienceService = experienceService;
     }
 
     @Transactional
@@ -92,6 +96,14 @@ public class ExamService {
                 .eq(Registration::getVisitStatus, 2).set(Registration::getVisitStatus, 8));
         auditLogService.record("EXAM", "ORDER", "EXAM_ORDER", order.getId(), order.getOrderNo(), user.getId(),
                 "医生开具检查单", "状态：无", "状态：待缴费；金额：" + total);
+        try {
+            Patient p = patientMapper.selectById(reg.getPatientId());
+            if (p != null) experienceService.publish(p.getUserId(), p.getId(), "EXAM_PAY",
+                    "检查单待缴费", items.stream().map(ExamItem::getItemName).collect(Collectors.joining("、"))
+                            + "，合计 ¥" + total, "/patient/exams", order.getId());
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚开单主流程
+        }
         return toVO(order, rows);
     }
 
@@ -102,8 +114,11 @@ public class ExamService {
 
     @Transactional
     public void paySelf(Long orderId, Integer payType, LoginUser user) {
-        Patient patient = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
-                .eq(Patient::getUserId, user.getId()).last("LIMIT 1"));
+        Long selectedId = com.clinic.module.patient.support.PatientContext.get();
+        Patient patient = selectedId == null
+                ? patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
+                    .eq(Patient::getUserId, user.getId()).last("LIMIT 1"))
+                : patientMapper.selectById(selectedId);
         ExamOrder order = orderMapper.selectById(orderId);
         if (patient == null || order == null || !patient.getId().equals(order.getPatientId())) {
             throw new BizException(ErrorCode.FORBIDDEN, "检查单不属于当前患者");
@@ -165,13 +180,27 @@ public class ExamService {
         }
         auditLogService.record("EXAM", "REPORT", "EXAM_ORDER", orderId, order.getOrderNo(), user.getId(),
                 "检查项目批量出具报告", "状态：待检查", "报告项目数：" + dtos.size());
+        try {
+            Patient p = patientMapper.selectById(order.getPatientId());
+            boolean abnormal = dtos.stream().anyMatch(d -> d.abnormalFlag() != null && d.abnormalFlag() != 0);
+            if (p != null) experienceService.publish(p.getUserId(), p.getId(), "EXAM_REPORT",
+                    abnormal ? "检查报告已出：建议挂号复诊" : "检查报告已出",
+                    "检查单 " + order.getOrderNo() + " 已出报告" + (abnormal ? "，存在异常指标，建议咨询医生。" : "。"),
+                    "/patient/exams", orderId);
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚报告主流程
+        }
     }
 
     public List<ExamOrderVO> queue(Integer status) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(status != null, ExamOrder::getStatus, status).orderByAsc(ExamOrder::getOrderedTime)); }
     public List<ExamOrderVO> byRegistration(Long regId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getRegId, regId).orderByDesc(ExamOrder::getId)); }
     public List<ExamOrderVO> byPatient(Long patientId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getPatientId, patientId).orderByDesc(ExamOrder::getId)); }
     public List<ExamOrderVO> myOrders(LoginUser user) {
-        Patient patient = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery().eq(Patient::getUserId, user.getId()).last("LIMIT 1"));
+        Long selectedId = com.clinic.module.patient.support.PatientContext.get();
+        Patient patient = selectedId == null
+                ? patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
+                    .eq(Patient::getUserId, user.getId()).last("LIMIT 1"))
+                : patientMapper.selectById(selectedId);
         if (patient == null) throw new BizException(ErrorCode.FORBIDDEN, "患者档案未绑定");
         return byPatient(patient.getId());
     }
@@ -205,6 +234,10 @@ public class ExamService {
         boolean fasting = items.stream().anyMatch(item -> {
             ExamItem source = catalog.get(item.getItemId());
             return source != null && Integer.valueOf(1).equals(source.getFastingRequired());
+        });
+        items.forEach(item -> {
+            ExamItem source = catalog.get(item.getItemId());
+            if (source != null) item.setItemCode(source.getItemCode());
         });
         return new ExamOrderVO(order, items, patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(), age,

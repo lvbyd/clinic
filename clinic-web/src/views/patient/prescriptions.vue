@@ -203,6 +203,7 @@ watch(activeTab, (tab) => {
       title="缴费与取药"
       description="待缴费处方可以直接在线处理；已缴费处方会显示取药状态，符合条件的收费单可申请退费审核。"
     >
+      <el-button @click="router.push('/patient/card')">出示就诊卡</el-button>
       <el-button @click="refreshStatuses">刷新状态</el-button>
     </PatientPageIntro>
 
@@ -363,8 +364,16 @@ watch(activeTab, (tab) => {
               </template>
             </el-table-column>
             <el-table-column prop="payTime" label="缴费时间" width="170" />
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column label="操作" width="190" fixed="right">
               <template #default="{ row }">
+                <el-button
+                  v-if="row.payStatus === 2"
+                  link
+                  type="primary"
+                  @click="router.push(`/patient/invoice/${row.id}`)"
+                >
+                  电子发票
+                </el-button>
                 <el-button
                   v-if="canApplyRefund(row)"
                   link

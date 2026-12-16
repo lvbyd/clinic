@@ -10,7 +10,11 @@ const tableRef = ref(), dialog = ref(false), current = ref(null), loading = ref(
 const forms = reactive({}), now = ref(new Date()), staffBadges = useStaffBadgesStore()
 const activeTab = ref('waiting'), allRows = ref([])
 const pendingRows = computed(() => allRows.value.filter(row => row.order.status === 1))
-const waitingRows = computed(() => allRows.value.filter(row => row.order.status === 2))
+const waitingRows = computed(() => allRows.value.filter(row => row.order.status === 2).sort((a, b) => {
+  const left = `${a.order.appointDate || '9999-12-31'} ${a.order.appointSlot || '99:99'}`
+  const right = `${b.order.appointDate || '9999-12-31'} ${b.order.appointSlot || '99:99'}`
+  return left.localeCompare(right) || String(a.order.orderedTime).localeCompare(String(b.order.orderedTime))
+}))
 const reportRows = computed(() => allRows.value.filter(row => row.order.status === 4))
 const shownRows = computed(() => activeTab.value === 'pending' ? pendingRows.value : activeTab.value === 'waiting' ? waitingRows.value : reportRows.value)
 const readOnly = computed(() => activeTab.value !== 'waiting')
@@ -91,6 +95,7 @@ onBeforeUnmount(() => {
               <span class="subline">{{ row.patientGender === 2 ? '女' : row.patientGender === 1 ? '男' : '性别待确认' }}
                 · {{ row.patientAge ?? '年龄未知' }} 岁</span>
               <span v-if="row.fastingRequired" class="fasting">需空腹</span>
+              <span v-if="row.order.appointDate" class="fasting">预约 {{ row.order.appointDate }} {{ row.order.appointSlot }}</span>
             </template>
           </el-table-column>
           <el-table-column label="检查项目" min-width="210">

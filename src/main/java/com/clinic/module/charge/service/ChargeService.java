@@ -22,6 +22,7 @@ import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
 import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.payment.service.PaymentService;
+import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
@@ -56,12 +57,14 @@ public class ChargeService {
     private final PharmacyService pharmacyService;
     private final AuditLogService auditLogService;
     private final PaymentService paymentService;
+    private final PatientExperienceService experienceService;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
                          SysUserMapper userMapper, RefundRequestMapper refundRequestMapper,
                          PharmacyService pharmacyService,
-                                 AuditLogService auditLogService, PaymentService paymentService) {
+                                 AuditLogService auditLogService, PaymentService paymentService,
+                                 PatientExperienceService experienceService) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
         this.patientMapper = patientMapper;
@@ -71,6 +74,7 @@ public class ChargeService {
         this.pharmacyService = pharmacyService;
         this.auditLogService = auditLogService;
         this.paymentService = paymentService;
+        this.experienceService = experienceService;
     }
 
     public IPage<PendingChargeVO> pending(long page, long size, String keyword) {
@@ -170,6 +174,14 @@ public class ChargeService {
                 "处方：待缴费；无收费单",
                 "处方：已缴费；收费单：已支付；金额：" + charge.getAmount()
                         + "；支付方式：" + payTypeName(charge.getPayType()));
+        try {
+            Patient owner = patientMapper.selectById(pres.getPatientId());
+            if (owner != null) experienceService.publish(owner.getUserId(), owner.getId(), "RX_PICKUP",
+                    "处方已缴费，待取药", "处方 " + pres.getPresNo() + " 已缴费，请到药房窗口取药。",
+                    "/patient/prescriptions", pres.getId());
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚收费主流程
+        }
         return charge.getId();
     }
 
@@ -269,6 +281,15 @@ public class ChargeService {
         }
         paymentService.refund(chargeId, charge.getPatientId(), charge.getAmount(),
                 operatorId, normalizedReason);
+        try {
+            Patient owner = patientMapper.selectById(charge.getPatientId());
+            if (owner != null) experienceService.publish(owner.getUserId(), owner.getId(), "REFUND",
+                    "退费已完成", "收费单 " + charge.getChargeNo() + " 已退费 ¥"
+                            + charge.getAmount() + "，款项将按原支付渠道退回。",
+                    "/patient/prescriptions", chargeId);
+        } catch (RuntimeException ignored) {
+            // 消息写入失败不回滚退费主流程
+        }
         RefundRequest pendingRequest = refundRequestMapper.selectOne(
                 Wrappers.<RefundRequest>lambdaQuery()
                         .eq(RefundRequest::getChargeId, chargeId)

@@ -1,13 +1,20 @@
 <script setup>
-import { ref } from 'vue'
+import { onBeforeUnmount, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { patientApi } from '../../api/patient'
+import { experienceApi } from '../../api/experience'
 
 const router = useRouter()
 const tableRef = ref()
+const queueOpen = ref(false)
+const queueRegistration = ref(null)
+const queueInfo = ref(null)
+const evaluationOpen = ref(false)
+const evaluation = reactive({ registrationId: null, score: 5, tags: [], content: '' })
+let queueTimer
 
 const STATUS = {
   1: { text: '待接诊', type: 'warning' },
@@ -16,6 +23,7 @@ const STATUS = {
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' }
+  ,8: { text: '待检查', type: 'warning' }
 }
 
 function fetchData(params) {
@@ -53,6 +61,40 @@ function rebook(row) {
     }
   })
 }
+
+async function openQueue(row) {
+  queueRegistration.value = row
+  queueInfo.value = await experienceApi.queue(row.regId)
+  queueOpen.value = true
+  window.clearInterval(queueTimer)
+  queueTimer = window.setInterval(async () => {
+    if (!queueOpen.value) return
+    try {
+      queueInfo.value = await experienceApi.queue(row.regId)
+    } catch {
+      // 30 秒静默重试，不打断候诊页面
+    }
+  }, 30000)
+}
+
+async function checkin() {
+  queueInfo.value = await experienceApi.checkin(queueRegistration.value.regId)
+  ElMessage.success('到院签到成功，请留意叫号')
+}
+
+function openEvaluation(row) {
+  Object.assign(evaluation, { registrationId: row.regId, score: 5, tags: [], content: '' })
+  evaluationOpen.value = true
+}
+
+async function submitEvaluation() {
+  await experienceApi.evaluate(evaluation)
+  evaluationOpen.value = false
+  ElMessage.success('感谢您的评价，提交后将不再修改')
+  tableRef.value.load()
+}
+
+onBeforeUnmount(() => window.clearInterval(queueTimer))
 </script>
 
 <template>
@@ -87,6 +129,7 @@ function rebook(row) {
           <el-option label="已完成" :value="4" />
           <el-option label="已退号" :value="5" />
           <el-option label="已退费" :value="6" />
+          <el-option label="待检查" :value="8" />
         </el-select>
       </el-form-item>
     </template>
@@ -110,8 +153,11 @@ function rebook(row) {
           </template>
         </el-table-column>
         <el-table-column prop="regTime" label="挂号时间" width="170" />
-        <el-table-column label="操作" width="150" fixed="right">
+        <el-table-column label="操作" width="285" fixed="right">
           <template #default="{ row }">
+            <el-button v-if="[1, 2, 8].includes(row.visitStatus)" type="primary" @click="openQueue(row)">
+              候诊
+            </el-button>
             <el-button v-if="row.visitStatus === 1" type="danger" plain @click="cancel(row)">
               退号
             </el-button>
@@ -131,12 +177,43 @@ function rebook(row) {
             >
               再次挂号
             </el-button>
+            <el-button v-if="row.visitStatus === 4" type="primary" plain @click="openEvaluation(row)">
+              评价
+            </el-button>
             <span v-if="[2, 5].includes(row.visitStatus)" class="muted">—</span>
           </template>
         </el-table-column>
       </el-table>
     </template>
     </TablePage>
+
+    <el-dialog v-model="queueOpen" title="我的候诊" width="min(620px, 94vw)">
+      <div v-if="queueInfo" class="queue-card" :class="{ near: queueInfo.near }">
+        <small>当前叫号</small><strong>{{ queueInfo.currentNo || '—' }}</strong>
+        <h2 v-if="queueInfo.checkedIn">{{ queueInfo.queueNo }} 号</h2>
+        <p>{{ queueInfo.message }}</p>
+        <template v-if="queueInfo.checkedIn">
+          <div class="queue-stats"><span><b>{{ queueInfo.ahead }}</b> 前面还有</span><span><b>约 {{ queueInfo.estimatedMinutes }}</b> 分钟（预计）</span></div>
+          <el-progress :percentage="queueInfo.ahead === 0 ? 100 : Math.max(8, 100 - queueInfo.ahead * 20)" :stroke-width="10" />
+        </template>
+        <el-button v-if="!queueInfo.checkedIn" type="primary" size="large" @click="checkin">到院签到</el-button>
+        <el-button v-else-if="queueInfo.callStatus === 2" type="primary" @click="checkin">重新签到</el-button>
+      </div>
+      <p class="poll-tip">候诊信息每 30 秒自动更新；网络异常时会静默重试。</p>
+    </el-dialog>
+
+    <el-dialog v-model="evaluationOpen" title="评价本次就诊" width="min(560px,94vw)">
+      <el-form label-position="top">
+        <el-form-item label="总体满意度"><el-rate v-model="evaluation.score" /></el-form-item>
+        <el-form-item label="您的感受">
+          <el-checkbox-group v-model="evaluation.tags">
+            <el-checkbox-button v-for="tag in ['态度好','讲解清楚','等待久','排队快','环境舒适']" :key="tag" :value="tag">{{ tag }}</el-checkbox-button>
+          </el-checkbox-group>
+        </el-form-item>
+        <el-form-item label="补充评价"><el-input v-model="evaluation.content" type="textarea" :rows="4" maxlength="500" show-word-limit /></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="evaluationOpen=false">取消</el-button><el-button type="primary" @click="submitEvaluation">匿名提交</el-button></template>
+    </el-dialog>
   </div>
 </template>
 
@@ -144,4 +221,15 @@ function rebook(row) {
 .muted {
   color: #909399;
 }
+.queue-card { position:relative; padding:26px; text-align:center; background:#f2f9f7; border-radius:16px; overflow:hidden; }
+.queue-card.near { background:#fff4df; }
+.queue-card>small { display:block; color:#64807b; }
+.queue-card>strong { display:block; color:var(--patient-teal); font-size:64px; line-height:1.1; }
+.queue-card h2 { margin:5px 0; }
+.queue-card p { color:#526b67; }
+.queue-stats { display:flex; justify-content:center; gap:32px; margin:20px 0; }
+.queue-stats span { display:flex; flex-direction:column; color:#64807b; }
+.queue-stats b { color:#173d38; font-size:22px; }
+.poll-tip { color:#82928f; text-align:center; font-size:12px; }
+@media(max-width:640px){.queue-card>strong{font-size:52px}.queue-stats{gap:18px}}
 </style>
