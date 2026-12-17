@@ -393,6 +393,16 @@ function recentStatus(record) {
       </aside>
     </div>
 
+    <RouterLink to="/patient/ai" class="ai-entry-card">
+      <span class="ai-entry-mark" aria-hidden="true">AI</span>
+      <span class="ai-entry-copy">
+        <small>NEW · 智能健康服务</small>
+        <strong>AI 健康助手</strong>
+        <span>解读报告、查待缴费、说明药品用法，并帮你找到合适的科室。</span>
+      </span>
+      <b>开始咨询 →</b>
+    </RouterLink>
+
     <section class="health-services" aria-labelledby="health-service-title">
       <div class="section-heading"><h2 id="health-service-title">健康服务</h2><span>从自查到复诊，把服务向前延伸一步</span></div>
       <div class="service-grid">
@@ -437,6 +447,34 @@ function recentStatus(record) {
 }
 
 .health-services,.science-section { margin-top:28px; }
+.ai-entry-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: center;
+  margin-top: 28px;
+  padding: 22px 24px;
+  color: #fff;
+  text-decoration: none;
+  background: linear-gradient(120deg, #123f3a, #0b7065);
+  border-radius: 17px;
+  box-shadow: 0 12px 28px rgba(18, 63, 58, 0.16);
+}
+.ai-entry-mark {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  color: #0d645c;
+  background: #f4fffc;
+  border-radius: 16px;
+  font-weight: 850;
+}
+.ai-entry-copy { display: flex; min-width: 0; flex-direction: column; }
+.ai-entry-copy small { color: #a9ded6; font-size: 11px; font-weight: 750; letter-spacing: .08em; }
+.ai-entry-copy strong { margin: 4px 0; font-size: 20px; }
+.ai-entry-copy span { color: #d9eeea; line-height: 1.6; }
+.ai-entry-card > b { color: #fff; font-size: 14px; white-space: nowrap; }
 .service-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
 .service-grid a,.science-grid a { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
 .service-grid span,.science-grid span { color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.1em; }
@@ -446,9 +484,10 @@ function recentStatus(record) {
 .science-grid b { display:block; margin-top:14px; color:var(--patient-teal); font-size:13px; }
 :global(.patient-shell.is-elder) .health-services,
 :global(.patient-shell.is-elder) .science-section,
+:global(.patient-shell.is-elder) .ai-entry-card,
 :global(.patient-shell.is-elder) .home-lower { display:none; }
 :global(.patient-shell.is-elder) .quick-grid { grid-template-columns:repeat(2,1fr); }
-@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}}
+@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}}
 
 .home-hero {
   position: relative;

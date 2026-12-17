@@ -31,6 +31,7 @@ const viewMap = {
   '/patient/consultation': () => import('../views/patient/health.vue'),
   '/patient/archive': () => import('../views/patient/health.vue'),
   '/patient/article/:id': () => import('../views/patient/article.vue'),
+  '/patient/ai': () => import('../views/patient/ai.vue'),
   '/doctor/care': () => import('../views/clinic/care-assistant.vue'),
   '/basic/department': () => import('../views/basic/department.vue'),
   '/basic/employee': () => import('../views/basic/employee.vue'),
@@ -73,7 +74,8 @@ const routeMetaMap = {
   '/patient/self-exam': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/consultation': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/archive': { parent: '/patient/home', backLabel: '返回患者首页' },
-  '/patient/article/:id': { parent: '/patient/hospital', backLabel: '返回科普列表' }
+  '/patient/article/:id': { parent: '/patient/hospital', backLabel: '返回科普列表' },
+  '/patient/ai': { parent: '/patient/home', backLabel: '返回患者首页' }
 }
 
 const router = createRouter({
@@ -214,6 +216,12 @@ const router = createRouter({
           name: 'PatientArticle',
           component: viewMap['/patient/article/:id'],
           meta: { title: '健康科普', ...routeMetaMap['/patient/article/:id'] }
+        },
+        {
+          path: 'patient/ai',
+          name: 'PatientAi',
+          component: viewMap['/patient/ai'],
+          meta: { title: 'AI 健康助手', ...routeMetaMap['/patient/ai'] }
         },
         {
           path: 'doctor/care',

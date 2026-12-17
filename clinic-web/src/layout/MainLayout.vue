@@ -377,6 +377,16 @@ onMounted(() => {
       @click="closePatientMenu()"
     />
 
+    <RouterLink
+      v-if="route.path !== '/patient/ai'"
+      to="/patient/ai"
+      class="patient-ai-fab"
+      aria-label="打开 AI 健康助手"
+    >
+      <span class="patient-ai-fab-mark" aria-hidden="true">AI</span>
+      <span>健康助手</span>
+    </RouterLink>
+
     <main class="patient-main">
       <div class="patient-main-inner">
         <BackButton
@@ -828,7 +838,54 @@ onMounted(() => {
 
 .patient-main {
   min-height: calc(100vh - 74px);
-  padding: 32px 0 56px;
+  padding: 32px 0 104px;
+}
+
+.patient-ai-fab {
+  position: fixed;
+  z-index: 60;
+  right: max(22px, calc((100vw - 1320px) / 2));
+  bottom: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 50px;
+  padding: 0 17px 0 8px;
+  color: #fff;
+  text-decoration: none;
+  background: #0d7066;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 99px;
+  box-shadow: 0 10px 28px rgba(13, 70, 64, 0.28);
+  font-weight: 750;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.patient-ai-fab:hover,
+.patient-ai-fab:focus-visible {
+  color: #fff;
+  background: #095e56;
+  outline: none;
+  transform: translateY(-2px);
+}
+
+.patient-ai-fab-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  color: #0d7066;
+  background: #fff;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+}
+
+.patient-shell.is-elder .patient-ai-fab {
+  min-height: 58px;
+  padding-right: 21px;
+  font-size: 1em;
 }
 
 .patient-main-inner {
@@ -942,7 +999,13 @@ onMounted(() => {
 
   .patient-main {
     min-height: calc(100vh - 66px);
-    padding: 24px 0 44px;
+    padding: 24px 0 92px;
+  }
+
+  .patient-ai-fab {
+    right: 14px;
+    bottom: 18px;
+    min-height: 48px;
   }
 
   .patient-main-inner {

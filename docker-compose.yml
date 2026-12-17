@@ -28,6 +28,7 @@ services:
       - ./sql/m12_seed_enrich.sql:/docker-entrypoint-initdb.d/12_m12.sql:ro
       - ./sql/m13_huayitong.sql:/docker-entrypoint-initdb.d/13_m13.sql:ro
       - ./sql/m14_fix.sql:/docker-entrypoint-initdb.d/14_m14.sql:ro
+      - ./sql/m15_ai.sql:/docker-entrypoint-initdb.d/15_m15.sql:ro
 
 volumes:
   clinic-mysql-data:

@@ -37,6 +37,14 @@ clinic:
     secret: clinic-m1-jwt-secret-key-change-me-32bytes-min
     expire-hours: 12
 
+ai:
+  enabled: ${AI_ENABLED:true}
+  base-url: ${AI_BASE_URL:https://api.deepseek.com}
+  api-key: ${AI_API_KEY:}
+  model: ${AI_MODEL:deepseek-chat}
+  timeout-seconds: 60
+  max-history-messages: 20
+
 logging:
   level:
     com.clinic: info
