@@ -11,7 +11,7 @@ $migrations = @(
     "m5_schema.sql", "m6_schema.sql", "m7_patient_schema.sql",
     "m8_operations_schema.sql", "m9_refund_review_schema.sql",
     "m10_hospital_content_schema.sql", "m11_schema.sql", "m12_seed_enrich.sql",
-    "m13_huayitong.sql"
+    "m13_huayitong.sql", "m14_fix.sql"
 )
 
 foreach ($file in $migrations) {
@@ -19,7 +19,8 @@ foreach ($file in $migrations) {
     Get-Content -LiteralPath (Join-Path $root "sql\$file") -Raw |
         mysql -u $MysqlUser "-p$MysqlPassword" --default-character-set=utf8mb4
     if ($LASTEXITCODE -ne 0) {
-        throw "Migration failed: $file"
+        Write-Error "Migration failed: sql/$file。请根据上方 MySQL 报错定位具体行；后续迁移和应用启动已停止。"
+        throw "Migration failed: sql/$file"
     }
 }
 

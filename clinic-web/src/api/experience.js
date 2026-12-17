@@ -1,7 +1,7 @@
 import request from '../utils/request'
 
 export const experienceApi = {
-  family: () => request.get('/patient/family'),
+  family: (config = {}) => request.get('/patient/family', config),
   addFamily: (data) => request.post('/patient/family', data),
   defaultFamily: (id) => request.put(`/patient/family/${id}/default`),
   removeFamily: (id) => request.delete(`/patient/family/${id}`),
@@ -12,7 +12,7 @@ export const experienceApi = {
   unread: () => request.get('/patient/notifications/unread-count', { silent: true }),
   read: (id) => request.put(`/patient/notifications/${id}/read`),
   readAll: () => request.put('/patient/notifications/read-all'),
-  favorites: () => request.get('/patient/favorites'),
+  favorites: (config = {}) => request.get('/patient/favorites', config),
   favorite: (id) => request.post(`/patient/favorites/${id}`),
   unfavorite: (id) => request.delete(`/patient/favorites/${id}`),
   slots: (orderId, date) => request.get(`/patient/exam-orders/${orderId}/slots`, { params: { date } }),

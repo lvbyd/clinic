@@ -5,9 +5,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.DataIntegrityViolationException;
 
@@ -29,6 +32,12 @@ public class GlobalExceptionHandler {
         return Result.fail(ErrorCode.PARAM_ERROR, message);
     }
 
+    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class, IllegalArgumentException.class})
+    public Result<Void> handleBadRequest(Exception exception) {
+        return Result.fail(ErrorCode.PARAM_ERROR, "请求参数格式不正确");
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public Result<Void> handleAccessDenied(AccessDeniedException e) {
         return Result.fail(ErrorCode.FORBIDDEN);
@@ -43,12 +52,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public Result<Void> handleIntegrity(DataIntegrityViolationException exception) {
         log.error("data integrity violation", exception);
-        return Result.fail(ErrorCode.BIZ_ERROR, "缴费数据写入失败：数据库字段或约束不一致，请联系管理员检查迁移脚本");
+        return Result.fail(ErrorCode.INTERNAL_ERROR, "数据写入失败：数据库字段或约束不一致，请联系管理员检查数据状态");
     }
 
     @ExceptionHandler(Exception.class)
     public Result<Void> handleOther(Exception e) {
         log.error("unexpected exception", e);
-        return Result.fail(ErrorCode.BIZ_ERROR, "服务器内部错误");
+        return Result.fail(ErrorCode.INTERNAL_ERROR, "服务器内部错误");
     }
 }

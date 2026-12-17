@@ -39,6 +39,43 @@ const viewMap = {
   '/system': () => import('../views/system/index.vue')
 }
 
+const routeMetaMap = {
+  '/registration': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/schedule': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/clinic/queue': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/clinic/visit/:regId': { parent: '/clinic/queue', backLabel: '返回医生队列' },
+  '/exam/workbench': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/pharmacy/dispense': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/pharmacy/stock': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/charge': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/report': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/audit': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/hospital': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/doctor/care': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/basic/department': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/basic/employee': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/basic/medicine': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/basic/patient': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/system': { parent: '/dashboard', backLabel: '返回工作台' },
+  '/patient/booking': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/appointments': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/slips': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/prescriptions': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/exams': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/records': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/hospital': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/profile': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/family': { parent: '/patient/profile', backLabel: '返回个人中心' },
+  '/patient/card': { parent: '/patient/profile', backLabel: '返回个人中心' },
+  '/patient/notifications': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/invoice/:chargeId': { parent: '/patient/prescriptions', backLabel: '返回缴费记录' },
+  '/patient/triage': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/self-exam': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/consultation': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/archive': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/article/:id': { parent: '/patient/hospital', backLabel: '返回科普列表' }
+}
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -68,13 +105,13 @@ const router = createRouter({
           path: 'schedule',
           name: 'menu:/schedule',
           component: () => import('../views/schedule/index.vue'),
-          meta: { title: '排班号源' }
+          meta: { title: '排班号源', ...routeMetaMap['/schedule'] }
         },
         {
           path: 'clinic/visit/:regId',
           name: 'ClinicVisit',
           component: () => import('../views/clinic/visit.vue'),
-          meta: { title: '接诊详情' }
+          meta: { title: '接诊详情', ...routeMetaMap['/clinic/visit/:regId'] }
         },
         {
           path: 'patient/home',
@@ -86,103 +123,103 @@ const router = createRouter({
           path: 'patient/booking',
           name: 'menu:/patient/booking',
           component: () => import('../views/patient/booking.vue'),
-          meta: { title: '在线挂号' }
+          meta: { title: '在线挂号', ...routeMetaMap['/patient/booking'] }
         },
         {
           path: 'patient/appointments',
           name: 'menu:/patient/appointments',
           component: () => import('../views/patient/appointments.vue'),
-          meta: { title: '我的挂号' }
+          meta: { title: '我的挂号', ...routeMetaMap['/patient/appointments'] }
         },
         {
           path: 'patient/slips',
           name: 'menu:/patient/slips',
           component: () => import('../views/patient/slips.vue'),
-          meta: { title: '医生处方单' }
+          meta: { title: '医生处方单', ...routeMetaMap['/patient/slips'] }
         },
         {
           path: 'patient/prescriptions',
           name: 'menu:/patient/prescriptions',
           component: () => import('../views/patient/prescriptions.vue'),
-          meta: { title: '缴费取药' }
+          meta: { title: '缴费取药', ...routeMetaMap['/patient/prescriptions'] }
         },
         {
           path: 'patient/hospital',
           name: 'menu:/patient/hospital',
           component: () => import('../views/patient/hospital.vue'),
-          meta: { title: '医院信息' }
+          meta: { title: '医院信息', ...routeMetaMap['/patient/hospital'] }
         },
         {
           path: 'patient/profile',
           name: 'menu:/patient/profile',
           component: () => import('../views/patient/profile.vue'),
-          meta: { title: '个人中心' }
+          meta: { title: '个人中心', ...routeMetaMap['/patient/profile'] }
         },
         {
           path: 'patient/exams',
           name: 'menu:/patient/exams',
           component: viewMap['/patient/exams'],
-          meta: { title: '检查报告' }
+          meta: { title: '检查报告', ...routeMetaMap['/patient/exams'] }
         },
         {
           path: 'patient/family',
           name: 'PatientFamily',
           component: viewMap['/patient/family'],
-          meta: { title: '就诊人管理' }
+          meta: { title: '就诊人管理', ...routeMetaMap['/patient/family'] }
         },
         {
           path: 'patient/card',
           name: 'PatientCard',
           component: viewMap['/patient/card'],
-          meta: { title: '电子就诊卡' }
+          meta: { title: '电子就诊卡', ...routeMetaMap['/patient/card'] }
         },
         {
           path: 'patient/notifications',
           name: 'PatientNotifications',
           component: viewMap['/patient/notifications'],
-          meta: { title: '消息中心' }
+          meta: { title: '消息中心', ...routeMetaMap['/patient/notifications'] }
         },
         {
           path: 'patient/invoice/:chargeId',
           name: 'PatientInvoice',
           component: viewMap['/patient/invoice/:chargeId'],
-          meta: { title: '电子发票' }
+          meta: { title: '电子发票', ...routeMetaMap['/patient/invoice/:chargeId'] }
         },
         {
           path: 'patient/triage',
           name: 'PatientTriage',
           component: viewMap['/patient/triage'],
-          meta: { title: '症状自查', feature: 'triage' }
+          meta: { title: '症状自查', feature: 'triage', ...routeMetaMap['/patient/triage'] }
         },
         {
           path: 'patient/self-exam',
           name: 'PatientSelfExam',
           component: viewMap['/patient/self-exam'],
-          meta: { title: '自助开单', feature: 'self-exam' }
+          meta: { title: '自助开单', feature: 'self-exam', ...routeMetaMap['/patient/self-exam'] }
         },
         {
           path: 'patient/consultation',
           name: 'PatientConsultation',
           component: viewMap['/patient/consultation'],
-          meta: { title: '在线复诊', feature: 'consultation' }
+          meta: { title: '在线复诊', feature: 'consultation', ...routeMetaMap['/patient/consultation'] }
         },
         {
           path: 'patient/archive',
           name: 'PatientArchive',
           component: viewMap['/patient/archive'],
-          meta: { title: '健康档案', feature: 'archive' }
+          meta: { title: '健康档案', feature: 'archive', ...routeMetaMap['/patient/archive'] }
         },
         {
           path: 'patient/article/:id',
           name: 'PatientArticle',
           component: viewMap['/patient/article/:id'],
-          meta: { title: '健康科普' }
+          meta: { title: '健康科普', ...routeMetaMap['/patient/article/:id'] }
         },
         {
           path: 'doctor/care',
           name: 'DoctorCare',
           component: viewMap['/doctor/care'],
-          meta: { title: '随诊与评价' }
+          meta: { title: '随诊与评价', ...routeMetaMap['/doctor/care'] }
         }
       ]
     },
@@ -193,7 +230,8 @@ const router = createRouter({
     },
     {
       path: '/:pathMatch(.*)*',
-      redirect: '/404'
+      name: 'CatchAll',
+      component: () => import('../views/error/404.vue')
     }
   ]
 })
@@ -208,7 +246,7 @@ export function registerMenuRoutes(menus = []) {
       path: menu.path.replace(/^\//, ''),
       name,
       component: viewMap[menu.path] || (() => import('../views/common/Placeholder.vue')),
-      meta: { title: menu.title }
+      meta: { title: menu.title, ...(routeMetaMap[menu.path] || {}) }
     })
   })
 }

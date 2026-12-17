@@ -5,6 +5,7 @@ import com.clinic.common.Result;
 import com.clinic.module.charge.dto.ChargeVO;
 import com.clinic.module.charge.dto.CollectDTO;
 import com.clinic.module.charge.dto.PendingChargeVO;
+import com.clinic.module.charge.dto.RegistrationChargeVO;
 import com.clinic.module.charge.service.ChargeService;
 import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.Map;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/charge")
@@ -38,6 +40,21 @@ public class ChargeController {
                                                   @RequestParam(defaultValue = "10") long size,
                                                   @RequestParam(required = false) String keyword) {
         return Result.ok(service.pending(page, size, keyword));
+    }
+
+    @GetMapping("/pending-registrations")
+    @PreAuthorize("hasAuthority('charge:view')")
+    public Result<List<RegistrationChargeVO>> pendingRegistrations(
+            @RequestParam(required = false) String keyword) {
+        return Result.ok(service.pendingRegistrationCharges(keyword, null));
+    }
+
+    @PostMapping("/registration-charges/{id}/pay")
+    @PreAuthorize("hasAuthority('charge:add')")
+    public Result<Long> payRegistration(@PathVariable Long id,
+                                        @RequestParam Integer payType,
+                                        @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.collectRegistration(id, payType, user, 1));
     }
 
     @PostMapping("/collect")

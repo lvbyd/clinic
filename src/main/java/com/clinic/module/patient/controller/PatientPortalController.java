@@ -12,6 +12,7 @@ import com.clinic.module.patient.dto.PatientProfileVO;
 import com.clinic.module.patient.dto.PatientRegistrationVO;
 import com.clinic.module.patient.dto.PortalPayDTO;
 import com.clinic.module.patient.dto.PortalSummaryVO;
+import com.clinic.module.charge.dto.RegistrationChargeVO;
 import com.clinic.module.patient.service.PatientPortalService;
 import com.clinic.module.registration.dto.DeptOptionVO;
 import com.clinic.module.registration.dto.RegistrationVO;
@@ -120,6 +121,19 @@ public class PatientPortalController {
     @GetMapping("/pending-charges")
     public Result<List<PatientPrescriptionVO>> pendingCharges(@AuthenticationPrincipal LoginUser user) {
         return Result.ok(service.pendingCharges(user));
+    }
+
+    @GetMapping("/registration-charges")
+    public Result<List<RegistrationChargeVO>> pendingRegistrationCharges(
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.pendingRegistrationCharges(user));
+    }
+
+    @PostMapping("/registration-charges/{id}/pay")
+    public Result<Long> payRegistrationCharge(@PathVariable Long id,
+                                              @RequestParam Integer payType,
+                                              @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.payRegistrationCharge(id, payType, user));
     }
 
     @PostMapping("/pay")

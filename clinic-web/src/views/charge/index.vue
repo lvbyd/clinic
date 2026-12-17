@@ -47,10 +47,26 @@ watch(
 )
 
 async function fetchPending(params) {
-  const [prescriptionPage, examRows] = await Promise.all([
+  const [prescriptionPage, examRows, registrationRows] = await Promise.all([
     chargeApi.pendingPage(params),
-    examApi.pendingForCharge({ keyword: params.keyword })
+    examApi.pendingForCharge({ keyword: params.keyword }),
+    chargeApi.pendingRegistrations({ keyword: params.keyword })
   ])
+  const registrations = (registrationRows || []).map(row => ({
+    chargeKind: 'registration',
+    chargeId: row.chargeId,
+    presNo: row.chargeNo,
+    regId: row.regId,
+    regNo: row.regNo,
+    patientName: row.patientName,
+    patientGender: row.patientGender,
+    diagnosis: '门诊挂号费',
+    regFee: row.regFee,
+    presAmount: 0,
+    examAmount: 0,
+    totalAmount: row.totalAmount,
+    createTime: row.createTime
+  }))
   const exams = (examRows || []).map(row => ({
     chargeKind: 'exam',
     examOrderId: row.order.id,
@@ -66,8 +82,12 @@ async function fetchPending(params) {
     totalAmount: row.order.totalAmount,
     createTime: row.order.orderedTime
   }))
-  const records = [...exams, ...(prescriptionPage?.records || [])]
-  return { ...prescriptionPage, total: Number(prescriptionPage?.total || 0) + exams.length, records }
+  const records = [...registrations, ...exams, ...(prescriptionPage?.records || [])]
+  return {
+    ...prescriptionPage,
+    total: Number(prescriptionPage?.total || 0) + exams.length + registrations.length,
+    records
+  }
 }
 
 function fetchRecords(params) {
@@ -110,6 +130,8 @@ async function submitCollect() {
     if (current.value.chargeKind === 'exam') {
       await examApi.pay(current.value.examOrderId, { payType: payType.value,
         idempotencyKey: `window-exam-pay:${current.value.presNo}` })
+    } else if (current.value.chargeKind === 'registration') {
+      await chargeApi.collectRegistration(current.value.chargeId, payType.value)
     } else {
       await chargeApi.collect({ presId: current.value.presId, payType: payType.value })
     }
@@ -242,7 +264,8 @@ onBeforeUnmount(() => {
               <el-table-column label="构成" width="150">
                 <template #default="{ row }">
                   <span class="breakdown">
-                    挂号 ¥{{ Number(row.regFee || 0).toFixed(2) }} · 处方 ¥{{ Number(row.presAmount || 0).toFixed(2) }}
+                    <template v-if="row.chargeKind === 'registration'">挂号费</template>
+                    <template v-else>挂号 ¥{{ Number(row.regFee || 0).toFixed(2) }} · 处方 ¥{{ Number(row.presAmount || 0).toFixed(2) }}</template>
                   </span>
                 </template>
               </el-table-column>
@@ -260,7 +283,7 @@ onBeforeUnmount(() => {
                     class="core-action"
                     @click="openCollect(row)"
                   >
-                    {{ row.chargeKind === 'exam' ? '收取检查费' : '收费' }}
+                    {{ row.chargeKind === 'exam' ? '收取检查费' : row.chargeKind === 'registration' ? '收取挂号费' : '收费' }}
                   </el-button>
                 </template>
               </el-table-column>
@@ -454,7 +477,9 @@ onBeforeUnmount(() => {
             </el-radio-group>
           </el-form-item>
         </el-form>
-        <p class="dialog-note">收费后处方状态变为「已缴费」，患者即可到药房取药。</p>
+        <p class="dialog-note">
+          {{ current.chargeKind === 'registration' ? '收费后患者可在就诊日到院签到候诊。' : '收费后处方状态变为「已缴费」，患者即可到药房取药。' }}
+        </p>
       </template>
       <template #footer>
         <el-button @click="collectVisible = false">取消</el-button>

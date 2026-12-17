@@ -13,6 +13,7 @@ const doctors = ref([])
 const dialogVisible = ref(false)
 const batchVisible = ref(false)
 const editingId = ref(null)
+const futureSevenDaysMissing = ref(false)
 
 const TIME_SLOTS = [
   '08:00-09:00', '09:00-10:00', '10:00-11:00',
@@ -63,7 +64,25 @@ onMounted(async () => {
   ])
   depts.value = deptList || []
   doctors.value = doctorList || []
+  await checkFutureSevenDays()
 })
+
+async function checkFutureSevenDays() {
+  const results = await Promise.allSettled(Array.from({ length: 7 }, (_, offset) => {
+    const target = new Date()
+    target.setDate(target.getDate() + offset)
+    const pad = (value) => String(value).padStart(2, '0')
+    const workDate = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`
+    return scheduleApi.page({ page: 1, size: 1, workDate })
+  }))
+  if (results.some(result => result.status === 'rejected')) {
+    futureSevenDaysMissing.value = false
+    return
+  }
+  futureSevenDaysMissing.value = results.every(result =>
+    Number(result.value?.total || result.value?.records?.length || 0) === 0
+  )
+}
 
 function openCreate() {
   editingId.value = null
@@ -98,6 +117,7 @@ async function submit() {
   }
   dialogVisible.value = false
   tableRef.value.load()
+  checkFutureSevenDays()
 }
 
 function openBatch() {
@@ -131,6 +151,7 @@ async function submitBatch() {
   ElMessage.success(`生成完成：新增 ${result.created} 条，跳过已存在 ${result.skipped} 条`)
   batchVisible.value = false
   tableRef.value.load()
+  checkFutureSevenDays()
 }
 
 async function changeStatus(row) {
@@ -153,10 +174,19 @@ async function remove(row) {
   await scheduleApi.remove(row.id)
   ElMessage.success('删除成功')
   tableRef.value.load()
+  checkFutureSevenDays()
 }
 </script>
 
 <template>
+  <el-alert
+    v-if="futureSevenDaysMissing"
+    title="未来 7 天没有任何排班，患者端将显示无号提示。系统启动时通常会自动续期，请检查排班配置或手动批量生成。"
+    type="warning"
+    :closable="false"
+    show-icon
+    class="schedule-warning"
+  />
   <TablePage
     ref="tableRef"
     title="排班号源"
@@ -325,6 +355,12 @@ async function remove(row) {
     </template>
   </el-dialog>
 </template>
+
+<style scoped>
+.schedule-warning {
+  margin-bottom: 12px;
+}
+</style>
 
 <style scoped>
 .today-badge {

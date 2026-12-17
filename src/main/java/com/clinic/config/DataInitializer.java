@@ -10,6 +10,7 @@ import com.clinic.module.system.mapper.SysUserMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -22,13 +23,16 @@ public class DataInitializer implements CommandLineRunner {
     private final SysUserMapper userMapper;
     private final PatientMapper patientMapper;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbc;
 
     public DataInitializer(SysRoleMapper roleMapper, SysUserMapper userMapper,
-                           PatientMapper patientMapper, PasswordEncoder passwordEncoder) {
+                           PatientMapper patientMapper, PasswordEncoder passwordEncoder,
+                           JdbcTemplate jdbc) {
         this.roleMapper = roleMapper;
         this.userMapper = userMapper;
         this.patientMapper = patientMapper;
         this.passwordEncoder = passwordEncoder;
+        this.jdbc = jdbc;
     }
 
     @Override
@@ -38,17 +42,72 @@ public class DataInitializer implements CommandLineRunner {
         ensureRole("pharmacist", "药师", "发药与库存");
         ensureRole("cashier", "收费员", "挂号与收费");
         ensureRole("patient", "患者", "患者自助端");
+        ensureRole("examiner", "检验检查医生", "检查执行与报告");
 
-        if (userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()
-                .eq(SysUser::getUsername, "admin")) == 0) {
-            userMapper.insert(user("admin", "系统管理员", roleId("admin")));
-            userMapper.insert(user("doctor", "王医生", roleId("doctor")));
-            userMapper.insert(user("pharmacist", "李药师", roleId("pharmacist")));
-            userMapper.insert(user("cashier", "张收费", roleId("cashier")));
-            log.info("seed users done, default password: 123456");
-        }
+        ensureDemoUser("admin", "系统管理员", "admin", "13800000000");
+        ensureDemoUser("doctor", "王医生", "doctor", "13800000001");
+        ensureDemoUser("pharmacist", "李药师", "pharmacist", "13800000004");
+        ensureDemoUser("cashier", "张收费", "cashier", "13800000005");
+        ensureDemoUser("examiner", "陈检验", "examiner", "13800000006");
+        bindEmployee("doctor", 1);
+        bindEmployee("pharmacist", 2);
+        bindEmployee("cashier", 3);
+        bindEmployee("examiner", 4);
 
         ensurePatientAccount();
+    }
+
+    private void ensureDemoUser(String username, String realName, String roleCode, String phone) {
+        if (userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getUsername, username)) > 0) {
+            return;
+        }
+        SysUser account = user(username, realName, roleId(roleCode));
+        account.setPhone(phone);
+        userMapper.insert(account);
+        log.info("seed demo user {}, default password: 123456", username);
+    }
+
+    private void bindEmployee(String username, int employeeType) {
+        Long userId = jdbc.query("SELECT id FROM sys_user WHERE username=? AND deleted=0 LIMIT 1",
+                (rs, rowNum) -> rs.getLong(1), username).stream().findFirst().orElse(null);
+        if (userId == null) {
+            return;
+        }
+        Integer bound = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM employee WHERE user_id=? AND emp_type=? AND deleted=0
+                """, Integer.class, userId, employeeType);
+        if (bound != null && bound > 0) {
+            return;
+        }
+        String sql;
+        if (employeeType == 1) {
+            sql = """
+                    SELECT e.id FROM employee e LEFT JOIN department d ON d.id=e.dept_id
+                    WHERE e.emp_type=1 AND e.user_id IS NULL AND e.deleted=0
+                      AND e.status=1 AND d.deleted=0
+                    ORDER BY CASE d.dept_code WHEN 'QK' THEN 0 WHEN 'NK' THEN 1 ELSE 2 END,e.id
+                    LIMIT 1
+                    """;
+        } else {
+            sql = """
+                    SELECT id FROM employee
+                    WHERE emp_type=? AND user_id IS NULL AND deleted=0 AND status=1
+                    ORDER BY id LIMIT 1
+                    """;
+        }
+        Long employeeId;
+        if (employeeType == 1) {
+            employeeId = jdbc.query(sql, (rs, rowNum) -> rs.getLong(1)).stream().findFirst().orElse(null);
+        } else {
+            employeeId = jdbc.query(sql, (rs, rowNum) -> rs.getLong(1), employeeType)
+                    .stream().findFirst().orElse(null);
+        }
+        if (employeeId != null) {
+            jdbc.update("UPDATE employee SET user_id=? WHERE id=? AND user_id IS NULL",
+                    userId, employeeId);
+            log.info("bind demo user {} to employee {}", username, employeeId);
+        }
     }
 
     private void ensureRole(String code, String name, String remark) {

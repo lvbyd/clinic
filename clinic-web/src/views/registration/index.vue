@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrationApi } from '../../api/registration'
+import { disablePastDate, isSlotExpired } from '../../utils/schedule'
 
 const date = ref(today())
 const departments = ref([])
@@ -118,6 +119,10 @@ function choosePatient(row) {
 }
 
 function chooseSlot(doctor, slot) {
+  if (isSlotExpired(date.value, slot.timeSlot)) {
+    ElMessage.warning('该时段已经结束，请选择其他时段')
+    return
+  }
   picked.value = { doctor, slot }
 }
 
@@ -250,6 +255,7 @@ onMounted(async () => {
               v-model="date"
               type="date"
               value-format="YYYY-MM-DD"
+              :disabled-date="disablePastDate"
               :clearable="false"
               style="width: 150px"
             />
@@ -284,7 +290,7 @@ onMounted(async () => {
                 size="small"
                 :type="isPicked(s) ? 'primary' : 'default'"
                 :plain="isPicked(s)"
-                :disabled="s.status !== 1 || s.remainNum === 0"
+                :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
                 @click="chooseSlot(doctor, s)"
               >
                 {{ s.timeSlot }}（余 {{ s.remainNum }}）

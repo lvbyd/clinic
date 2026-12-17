@@ -32,7 +32,11 @@ function tomorrow() {
 
 async function load() {
   loading.value = true
-  try { rows.value = await examApi.mine() } finally { loading.value = false }
+  try {
+    rows.value = await examApi.mine()
+  } catch {
+    rows.value = []
+  } finally { loading.value = false }
 }
 
 function openPay(row) { current.value = row; payType.value = 2; payVisible.value = true }

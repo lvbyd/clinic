@@ -9,6 +9,7 @@ import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.charge.dto.ChargeVO;
 import com.clinic.module.charge.dto.CollectDTO;
 import com.clinic.module.charge.dto.PendingChargeVO;
+import com.clinic.module.charge.dto.RegistrationChargeVO;
 import com.clinic.module.charge.entity.Charge;
 import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
@@ -109,6 +110,150 @@ public class ChargeService {
     }
 
     @Transactional
+    public Long createRegistrationCharge(Registration reg) {
+        if (reg == null || reg.getId() == null || reg.getRegFee() == null
+                || reg.getRegFee().signum() <= 0) {
+            return null;
+        }
+        List<Charge> existing = chargeMapper.selectList(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getRegId, reg.getId())
+                .isNull(Charge::getPresId)
+                .isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO));
+        if (!existing.isEmpty()) {
+            return existing.get(0).getId();
+        }
+        Charge charge = new Charge();
+        charge.setChargeNo("RG" + reg.getRegNo());
+        charge.setPatientId(reg.getPatientId());
+        charge.setRegId(reg.getId());
+        charge.setRegFee(reg.getRegFee());
+        charge.setPresAmount(BigDecimal.ZERO);
+        charge.setExamAmount(BigDecimal.ZERO);
+        charge.setAmount(reg.getRegFee());
+        charge.setPayStatus(1);
+        charge.setCreateTime(LocalDateTime.now());
+        chargeMapper.insert(charge);
+        return charge.getId();
+    }
+
+    public List<RegistrationChargeVO> pendingRegistrationCharges(String keyword, Long patientId) {
+        var wrapper = Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getPayStatus, 1)
+                .eq(patientId != null, Charge::getPatientId, patientId)
+                .isNotNull(Charge::getRegId)
+                .isNull(Charge::getPresId)
+                .isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO)
+                .orderByAsc(Charge::getId);
+        List<Charge> charges = chargeMapper.selectList(wrapper);
+        if (charges.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Registration> registrations = registrationMapper.selectBatchIds(
+                        charges.stream().map(Charge::getRegId).distinct().toList())
+                .stream().collect(Collectors.toMap(Registration::getId, Function.identity()));
+        Map<Long, Patient> patients = patientMapper.selectBatchIds(
+                        charges.stream().map(Charge::getPatientId).distinct().toList())
+                .stream().collect(Collectors.toMap(Patient::getId, Function.identity()));
+        String normalized = StringUtils.hasText(keyword) ? keyword.trim().toLowerCase() : null;
+        return charges.stream().map(charge -> {
+            Registration reg = registrations.get(charge.getRegId());
+            Patient patient = patients.get(charge.getPatientId());
+            return new RegistrationChargeVO(charge.getId(), charge.getChargeNo(),
+                    charge.getRegId(), reg == null ? null : reg.getRegNo(),
+                    charge.getPatientId(), patient == null ? null : patient.getName(),
+                    patient == null ? null : patient.getGender(),
+                    patient == null ? null : patient.getPhone(),
+                    charge.getRegFee(), charge.getAmount(), charge.getCreateTime());
+        }).filter(row -> normalized == null
+                || contains(row.chargeNo(), normalized)
+                || contains(row.regNo(), normalized)
+                || contains(row.patientName(), normalized)
+                || contains(row.patientPhone(), normalized)).toList();
+    }
+
+    public boolean hasSeparatedRegistrationCharge(Long regId) {
+        return regId != null && chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getRegId, regId)
+                .isNull(Charge::getPresId)
+                .isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO)
+                .in(Charge::getPayStatus, 1, 2)) > 0;
+    }
+
+    @Transactional
+    public Long collectRegistration(Long chargeId, Integer payType, LoginUser user, int channel) {
+        Charge charge = chargeMapper.selectById(chargeId);
+        if (charge == null || !isRegistrationCharge(charge)) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号费收费单不存在");
+        }
+        if (charge.getPayStatus() == 2) {
+            return charge.getId();
+        }
+        if (charge.getPayStatus() != 1) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号费收费单当前不可缴费");
+        }
+        int updated = chargeMapper.update(null, Wrappers.<Charge>lambdaUpdate()
+                .eq(Charge::getId, chargeId)
+                .eq(Charge::getPayStatus, 1)
+                .set(Charge::getPayStatus, 2)
+                .set(Charge::getPayType, payType)
+                .set(Charge::getChannel, channel)
+                .set(Charge::getCashierId, user == null ? null : user.getId())
+                .set(Charge::getPayTime, LocalDateTime.now()));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号费已缴费或状态已变化，请刷新后重试");
+        }
+        paymentService.record(charge.getId(), charge.getPatientId(), charge.getAmount(), payType,
+                user == null ? null : user.getId(), "registration-charge:" + charge.getId());
+        auditLogService.record("CHARGE", "COLLECT", "CHARGE", charge.getId(),
+                charge.getChargeNo(), user == null ? null : user.getId(),
+                channel == 2 ? "患者自助缴纳挂号费" : "窗口收取挂号费",
+                "挂号费：待缴费", "挂号费：已缴费；金额：" + charge.getAmount());
+        return charge.getId();
+    }
+
+    @Transactional
+    public void cancelRegistrationCharge(Long regId, String reason, Long operatorId) {
+        List<Charge> charges = chargeMapper.selectList(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getRegId, regId)
+                .isNull(Charge::getPresId)
+                .isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO));
+        for (Charge charge : charges) {
+            if (charge.getPayStatus() == 1) {
+                chargeMapper.update(null, Wrappers.<Charge>lambdaUpdate()
+                        .eq(Charge::getId, charge.getId())
+                        .eq(Charge::getPayStatus, 1)
+                        .set(Charge::getPayStatus, 4));
+            } else if (charge.getPayStatus() == 2) {
+                int updated = chargeMapper.update(null, Wrappers.<Charge>lambdaUpdate()
+                        .eq(Charge::getId, charge.getId())
+                        .eq(Charge::getPayStatus, 2)
+                        .set(Charge::getPayStatus, 3)
+                        .set(Charge::getRefundTime, LocalDateTime.now())
+                        .set(Charge::getRefundReason, reason)
+                        .set(Charge::getRefundBy, operatorId));
+                if (updated > 0) {
+                    paymentService.refund(charge.getId(), charge.getPatientId(), charge.getAmount(),
+                            operatorId, reason);
+                }
+            }
+        }
+    }
+
+    private boolean isRegistrationCharge(Charge charge) {
+        return charge.getRegId() != null && charge.getPresId() == null
+                && charge.getExamOrderId() == null && charge.getRegFee() != null
+                && charge.getRegFee().signum() > 0;
+    }
+
+    private boolean contains(String value, String keyword) {
+        return value != null && value.toLowerCase().contains(keyword);
+    }
+
+    @Transactional
     public Long collect(CollectDTO dto, LoginUser user) {
         return doCollect(dto, user, 1);
     }
@@ -149,7 +294,8 @@ public class ChargeService {
             throw new BizException(ErrorCode.BIZ_ERROR, "该处方已被收费，请刷新后重试");
         }
 
-        BigDecimal regFee = reg.getRegFee() == null ? BigDecimal.ZERO : reg.getRegFee();
+        BigDecimal regFee = hasSeparatedRegistrationCharge(reg.getId()) || reg.getRegFee() == null
+                ? BigDecimal.ZERO : reg.getRegFee();
         BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
 
         Charge charge = new Charge();
@@ -329,8 +475,14 @@ public class ChargeService {
         List<Prescription> pendingPrescriptions = presMapper.selectList(
                 Wrappers.<Prescription>lambdaQuery()
                         .eq(Prescription::getStatus, 1));
+        List<RegistrationChargeVO> pendingRegistrationCharges =
+                pendingRegistrationCharges(null, null);
         BigDecimal pendingAmount = pendingPrescriptions.isEmpty() ? BigDecimal.ZERO
                 : pendingAmount(pendingPrescriptions);
+        pendingAmount = pendingAmount.add(pendingRegistrationCharges.stream()
+                .map(RegistrationChargeVO::totalAmount)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
         long pendingRefundCount = refundRequestMapper.selectCount(
                 Wrappers.<RefundRequest>lambdaQuery()
                         .eq(RefundRequest::getStatus, 1));
@@ -339,7 +491,7 @@ public class ChargeService {
         summary.put("amount", chargeMapper.sumPaidSince(start));
         summary.put("refundCount", refundCount);
         summary.put("refundAmount", chargeMapper.sumRefundedSince(start));
-        summary.put("pendingCount", pendingPrescriptions.size());
+        summary.put("pendingCount", pendingPrescriptions.size() + pendingRegistrationCharges.size());
         summary.put("pendingAmount", pendingAmount);
         summary.put("pendingRefundCount", pendingRefundCount);
         return summary;
@@ -356,6 +508,7 @@ public class ChargeService {
             BigDecimal prescriptionAmount = prescription.getTotalAmount() == null
                     ? BigDecimal.ZERO : prescription.getTotalAmount();
             BigDecimal registrationFee = registration == null || registration.getRegFee() == null
+                    || hasSeparatedRegistrationCharge(registration.getId())
                     ? BigDecimal.ZERO : registration.getRegFee();
             amount = amount.add(prescriptionAmount).add(registrationFee);
         }

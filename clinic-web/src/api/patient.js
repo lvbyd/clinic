@@ -15,6 +15,9 @@ export const patientApi = {
     request.put(`/patient/registrations/${id}/cancel`, null, { params: { reason } }),
   prescriptions: (params) => request.get('/patient/prescriptions', { params }),
   pendingCharges: () => request.get('/patient/pending-charges'),
+  pendingRegistrationCharges: () => request.get('/patient/registration-charges'),
+  payRegistrationCharge: (id, payType = 2) =>
+    request.post(`/patient/registration-charges/${id}/pay`, null, { params: { payType } }),
   pay: (data) => request.post('/patient/pay', data),
   createRefundRequest: (data) => request.post('/patient/refund-requests', data),
   charges: (params) => request.get('/patient/charges', { params })

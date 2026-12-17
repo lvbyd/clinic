@@ -24,6 +24,7 @@ import com.clinic.module.schedule.dto.SlotInfo;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
+import com.clinic.module.charge.service.ChargeService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -50,11 +51,12 @@ public class RegistrationService {
     private final ScheduleMapper scheduleMapper;
     private final ScheduleService scheduleService;
     private final PatientService patientService;
+    private final ChargeService chargeService;
 
     public RegistrationService(RegistrationMapper mapper, PatientMapper patientMapper,
                                EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
                                ScheduleMapper scheduleMapper, ScheduleService scheduleService,
-                               PatientService patientService) {
+                               PatientService patientService, ChargeService chargeService) {
         this.mapper = mapper;
         this.patientMapper = patientMapper;
         this.employeeMapper = employeeMapper;
@@ -62,6 +64,7 @@ public class RegistrationService {
         this.scheduleMapper = scheduleMapper;
         this.scheduleService = scheduleService;
         this.patientService = patientService;
+        this.chargeService = chargeService;
     }
 
     public IPage<RegistrationVO> page(long page, long size, String keyword, Integer visitStatus, LocalDate date) {
@@ -146,6 +149,7 @@ public class RegistrationService {
         entity.setRegTime(LocalDateTime.now());
         entity.setOperatorId(operatorId);
         mapper.insert(entity);
+        chargeService.createRegistrationCharge(entity);
         return toVO(entity, patient, employeeMapper.selectById(slot.doctorId()),
                 departmentMapper.selectById(slot.deptId()), scheduleMapper.selectById(slot.scheduleId()));
     }
@@ -168,6 +172,7 @@ public class RegistrationService {
             throw new BizException(ErrorCode.BIZ_ERROR, "退号失败，请刷新后重试");
         }
         scheduleService.release(entity.getScheduleId());
+        chargeService.cancelRegistrationCharge(id, reason, operatorId);
     }
 
     public List<PatientBriefVO> searchPatients(String keyword) {

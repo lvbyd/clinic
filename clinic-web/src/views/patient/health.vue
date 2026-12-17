@@ -62,14 +62,24 @@ async function load() {
     } else if (feature.value === 'self-exam') {
       examItems.value = await experienceApi.selfExamItems()
     } else if (feature.value === 'consultation') {
-      ;[consultDoctors.value, consultations.value] = await Promise.all([
+      const [doctorResult, consultResult] = await Promise.allSettled([
         experienceApi.consultationDoctors(), experienceApi.consultations()
       ])
+      consultDoctors.value = doctorResult.status === 'fulfilled' ? doctorResult.value : []
+      consultations.value = consultResult.status === 'fulfilled' ? consultResult.value : []
     } else if (feature.value === 'archive') {
-      archive.value = await experienceApi.archive()
+      const archiveResult = await Promise.allSettled([experienceApi.archive()])
+      archive.value = archiveResult[0].status === 'fulfilled' ? archiveResult[0].value : []
       await loadRecords()
-      reminders.value = await experienceApi.reminders()
+      try {
+        reminders.value = await experienceApi.reminders()
+      } catch {
+        reminders.value = []
+      }
     }
+  } catch {
+    if (feature.value === 'triage') options.value = {}
+    if (feature.value === 'self-exam') examItems.value = []
   } finally {
     loading.value = false
   }
@@ -147,7 +157,11 @@ async function addRecord() {
 }
 
 async function loadRecords() {
-  records.value = await experienceApi.healthRecords(recordType.value)
+  try {
+    records.value = await experienceApi.healthRecords(recordType.value)
+  } catch {
+    records.value = []
+  }
   await nextTick()
   drawTrend()
 }

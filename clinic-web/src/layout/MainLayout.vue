@@ -6,6 +6,7 @@ import { useStaffBadgesStore } from '../store/staffBadges'
 import { usePatientStore } from '../store/patient'
 import { experienceApi } from '../api/experience'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
+import BackButton from '../components/BackButton.vue'
 
 const store = useUserStore()
 const staffBadges = useStaffBadgesStore()
@@ -66,11 +67,17 @@ function switchPatient(value) {
 
 async function refreshPatientShell() {
   if (!store.isPatient) return
-  try {
-    await patientStore.load()
-    unreadCount.value = await experienceApi.unread()
-  } catch {
-    // 页面仍可使用，请求层已负责展示非静默错误
+  const [familyResult, unreadResult] = await Promise.allSettled([
+    patientStore.load({ silent: true }),
+    experienceApi.unread()
+  ])
+  if (familyResult.status === 'rejected') {
+    unreadCount.value = 0
+  }
+  if (unreadResult.status === 'fulfilled') {
+    unreadCount.value = unreadResult.value
+  } else {
+    unreadCount.value = 0
   }
 }
 
@@ -372,6 +379,10 @@ onMounted(() => {
 
     <main class="patient-main">
       <div class="patient-main-inner">
+        <BackButton
+          v-if="route.meta.parent"
+          :label="route.meta.backLabel || '返回'"
+        />
         <router-view />
       </div>
     </main>
@@ -492,6 +503,10 @@ onMounted(() => {
 
       <el-main class="main">
         <div class="main-inner">
+          <BackButton
+            v-if="route.meta.parent"
+            :label="route.meta.backLabel || '返回'"
+          />
           <router-view />
         </div>
       </el-main>

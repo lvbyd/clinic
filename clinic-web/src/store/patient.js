@@ -19,8 +19,8 @@ export const usePatientStore = defineStore('patient', {
     }
   },
   actions: {
-    async load() {
-      this.family = await experienceApi.family()
+    async load(config = {}) {
+      this.family = await experienceApi.family(config)
       const stillBound = this.family.some((item) => item.patientId === this.selectedPatientId)
       if (!stillBound) {
         const fallback = this.family.find((item) => item.isDefault) || this.family[0]

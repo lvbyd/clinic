@@ -78,8 +78,22 @@ async function openQueue(row) {
 }
 
 async function checkin() {
-  queueInfo.value = await experienceApi.checkin(queueRegistration.value.regId)
-  ElMessage.success('到院签到成功，请留意叫号')
+  try {
+    queueInfo.value = await experienceApi.checkin(queueRegistration.value.regId)
+    ElMessage.success('到院签到成功，请留意叫号')
+  } catch (error) {
+    if (String(error?.message || '').includes('缴纳挂号费')) {
+      const goPay = await ElMessageBox.confirm(
+        '需要先缴清挂号费才能签到，是否前往待缴费页面？',
+        '挂号费尚未缴纳',
+        { confirmButtonText: '去缴费', cancelButtonText: '稍后处理', type: 'warning' }
+      ).then(() => true).catch(() => false)
+      if (goPay) {
+        queueOpen.value = false
+        router.push('/patient/prescriptions')
+      }
+    }
+  }
 }
 
 function openEvaluation(row) {

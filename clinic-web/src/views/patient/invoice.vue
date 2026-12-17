@@ -1,12 +1,20 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { experienceApi } from '../../api/experience'
 
 const route = useRoute()
-const router = useRouter()
 const invoice = ref(null)
-const load = async () => { invoice.value = await experienceApi.invoice(route.params.chargeId) }
+const loadFailed = ref(false)
+const load = async () => {
+  loadFailed.value = false
+  try {
+    invoice.value = await experienceApi.invoice(route.params.chargeId)
+  } catch {
+    invoice.value = null
+    loadFailed.value = true
+  }
+}
 function printPage() { window.print() }
 onMounted(load)
 </script>
@@ -14,7 +22,6 @@ onMounted(load)
 <template>
   <section class="invoice-page">
     <div class="page-actions no-print">
-      <el-button @click="router.back()">返回缴费记录</el-button>
       <el-button type="primary" @click="printPage">打印 / 保存 PDF</el-button>
     </div>
     <article v-if="invoice" class="paper">
@@ -31,6 +38,9 @@ onMounted(load)
       <div class="total"><span>合计（大写）：{{ invoice.amountInChinese }}</span><b>¥ {{ Number(invoice.amount).toFixed(2) }}</b></div>
       <footer><div class="qr-placeholder"><span>电子票据<br>验真码</span></div><p>本票据由系统生成，可通过票据号码核验。电子票据与纸质票据具有同等效力。</p></footer>
     </article>
+    <el-empty v-else :description="loadFailed ? '电子票据暂时无法加载' : '正在加载电子票据'">
+      <el-button type="primary" @click="load">重新加载</el-button>
+    </el-empty>
   </section>
 </template>
 

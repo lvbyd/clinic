@@ -16,6 +16,7 @@ import com.clinic.module.charge.dto.CollectDTO;
 import com.clinic.module.charge.dto.CreateRefundRequestDTO;
 import com.clinic.module.charge.dto.RefundRequestBriefVO;
 import com.clinic.module.charge.entity.Charge;
+import com.clinic.module.charge.dto.RegistrationChargeVO;
 import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.charge.mapper.RefundRequestMapper;
@@ -220,9 +221,14 @@ public class PatientPortalService {
         }
         List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
                 .eq(ExamOrder::getPatientId, patient.getId()).eq(ExamOrder::getStatus, 1));
+        List<RegistrationChargeVO> pendingRegistrations =
+                chargeService.pendingRegistrationCharges(null, patient.getId());
         amount = amount.add(pendingExams.stream().map(ExamOrder::getTotalAmount)
                 .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
-        return new PortalSummaryVO(waiting, pending.size() + pendingExams.size(), amount, completed,
+        amount = amount.add(pendingRegistrations.stream().map(RegistrationChargeVO::totalAmount)
+                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
+        return new PortalSummaryVO(waiting,
+                pending.size() + pendingExams.size() + pendingRegistrations.size(), amount, completed,
                 readyPickup, nextRegistrationOf(patient));
     }
 
@@ -321,6 +327,21 @@ public class PatientPortalService {
                 .eq(Prescription::getStatus, 1)
                 .orderByDesc(Prescription::getId));
         return toPrescriptionVOs(list);
+    }
+
+    public List<RegistrationChargeVO> pendingRegistrationCharges(LoginUser user) {
+        Patient patient = currentPatient(user);
+        return chargeService.pendingRegistrationCharges(null, patient.getId());
+    }
+
+    @Transactional
+    public Long payRegistrationCharge(Long chargeId, Integer payType, LoginUser user) {
+        Patient patient = currentPatient(user);
+        Charge charge = chargeMapper.selectById(chargeId);
+        if (charge == null || !patient.getId().equals(charge.getPatientId())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "挂号费收费单不存在或不属于当前就诊人");
+        }
+        return chargeService.collectRegistration(chargeId, payType, user, 2);
     }
 
     @Transactional
@@ -450,7 +471,9 @@ public class PatientPortalService {
 
     private BigDecimal presAmountOf(Prescription pres, Registration reg) {
         BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
-        BigDecimal regFee = reg == null || reg.getRegFee() == null ? BigDecimal.ZERO : reg.getRegFee();
+        BigDecimal regFee = reg == null || reg.getRegFee() == null
+                || chargeService.hasSeparatedRegistrationCharge(reg.getId())
+                ? BigDecimal.ZERO : reg.getRegFee();
         return presAmount.add(regFee);
     }
 
@@ -483,6 +506,7 @@ public class PatientPortalService {
             BigDecimal presAmount = pres.getTotalAmount() == null
                     ? BigDecimal.ZERO : pres.getTotalAmount();
             BigDecimal regFee = reg == null || reg.getRegFee() == null
+                    || chargeService.hasSeparatedRegistrationCharge(reg.getId())
                     ? BigDecimal.ZERO : reg.getRegFee();
             List<PortalPrescriptionItemVO> itemVOs = items.getOrDefault(pres.getId(), List.of())
                     .stream()

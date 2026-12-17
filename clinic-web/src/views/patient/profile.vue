@@ -90,6 +90,8 @@ async function load() {
       address: data?.address || '',
       allergyHistory: data?.allergyHistory || ''
     })
+  } catch {
+    info.value = info.value || {}
   } finally {
     loading.value = false
   }

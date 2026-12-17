@@ -8,15 +8,21 @@ const patientStore = usePatientStore()
 const card = ref(null)
 const qrImage = ref('')
 const loading = ref(false)
+const loadError = ref('')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     card.value = await experienceApi.card()
     qrImage.value = await QRCode.toDataURL(card.value.qrContent, {
       width: 360, margin: 1, color: { dark: '#123531', light: '#ffffff' },
       errorCorrectionLevel: 'M'
     })
+  } catch {
+    card.value = null
+    qrImage.value = ''
+    loadError.value = '电子就诊卡暂时无法加载，请稍后重试'
   } finally {
     loading.value = false
   }
@@ -44,8 +50,8 @@ onMounted(load)
         <button type="button" @click="printPage">打印卡片</button>
       </article>
     </div>
-    <el-empty v-if="!loading && !card" description="暂未获取到就诊卡">
-      <el-button type="primary" @click="patientStore.load()">重新加载</el-button>
+    <el-empty v-if="!loading && !card" :description="loadError || '暂未获取到就诊卡'">
+      <el-button type="primary" @click="load">重新加载</el-button>
     </el-empty>
   </section>
 </template>

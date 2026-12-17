@@ -105,6 +105,8 @@ async function load() {
   loading.value = true
   try {
     portal.value = (await hospitalApi.portal()) || portal.value
+  } catch {
+    portal.value = portal.value || {}
   } finally {
     loading.value = false
   }

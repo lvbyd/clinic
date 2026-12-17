@@ -10,6 +10,7 @@ const router = useRouter()
 const activeTab = ref('pending')
 const pending = ref([])
 const pendingExams = ref([])
+const pendingRegistrations = ref([])
 const prescriptions = ref([])
 const charges = ref([])
 const loading = ref(false)
@@ -29,6 +30,14 @@ const refunding = ref(false)
 const refundCharge = ref(null)
 const refundReason = ref('')
 const unifiedPending = computed(() => [
+  ...pendingRegistrations.value.map(item => ({
+    ...item,
+    chargeKind: 'registration',
+    displayName: '门诊挂号费',
+    displayNo: item.regNo,
+    displayAmount: Number(item.totalAmount),
+    displayTime: item.createTime
+  })),
   ...pending.value.map(item => ({ ...item, chargeKind: 'prescription', displayName: item.diagnosis, displayNo: item.presNo, displayAmount: Number(item.totalAmount) })),
   ...pendingExams.value.map(item => ({ ...item, chargeKind: 'exam', examOrderId: item.order.id, displayName: item.items.map(i => i.itemName).join('、'), displayNo: item.order.orderNo, displayAmount: Number(item.order.totalAmount), totalAmount: Number(item.order.totalAmount), fastingRequired: item.fastingRequired, displayTime: item.order.orderedTime }))
 ])
@@ -62,9 +71,18 @@ const REFUND_REQUEST_STATUS = {
 async function loadPending() {
   loading.value = true
   try {
-    const [prescriptions, exams] = await Promise.all([patientApi.pendingCharges(), examApi.mine()])
-    pending.value = prescriptions || []
-    pendingExams.value = (exams || []).filter(row => row.order.status === 1)
+    const [prescriptionResult, examResult, registrationResult] = await Promise.allSettled([
+      patientApi.pendingCharges(), examApi.mine(), patientApi.pendingRegistrationCharges()
+    ])
+    pending.value = prescriptionResult.status === 'fulfilled' ? prescriptionResult.value || [] : []
+    pendingExams.value = examResult.status === 'fulfilled'
+      ? (examResult.value || []).filter(row => row.order.status === 1) : []
+    pendingRegistrations.value = registrationResult.status === 'fulfilled'
+      ? registrationResult.value || [] : []
+  } catch {
+    pending.value = []
+    pendingExams.value = []
+    pendingRegistrations.value = []
   } finally {
     loading.value = false
   }
@@ -124,13 +142,16 @@ async function submitPay() {
     if (current.value.chargeKind === 'exam') {
       await examApi.paySelf(current.value.examOrderId, payType.value)
       ElMessage.success('检查费已缴纳，请到检验科检查')
+    } else if (current.value.chargeKind === 'registration') {
+      await patientApi.payRegistrationCharge(current.value.chargeId, payType.value)
+      ElMessage.success('挂号费已缴纳，到院后可以直接签到候诊')
     } else {
       await patientApi.pay({ presId: current.value.presId, payType: payType.value })
       ElMessage.success(`缴费成功，共 ¥${Number(current.value.totalAmount).toFixed(2)}，当前状态为待取药`)
     }
     payVisible.value = false
-    if (current.value.chargeKind !== 'exam') activeTab.value = 'all'
-    await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
+    if (current.value.chargeKind === 'prescription') activeTab.value = 'all'
+    await Promise.allSettled([loadPending(), loadPrescriptions(), loadCharges()])
   } finally {
     paying.value = false
   }
@@ -143,14 +164,16 @@ async function payAll() {
     for (const item of [...unifiedPending.value]) {
       try {
         if (item.chargeKind === 'exam') await examApi.paySelf(item.examOrderId, 2)
-        else await patientApi.pay({ presId: item.presId, payType: 2 })
+        else if (item.chargeKind === 'registration') {
+          await patientApi.payRegistrationCharge(item.chargeId, 2)
+        } else await patientApi.pay({ presId: item.presId, payType: 2 })
       } catch (error) {
         failures.push(`${item.displayName}：${error?.message || '缴费失败'}`)
       }
     }
     if (failures.length) ElMessage.error(`部分项目缴费失败：${failures.join('；')}`)
     else ElMessage.success('全部待缴费项目已缴清')
-    await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
+    await Promise.allSettled([loadPending(), loadPrescriptions(), loadCharges()])
   } finally { paying.value = false }
 }
 
@@ -217,12 +240,12 @@ watch(activeTab, (tab) => {
         </div>
         <el-empty v-if="!unifiedPending.length" description="没有待缴费项目" :image-size="80" />
         <div v-else class="pending-list">
-          <el-card v-for="pres in unifiedPending" :key="`${pres.chargeKind}-${pres.presId || pres.examOrderId}`" shadow="never" class="pending-card">
+          <el-card v-for="pres in unifiedPending" :key="`${pres.chargeKind}-${pres.chargeId || pres.presId || pres.examOrderId}`" shadow="never" class="pending-card">
             <div class="head">
               <div>
-                <span class="type-tag" :class="pres.chargeKind">{{ pres.chargeKind === 'exam' ? '检查' : '处方' }}</span>
+                <span class="type-tag" :class="pres.chargeKind">{{ pres.chargeKind === 'exam' ? '检查' : pres.chargeKind === 'registration' ? '挂号' : '处方' }}</span>
                 <strong>{{ pres.displayName }}</strong>
-                <span class="muted">{{ pres.chargeKind === 'exam' ? '检查单' : '处方号' }} {{ pres.displayNo }} · {{ pres.displayTime || pres.createTime }}</span>
+                <span class="muted">{{ pres.chargeKind === 'exam' ? '检查单' : pres.chargeKind === 'registration' ? '挂号单' : '处方号' }} {{ pres.displayNo }} · {{ pres.displayTime || pres.createTime }}</span>
               </div>
               <div class="money">¥{{ Number(pres.displayAmount).toFixed(2) }}</div>
             </div>
@@ -231,10 +254,11 @@ watch(activeTab, (tab) => {
                 {{ item.medicineName }} × {{ item.quantity }}
               </span>
             </div>
-            <div v-else class="items"><span v-if="pres.fastingRequired" class="item fasting">需空腹</span></div>
+            <div v-else-if="pres.chargeKind === 'exam'" class="items"><span v-if="pres.fastingRequired" class="item fasting">需空腹</span></div>
+            <div v-else class="items"><span class="item">挂号成功后即可缴纳，无须等待医生开方</span></div>
             <div class="foot">
               <span class="muted">
-                {{ pres.chargeKind === 'exam' ? (pres.fastingRequired ? '请空腹后到检验科检查' : '缴费后进入待检查') : `挂号费 ¥${Number(pres.regFee).toFixed(2)} + 药费 ¥${Number(pres.presAmount).toFixed(2)}` }}
+                {{ pres.chargeKind === 'exam' ? (pres.fastingRequired ? '请空腹后到检验科检查' : '缴费后进入待检查') : pres.chargeKind === 'registration' ? '缴清后可在就诊日到院签到候诊' : `药费 ¥${Number(pres.presAmount).toFixed(2)}` }}
               </span>
               <el-button type="primary" size="small" @click="openPay(pres)">立即缴费</el-button>
             </div>
@@ -472,7 +496,7 @@ watch(activeTab, (tab) => {
 </template>
 
 <style scoped>
-.pending-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;padding:14px 16px;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.pending-summary span{color:var(--ink-secondary);font-size:14px}.pending-summary strong{color:var(--patient-orange-deep);font-size:20px;font-variant-numeric:tabular-nums}.pending-summary .el-button{margin-left:auto}.type-tag{display:inline-flex;margin-right:8px;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:700}.type-tag.prescription{color:var(--accent);background:var(--accent-soft)}.type-tag.exam{color:#8e4a25;background:var(--warning-soft)}
+.pending-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;padding:14px 16px;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.pending-summary span{color:var(--ink-secondary);font-size:14px}.pending-summary strong{color:var(--patient-orange-deep);font-size:20px;font-variant-numeric:tabular-nums}.pending-summary .el-button{margin-left:auto}.type-tag{display:inline-flex;margin-right:8px;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:700}.type-tag.prescription{color:var(--accent);background:var(--accent-soft)}.type-tag.registration{color:#275f9f;background:#e8f1fc}.type-tag.exam{color:#8e4a25;background:var(--warning-soft)}
 .pending-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));

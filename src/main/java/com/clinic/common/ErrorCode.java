@@ -7,7 +7,8 @@ public enum ErrorCode {
     UNAUTHORIZED(401, "未登录或登录已过期"),
     FORBIDDEN(403, "无权限访问"),
     NOT_FOUND(404, "资源不存在"),
-    BIZ_ERROR(500, "业务异常"),
+    BIZ_ERROR(409, "业务冲突"),
+    INTERNAL_ERROR(500, "服务器内部错误"),
     LOGIN_FAILED(1001, "用户名或密码错误"),
     ACCOUNT_DISABLED(1002, "账号已停用");
 

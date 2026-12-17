@@ -216,40 +216,40 @@ INSERT IGNORE INTO symptom_rule (body_part, symptom, dept_id, advice, urgency, s
 SELECT v.body_part, v.symptom,
        (SELECT d.id FROM department d WHERE d.dept_code = v.dept_code LIMIT 1),
        v.advice, v.urgency, v.sort_no
-FROM (VALUES
- ROW('头部','头痛','NK','注意休息并监测血压；突发剧烈头痛、肢体无力或说话不清请立即就医','尽快',1),
- ROW('头部','头晕','NK','先坐下休息，避免驾车；伴晕厥、胸痛或单侧无力请立即就医','尽快',2),
- ROW('头部','失眠','NK','保持固定作息，睡前减少屏幕使用和咖啡因','普通',3),
- ROW('头部','意识不清','NK','请立即拨打 120，不要喂水或独自搬动患者','急症',4),
- ROW('全身','发热','NK','补充水分并监测体温；持续高热、精神差或幼童请尽快就医','尽快',5),
- ROW('全身','胸痛','NK','胸痛可能与心脏急症有关，请立即拨打 120 并停止活动','急症',6),
- ROW('全身','呼吸困难','NK','请立即拨打 120，保持坐位并解开过紧衣物','急症',7),
- ROW('全身','乏力','NK','保证饮水与睡眠；若伴胸闷、气促或黑便请尽快就医','普通',8),
- ROW('呼吸道','咳嗽','NK','多饮水、注意通风；咳嗽超过三周或伴咯血应尽快就医','普通',9),
- ROW('呼吸道','咽痛','NK','清淡饮食并观察体温；吞咽困难或张口受限需尽快就医','普通',10),
- ROW('呼吸道','鼻塞','NK','可使用生理盐水清洁鼻腔并保持室内湿度','普通',11),
- ROW('呼吸道','咳血','NK','保持安静并尽快就医；大量咯血或呼吸困难请拨打 120','急症',12),
- ROW('腹部','腹痛','WK','记录疼痛位置和是否伴呕吐；持续加重、拒按或黑便请尽快就医','尽快',13),
- ROW('腹部','腹泻','NK','少量多次补充水和电解质；血便、高热或明显脱水请尽快就医','普通',14),
- ROW('腹部','恶心呕吐','NK','暂停进食数小时后少量饮水；反复呕吐或呕血需尽快就医','尽快',15),
- ROW('腹部','便秘','NK','增加饮水和膳食纤维，适度活动；伴剧痛或停止排气排便需就医','普通',16),
- ROW('腰背部','腰痛','WK','避免久坐和搬重物；伴下肢麻木、大小便异常或外伤请尽快就医','普通',17),
- ROW('腰背部','背部麻木','WK','休息后观察；突发单侧麻木或无力请尽快就医','尽快',18),
- ROW('皮肤','皮疹','WK','避免抓挠，记录新接触食物或药物；伴气促、面唇肿胀请立即就医','普通',19),
- ROW('皮肤','瘙痒','WK','保持皮肤清洁湿润，避免热水烫洗；广泛风团伴呼吸困难请拨 120','普通',20),
- ROW('皮肤','红肿','WK','清洁局部并观察范围；红肿迅速扩大、伴发热应尽快就医','普通',21),
- ROW('眼耳','眼红','YK','停戴隐形眼镜，避免揉眼；视力下降或畏光明显请尽快就医','普通',22),
- ROW('眼耳','视物模糊','YK','停止驾车并休息；突发视力下降或视野缺损请立即就医','急症',23),
- ROW('眼耳','耳鸣','YK','减少噪声暴露和耳机使用；突发听力下降需尽快就医','普通',24),
- ROW('口腔','牙痛','KQK','保持口腔清洁，避免患侧咀嚼；伴面颊肿胀或张口受限请尽快就医','普通',25),
- ROW('口腔','牙龈出血','KQK','使用软毛牙刷并观察全身出血情况；出血不止需尽快就医','普通',26),
- ROW('骨骼关节','关节痛','KF','减少患处负重并可短期冷敷；红肿发热或不能活动请尽快就医','普通',27),
- ROW('骨骼关节','关节肿','KF','抬高患处并避免按摩；突然红肿热痛需尽快就医','尽快',28),
- ROW('骨骼关节','肌肉酸痛','KF','充分休息和补水，逐步恢复活动；伴尿色明显变深请就医','普通',29),
- ROW('泌尿生殖','尿频尿痛','NK','适量饮水，避免憋尿；发热、腰痛或血尿请尽快就医','普通',30),
- ROW('泌尿生殖','血尿','NK','避免剧烈活动并尽快就医；伴血块、尿量减少或头晕请急诊','尽快',31),
- ROW('其他','其他不适','QK','若症状持续或影响生活，建议挂号由医生评估','普通',32)
-) AS v(body_part,symptom,dept_code,advice,urgency,sort_no);
+FROM (
+ SELECT '头部' body_part,'头痛' symptom,'NK' dept_code,'注意休息并监测血压；突发剧烈头痛、肢体无力或说话不清请立即就医' advice,'尽快' urgency,1 sort_no
+ UNION ALL SELECT '头部','头晕','NK','先坐下休息，避免驾车；伴晕厥、胸痛或单侧无力请立即就医','尽快',2
+ UNION ALL SELECT '头部','失眠','NK','保持固定作息，睡前减少屏幕使用和咖啡因','普通',3
+ UNION ALL SELECT '头部','意识不清','NK','请立即拨打 120，不要喂水或独自搬动患者','急症',4
+ UNION ALL SELECT '全身','发热','NK','补充水分并监测体温；持续高热、精神差或幼童请尽快就医','尽快',5
+ UNION ALL SELECT '全身','胸痛','NK','胸痛可能与心脏急症有关，请立即拨打 120 并停止活动','急症',6
+ UNION ALL SELECT '全身','呼吸困难','NK','请立即拨打 120，保持坐位并解开过紧衣物','急症',7
+ UNION ALL SELECT '全身','乏力','NK','保证饮水与睡眠；若伴胸闷、气促或黑便请尽快就医','普通',8
+ UNION ALL SELECT '呼吸道','咳嗽','NK','多饮水、注意通风；咳嗽超过三周或伴咯血应尽快就医','普通',9
+ UNION ALL SELECT '呼吸道','咽痛','NK','清淡饮食并观察体温；吞咽困难或张口受限需尽快就医','普通',10
+ UNION ALL SELECT '呼吸道','鼻塞','NK','可使用生理盐水清洁鼻腔并保持室内湿度','普通',11
+ UNION ALL SELECT '呼吸道','咳血','NK','保持安静并尽快就医；大量咯血或呼吸困难请拨打 120','急症',12
+ UNION ALL SELECT '腹部','腹痛','WK','记录疼痛位置和是否伴呕吐；持续加重、拒按或黑便请尽快就医','尽快',13
+ UNION ALL SELECT '腹部','腹泻','NK','少量多次补充水和电解质；血便、高热或明显脱水请尽快就医','普通',14
+ UNION ALL SELECT '腹部','恶心呕吐','NK','暂停进食数小时后少量饮水；反复呕吐或呕血需尽快就医','尽快',15
+ UNION ALL SELECT '腹部','便秘','NK','增加饮水和膳食纤维，适度活动；伴剧痛或停止排气排便需就医','普通',16
+ UNION ALL SELECT '腰背部','腰痛','WK','避免久坐和搬重物；伴下肢麻木、大小便异常或外伤请尽快就医','普通',17
+ UNION ALL SELECT '腰背部','背部麻木','WK','休息后观察；突发单侧麻木或无力请尽快就医','尽快',18
+ UNION ALL SELECT '皮肤','皮疹','WK','避免抓挠，记录新接触食物或药物；伴气促、面唇肿胀请立即就医','普通',19
+ UNION ALL SELECT '皮肤','瘙痒','WK','保持皮肤清洁湿润，避免热水烫洗；广泛风团伴呼吸困难请拨 120','普通',20
+ UNION ALL SELECT '皮肤','红肿','WK','清洁局部并观察范围；红肿迅速扩大、伴发热应尽快就医','普通',21
+ UNION ALL SELECT '眼耳','眼红','YK','停戴隐形眼镜，避免揉眼；视力下降或畏光明显请尽快就医','普通',22
+ UNION ALL SELECT '眼耳','视物模糊','YK','停止驾车并休息；突发视力下降或视野缺损请立即就医','急症',23
+ UNION ALL SELECT '眼耳','耳鸣','YK','减少噪声暴露和耳机使用；突发听力下降需尽快就医','普通',24
+ UNION ALL SELECT '口腔','牙痛','KQK','保持口腔清洁，避免患侧咀嚼；伴面颊肿胀或张口受限请尽快就医','普通',25
+ UNION ALL SELECT '口腔','牙龈出血','KQK','使用软毛牙刷并观察全身出血情况；出血不止需尽快就医','普通',26
+ UNION ALL SELECT '骨骼关节','关节痛','KF','减少患处负重并可短期冷敷；红肿发热或不能活动请尽快就医','普通',27
+ UNION ALL SELECT '骨骼关节','关节肿','KF','抬高患处并避免按摩；突然红肿热痛需尽快就医','尽快',28
+ UNION ALL SELECT '骨骼关节','肌肉酸痛','KF','充分休息和补水，逐步恢复活动；伴尿色明显变深请就医','普通',29
+ UNION ALL SELECT '泌尿生殖','尿频尿痛','NK','适量饮水，避免憋尿；发热、腰痛或血尿请尽快就医','普通',30
+ UNION ALL SELECT '泌尿生殖','血尿','NK','避免剧烈活动并尽快就医；伴血块、尿量减少或头晕请急诊','尽快',31
+ UNION ALL SELECT '其他','其他不适','QK','若症状持续或影响生活，建议挂号由医生评估','普通',32
+) v;
 
 INSERT IGNORE INTO doctor_favorite (user_id, doctor_id)
 SELECT u.id, e.id FROM sys_user u
@@ -260,6 +260,16 @@ WHERE u.username = '13900000001';
 INSERT IGNORE INTO patient (name, gender, birthday, id_card, phone, address, allergy_history, deleted)
 VALUES ('陈建华', 1, '1958-06-18', '330102195806180031', '13900000011', '杭州市上城区解放路 12 号', NULL, 0),
        ('周秀梅', 2, '1960-09-08', '330102196009080042', '13900000012', '杭州市上城区解放路 12 号', NULL, 0);
+INSERT IGNORE INTO sys_user(username,password,real_name,phone,role_id,status,create_by,deleted)
+SELECT p.phone,'$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
+       p.name,p.phone,r.id,1,'m13',0
+FROM patient p JOIN sys_role r ON r.role_code='patient'
+WHERE p.phone='13900000001' AND NOT EXISTS (
+    SELECT 1 FROM sys_user u WHERE u.username=p.phone
+);
+UPDATE patient p JOIN sys_user u ON u.username=p.phone
+SET p.user_id=u.id
+WHERE p.phone='13900000001' AND p.user_id IS NULL;
 SET @patient_account = (SELECT id FROM sys_user WHERE username='13900000001' LIMIT 1);
 SET @own_patient = (SELECT id FROM patient WHERE user_id=@patient_account ORDER BY id LIMIT 1);
 SET @father_patient = (SELECT id FROM patient WHERE id_card='330102195806180031' LIMIT 1);

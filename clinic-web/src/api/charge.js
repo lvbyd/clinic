@@ -2,6 +2,10 @@ import request from '../utils/request'
 
 export const chargeApi = {
   pendingPage: (params, config = {}) => request.get('/charge/pending/page', { params, ...config }),
+  pendingRegistrations: (params = {}, config = {}) =>
+    request.get('/charge/pending-registrations', { params, ...config }),
+  collectRegistration: (id, payType = 1) =>
+    request.post(`/charge/registration-charges/${id}/pay`, null, { params: { payType } }),
   collect: (data) => request.post('/charge/collect', data),
   page: (params) => request.get('/charge/page', { params }),
   refund: (id, reason) => request.post(`/charge/${id}/refund`, null, { params: { reason } }),

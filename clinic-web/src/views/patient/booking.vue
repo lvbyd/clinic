@@ -5,6 +5,7 @@ import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
+import { disablePastDate, isSlotExpired, localDateKey } from '../../utils/schedule'
 import bookingPhoto from '../../assets/images/generated/booking.jpg'
 
 const router = useRouter()
@@ -20,6 +21,10 @@ const submitting = ref(false)
 const picked = ref(null)
 const favorites = ref([])
 const myDoctorsOnly = ref(false)
+const favoritesAvailable = ref(true)
+const departmentError = ref('')
+const scheduleError = ref('')
+const findingRecent = ref(false)
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
 const visibleDoctors = computed(() => myDoctorsOnly.value
@@ -33,11 +38,17 @@ function today() {
 }
 
 async function loadDepartments() {
-  departments.value = (await patientApi.departments()) || []
-  if (!deptId.value && departments.value.length) {
-    const preferred = departments.value.find(item => item.name === route.query.deptName)
-      || departments.value.find(item => String(item.id) === String(route.query.deptId))
-    deptId.value = (preferred || departments.value[0]).id
+  departmentError.value = ''
+  try {
+    departments.value = (await patientApi.departments()) || []
+    if (!deptId.value && departments.value.length) {
+      const preferred = departments.value.find(item => item.name === route.query.deptName)
+        || departments.value.find(item => String(item.id) === String(route.query.deptId))
+      deptId.value = (preferred || departments.value[0]).id
+    }
+  } catch {
+    departments.value = []
+    departmentError.value = '暂无法加载科室，请稍后重试'
   }
 }
 
@@ -47,6 +58,7 @@ async function loadSchedules() {
     return
   }
   loading.value = true
+  scheduleError.value = ''
   try {
     const rows = (await patientApi.schedules({ deptId: deptId.value, date: date.value })) || []
     doctors.value = route.query.doctorName
@@ -54,12 +66,19 @@ async function loadSchedules() {
         Number(right.doctorName === route.query.doctorName) -
         Number(left.doctorName === route.query.doctorName))
       : rows
+  } catch {
+    doctors.value = []
+    scheduleError.value = '暂无法加载号源，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
 function choose(doctor, slot) {
+  if (isSlotExpired(date.value, slot.timeSlot)) {
+    ElMessage.warning('该时段已经结束，请选择其他时段')
+    return
+  }
   picked.value = { doctor, slot }
 }
 
@@ -89,12 +108,57 @@ function isFavorite(doctorId) {
 }
 
 async function toggleFavorite(doctor) {
-  if (isFavorite(doctor.doctorId)) {
-    await experienceApi.unfavorite(doctor.doctorId)
-  } else {
-    await experienceApi.favorite(doctor.doctorId)
+  try {
+    if (isFavorite(doctor.doctorId)) {
+      await experienceApi.unfavorite(doctor.doctorId)
+    } else {
+      await experienceApi.favorite(doctor.doctorId)
+    }
+    favorites.value = await experienceApi.favorites()
+  } catch {
+    // 收藏失败不影响选科室和挂号主流程
   }
-  favorites.value = await experienceApi.favorites()
+}
+
+async function loadFavorites() {
+  try {
+    favorites.value = await experienceApi.favorites({ silent: true })
+    favoritesAvailable.value = true
+  } catch {
+    favorites.value = []
+    myDoctorsOnly.value = false
+    favoritesAvailable.value = false
+  }
+}
+
+async function jumpToNearestAvailable() {
+  if (!deptId.value || findingRecent.value) return
+  findingRecent.value = true
+  try {
+    const today = new Date()
+    for (let offset = 0; offset < 14; offset++) {
+      const target = new Date(today)
+      target.setDate(today.getDate() + offset)
+      const targetKey = localDateKey(target)
+      try {
+        const rows = await patientApi.schedules({ deptId: deptId.value, date: targetKey })
+        const available = rows.some(row => row.slots?.some(slot =>
+          slot.status === 1 && slot.remainNum > 0 && !isSlotExpired(targetKey, slot.timeSlot)
+        ))
+        if (available) {
+          date.value = targetKey
+          picked.value = null
+          ElMessage.success(`已为您跳到最近有号日期：${targetKey}`)
+          return
+        }
+      } catch {
+        // 单个日期失败时继续寻找下一个有号日期
+      }
+    }
+    ElMessage.info('该科室未来 14 天暂时没有可预约号源')
+  } finally {
+    findingRecent.value = false
+  }
 }
 
 watch([deptId, date], () => {
@@ -103,8 +167,12 @@ watch([deptId, date], () => {
 })
 
 onMounted(async () => {
-  favorites.value = await experienceApi.favorites()
+  const favoritesTask = loadFavorites()
   await loadDepartments()
+  if (departmentError.value) {
+    await favoritesTask
+    return
+  }
   if (route.query.doctorName && deptId.value) {
     let located = false
     for (let offset = 0; offset < 7 && !located; offset++) {
@@ -123,6 +191,7 @@ onMounted(async () => {
     }
   }
   await loadSchedules()
+  await favoritesTask
 })
 </script>
 
@@ -143,13 +212,19 @@ onMounted(async () => {
         <template #header>
           <div class="card-head">
             <span>选择科室与号源</span>
-            <el-button :type="myDoctorsOnly ? 'primary' : 'default'" plain @click="myDoctorsOnly = !myDoctorsOnly">
+            <el-button
+              v-if="favoritesAvailable"
+              :type="myDoctorsOnly ? 'primary' : 'default'"
+              plain
+              @click="myDoctorsOnly = !myDoctorsOnly"
+            >
               {{ myDoctorsOnly ? '正在看：我的医生' : '只看我的医生' }}
             </el-button>
             <el-date-picker
               v-model="date"
               type="date"
               value-format="YYYY-MM-DD"
+              :disabled-date="disablePastDate"
               :clearable="false"
               style="width: 150px"
             />
@@ -174,6 +249,7 @@ onMounted(async () => {
           <div v-for="doctor in visibleDoctors" :key="doctor.doctorId" class="doctor-card">
             <div class="doctor-head">
               <button
+                v-if="favoritesAvailable"
                 type="button"
                 class="favorite-star"
                 :class="{ active: isFavorite(doctor.doctorId) }"
@@ -193,7 +269,7 @@ onMounted(async () => {
                 :key="s.id"
                 size="small"
                 :type="isPicked(s) ? 'primary' : 'default'"
-                :disabled="s.status !== 1 || s.remainNum === 0"
+                :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
                 @click="choose(doctor, s)"
               >
                 {{ s.timeSlot }}（余 {{ s.remainNum }}）
@@ -201,10 +277,36 @@ onMounted(async () => {
             </div>
           </div>
           <el-empty
-            v-if="!loading && !visibleDoctors.length"
-            :description="`${selectedDept?.name || ''} 该日暂无号源`"
+            v-if="!loading && (!departments.length || !visibleDoctors.length)"
+            :description="departmentError || scheduleError || `${selectedDept?.name || ''} 该日暂无号源`"
             :image-size="70"
-          />
+          >
+            <el-button
+              v-if="departmentError"
+              type="primary"
+              @click="loadDepartments().then(() => deptId && loadSchedules())"
+            >
+              重新加载
+            </el-button>
+            <el-button v-else-if="scheduleError" type="primary" @click="loadSchedules">
+              重新加载
+            </el-button>
+            <el-button
+              v-else-if="favoritesAvailable && myDoctorsOnly && doctors.length"
+              type="primary"
+              @click="myDoctorsOnly = false"
+            >
+              查看同科室其他医生
+            </el-button>
+            <el-button
+              v-else
+              type="primary"
+              :loading="findingRecent"
+              @click="jumpToNearestAvailable"
+            >
+              跳到最近有号日期
+            </el-button>
+          </el-empty>
         </div>
       </el-card>
     </div>

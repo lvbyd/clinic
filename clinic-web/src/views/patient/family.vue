@@ -7,6 +7,7 @@ import { usePatientStore } from '../../store/patient'
 const patientStore = usePatientStore()
 const open = ref(false)
 const submitting = ref(false)
+const loadError = ref('')
 const formRef = ref()
 const form = reactive({
   name: '', gender: 1, birthday: '', idCard: '', phone: '', relation: '父亲'
@@ -26,7 +27,12 @@ const rules = {
 const full = computed(() => patientStore.family.length >= 5)
 
 async function load() {
-  await patientStore.load()
+  loadError.value = ''
+  try {
+    await patientStore.load()
+  } catch {
+    loadError.value = '暂无法读取就诊人，请检查网络后重试'
+  }
 }
 
 function openForm() {
@@ -89,6 +95,16 @@ onMounted(load)
       :closable="false"
       show-icon
     />
+    <el-alert
+      v-if="loadError"
+      :title="loadError"
+      type="error"
+      :closable="false"
+      show-icon
+      class="load-error"
+    >
+      <template #default><el-button type="primary" plain @click="load">重新加载</el-button></template>
+    </el-alert>
     <div class="family-grid">
       <article v-for="item in patientStore.family" :key="item.id" class="person-card">
         <div class="person-top">
@@ -163,6 +179,7 @@ h1 { margin: 4px 0 8px; color: var(--patient-ink); font: 700 36px/1.15 var(--pat
 .eyebrow { margin: 0; color: var(--patient-teal); font-size: 12px; font-weight: 800; letter-spacing: .16em; }
 .feature-head p:last-child { max-width: 650px; margin: 0; color: var(--patient-muted); }
 .family-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-top: 20px; }
+.load-error { margin-top: 16px; }
 .person-card { padding: 22px; background: var(--patient-paper); border: 1px solid var(--patient-line); border-radius: 16px; }
 .person-top { display: flex; align-items: center; gap: 13px; }
 .person-avatar { display: grid; width: 48px; height: 48px; flex: 0 0 auto; place-items: center; color: #fff; background: var(--patient-teal); border-radius: 50%; font-weight: 800; }

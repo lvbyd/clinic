@@ -231,10 +231,11 @@ public class PatientExperienceService {
             throw new BizException(ErrorCode.BIZ_ERROR, "仅就诊日当天可以签到");
         }
         Integer paid = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM charge WHERE reg_id=? AND pay_status=2 AND deleted=0
+                SELECT COUNT(*) FROM charge
+                WHERE reg_id=? AND pay_status=2 AND reg_fee>0 AND deleted=0
                 """, Integer.class, registrationId);
         if (paid == null || paid == 0) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "挂号费用缴清后才能签到");
+            throw new BizException(ErrorCode.BIZ_ERROR, "请先缴纳挂号费，缴费后即可到院签到");
         }
         boolean missed = asInt(reg.get("callStatus")) == 2;
         Long doctorId = asLong(reg.get("doctorId"));
@@ -410,8 +411,8 @@ public class PatientExperienceService {
     public List<Map<String, Object>> favorites(LoginUser user) {
         return jdbc.queryForList("""
                 SELECT e.id doctorId,e.name doctorName,e.title,e.specialty,d.id deptId,d.dept_name deptName,
-                       (SELECT COUNT(*) FROM schedule s WHERE s.doctor_id=e.id AND s.work_date BETWEEN CURDATE()
-                        AND DATE_ADD(CURDATE(),INTERVAL 6 DAY) AND s.status=1 AND s.remaining_slots>0) availableDays
+                       (SELECT COUNT(DISTINCT s.work_date) FROM schedule s WHERE s.doctor_id=e.id AND s.work_date BETWEEN CURDATE()
+                        AND DATE_ADD(CURDATE(),INTERVAL 6 DAY) AND s.status=1 AND s.remain_num>0) availableDays
                 FROM doctor_favorite f JOIN employee e ON e.id=f.doctor_id JOIN department d ON d.id=e.dept_id
                 WHERE f.user_id=? AND f.deleted=0 ORDER BY f.create_time DESC
                 """, user.getId());
@@ -697,7 +698,10 @@ public class PatientExperienceService {
                 FROM symptom_rule r LEFT JOIN department d ON d.id=r.dept_id
                 WHERE r.status=1 AND r.symptom IN (""" + placeholders + ") ORDER BY r.sort_no",
                 symptoms.toArray());
-        if (rules.isEmpty()) throw new BizException(ErrorCode.BIZ_ERROR, "暂未匹配到相关症状，请直接咨询分诊台");
+        if (rules.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_ERROR,
+                    "未匹配到可自查的症状，请核对选择或到门诊分诊台由护士协助判断");
+        }
         boolean emergency = rules.stream().anyMatch(r -> "急症".equals(r.get("urgency")));
         Map<Long, Map<String, Object>> departments = new LinkedHashMap<>();
         for (Map<String, Object> rule : rules) {

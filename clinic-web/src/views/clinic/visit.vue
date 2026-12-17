@@ -218,8 +218,6 @@ onMounted(async () => {
 
 <template>
   <div v-loading="loading" class="visit-page">
-    <el-page-header content="接诊详情" @back="router.push('/clinic/queue')" />
-
     <el-card v-if="reg" shadow="never" class="patient-card">
       <div class="patient-head">
         <div class="patient-identity">

@@ -18,11 +18,14 @@ import com.clinic.module.schedule.dto.SlotVO;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -250,6 +253,13 @@ public class ScheduleService {
             if (entity.getRemainNum() <= 0 || entity.getStatus() == 2) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "该号源已挂满");
             }
+            LocalDate today = LocalDate.now();
+            if (entity.getWorkDate().isBefore(today)) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "不能挂过去的号，请选择今天或之后的号源");
+            }
+            if (entity.getWorkDate().equals(today) && slotEnded(entity.getTimeSlot(), LocalDateTime.now())) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "该时段已经结束，请选择其他时段");
+            }
             entity.setRemainNum(entity.getRemainNum() - 1);
             if (entity.getRemainNum() == 0) {
                 entity.setStatus(2);
@@ -260,6 +270,23 @@ public class ScheduleService {
             }
         }
         throw new BizException(ErrorCode.BIZ_ERROR, "号源紧张，请稍后重试");
+    }
+
+    private boolean slotEnded(String timeSlot, LocalDateTime now) {
+        if (!StringUtils.hasText(timeSlot)) {
+            return false;
+        }
+        String endText = timeSlot.trim();
+        int separator = endText.indexOf('-');
+        if (separator >= 0) {
+            endText = endText.substring(separator + 1);
+        }
+        try {
+            return !LocalTime.parse(endText.trim()).isAfter(now.toLocalTime());
+        } catch (RuntimeException ex) {
+            // 非标准时段（如历史演示数据）不由时间规则误拦截，仍由号源状态控制。
+            return false;
+        }
     }
 
     @Transactional
@@ -284,6 +311,77 @@ public class ScheduleService {
         return mapper.selectCount(Wrappers.<Schedule>lambdaQuery()
                 .eq(Schedule::getDoctorId, doctorId)
                 .eq(Schedule::getWorkDate, date));
+    }
+
+    /**
+     * 按每位医生最近的排班配置补齐未来 14 个自然日中缺失的日期。
+     * 已存在的日期/时段不更新，保护管理员调整和既有挂号。
+     */
+    @Transactional
+    public Map<String, Object> renewFutureSchedules() {
+        LocalDate today = LocalDate.now();
+        LocalDate end = today.plusDays(13);
+        List<Employee> doctors = employeeMapper.selectList(Wrappers.<Employee>lambdaQuery()
+                .eq(Employee::getEmpType, 1)
+                .eq(Employee::getStatus, 1)
+                .orderByAsc(Employee::getId));
+        int created = 0;
+        int skipped = 0;
+        for (Employee doctor : doctors) {
+            List<Schedule> history = mapper.selectList(Wrappers.<Schedule>lambdaQuery()
+                    .eq(Schedule::getDoctorId, doctor.getId())
+                    .orderByDesc(Schedule::getId));
+            Map<String, Schedule> templates = new LinkedHashMap<>();
+            for (Schedule item : history) {
+                if (StringUtils.hasText(item.getTimeSlot())) {
+                    templates.putIfAbsent(item.getTimeSlot(), item);
+                }
+            }
+            if (templates.isEmpty()) {
+                templates.put("08:00-09:00", defaultSchedule(doctor, "08:00-09:00"));
+                templates.put("09:00-10:00", defaultSchedule(doctor, "09:00-10:00"));
+                templates.put("14:00-15:00", defaultSchedule(doctor, "14:00-15:00"));
+            }
+            for (LocalDate date = today; !date.isAfter(end); date = date.plusDays(1)) {
+                for (Schedule template : templates.values()) {
+                    if (exists(doctor.getId(), date, template.getTimeSlot(), null)) {
+                        skipped++;
+                        continue;
+                    }
+                    Schedule entity = new Schedule();
+                    entity.setDoctorId(doctor.getId());
+                    entity.setDeptId(doctor.getDeptId());
+                    entity.setWorkDate(date);
+                    entity.setTimeSlot(template.getTimeSlot());
+                    entity.setTotalNum(Math.max(1, template.getTotalNum()));
+                    entity.setRemainNum(Math.max(1, template.getTotalNum()));
+                    entity.setRegFee(template.getRegFee() == null
+                            ? feeOf(null, doctor) : template.getRegFee());
+                    entity.setVersion(0);
+                    entity.setStatus(1);
+                    try {
+                        mapper.insert(entity);
+                        created++;
+                    } catch (DuplicateKeyException concurrentInsert) {
+                        skipped++;
+                    }
+                }
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("created", created);
+        result.put("skipped", skipped);
+        result.put("startDate", today);
+        result.put("endDate", end);
+        return result;
+    }
+
+    private Schedule defaultSchedule(Employee doctor, String timeSlot) {
+        Schedule template = new Schedule();
+        template.setTimeSlot(timeSlot);
+        template.setTotalNum(10);
+        template.setRegFee(feeOf(null, doctor));
+        return template;
     }
 
     private boolean exists(Long doctorId, LocalDate workDate, String timeSlot, Long excludeId) {        var wrapper = Wrappers.<Schedule>lambdaQuery()

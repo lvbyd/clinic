@@ -1,21 +1,34 @@
 <script setup>
 import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { experienceApi } from '../../api/experience'
 
 const route = useRoute()
-const router = useRouter()
 const article = ref(null)
-onMounted(async () => { article.value = await experienceApi.article(route.params.id) })
+const loadFailed = ref(false)
+async function load() {
+  loadFailed.value = false
+  try {
+    article.value = await experienceApi.article(route.params.id)
+  } catch {
+    article.value = null
+    loadFailed.value = true
+  }
+}
+onMounted(load)
 </script>
 
 <template>
   <article v-if="article" class="article-page">
-    <el-button @click="router.back()">← 返回科普列表</el-button>
     <header><span>健康科普</span><h1>{{ article.title }}</h1><p>{{ article.summary }}</p><time>{{ String(article.publishTime).slice(0, 10) }}</time></header>
     <div class="content">{{ article.content }}</div>
     <aside>本文用于健康知识普及，仅供参考，不能替代医生面诊和个体化医疗建议。</aside>
   </article>
+  <div v-else class="article-page">
+    <el-empty :description="loadFailed ? '科普文章暂时无法加载' : '正在加载科普文章'">
+      <el-button type="primary" @click="load">重新加载</el-button>
+    </el-empty>
+  </div>
 </template>
 
 <style scoped>

@@ -17,6 +17,7 @@ router.beforeEach(async (to) => {
   }
 
   if (!store.user) {
+    const target = to.fullPath
     try {
       await store.fetchMe()
       registerMenuRoutes(store.menus)
@@ -24,7 +25,8 @@ router.beforeEach(async (to) => {
       store.reset()
       return { path: '/login' }
     }
-    return { path: to.fullPath, replace: true }
+    const resolved = router.resolve(target)
+    return { path: resolved.name === 'CatchAll' ? '/404' : target, replace: true }
   }
 
   if (store.isPatient && to.path === '/dashboard') {
@@ -36,5 +38,9 @@ router.beforeEach(async (to) => {
   }
 
   registerMenuRoutes(store.menus)
+  if (to.name === 'CatchAll') {
+    const resolved = router.resolve(to.fullPath)
+    return { path: resolved.name === 'CatchAll' ? '/404' : to.fullPath, replace: true }
+  }
   return true
 })

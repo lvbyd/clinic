@@ -351,7 +351,7 @@ public class ClinicService {
                 .eq(Employee::getUserId, user.getId())
                 .last("LIMIT 1"));
         if (self == null) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "当前账号未绑定医生档案，请联系管理员");
+            throw new BizException(ErrorCode.FORBIDDEN, "当前账号未绑定医生档案，请联系管理员");
         }
         return self.getId();
     }
