@@ -68,7 +68,7 @@ function lineOption(labels, values, name) {
         smooth: true,
         symbolSize: 6,
         data: values,
-        itemStyle: { color: '#0f766e' },
+        itemStyle: { color: '#1677ff' },
         areaStyle: { color: 'rgba(15,118,110,0.1)' }
       }
     ]
@@ -100,7 +100,7 @@ function barOption(labels, values, name, money = false) {
         type: 'bar',
         barMaxWidth: 36,
         data: values,
-        itemStyle: { color: '#0f766e', borderRadius: [4, 4, 0, 0] }
+        itemStyle: { color: '#1677ff', borderRadius: [4, 4, 0, 0] }
       }
     ]
   }
@@ -146,7 +146,7 @@ function hBarOption(data) {
         type: 'bar',
         barMaxWidth: 18,
         data: data.map((d) => d.value),
-        itemStyle: { color: '#0f766e', borderRadius: [0, 4, 4, 0] }
+        itemStyle: { color: '#1677ff', borderRadius: [0, 4, 4, 0] }
       }
     ]
   }

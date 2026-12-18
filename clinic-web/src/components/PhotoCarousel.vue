@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
 }
 
 .carousel-arrow:hover {
-  background: rgba(20, 107, 97, 0.94);
+  background: rgba(22, 119, 255, 0.94);
   transform: translateY(-50%) scale(1.05);
 }
 

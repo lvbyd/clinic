@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { examApi } from '../../api/exam'
-import examinationPhoto from '../../assets/images/generated/examination.jpg'
+import examinationPhoto from '../../assets/illustrations/examination.webp'
 import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const tableRef = ref(), dialog = ref(false), current = ref(null), loading = ref(false)
@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="exam-workbench">
     <div class="exam-strip">
-      <img :src="examinationPhoto" alt="检验师操作血液分析仪" width="1600" height="1066" loading="lazy" decoding="async" />
+      <img :src="examinationPhoto" alt="检查检验服务插画" width="1600" height="1066" loading="lazy" decoding="async" />
       <strong>待检查队列</strong>
     </div>
     <TablePage ref="tableRef" :fetch="fetchData" :show-status="false"
@@ -144,6 +144,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.exam-workbench{display:grid;gap:12px}.exam-strip{position:relative;height:96px;overflow:hidden;border-radius:var(--radius-card);background:var(--bg-surface);border:1px solid var(--line)}.exam-strip img{width:100%;height:100%;object-fit:cover;object-position:center 18%}.exam-strip strong{position:absolute;left:20px;bottom:18px;padding:6px 10px;color:#fff;background:rgba(8,42,38,.78);border-radius:999px;font-size:14px}.patient-name{display:block;color:var(--ink-primary);font-size:15px}.subline,.order-no{display:block;margin-top:3px;color:var(--ink-secondary);font-size:13px}.fasting{display:inline-flex;margin-top:5px;padding:2px 7px;color:#8e4a25;background:var(--warning-soft);border-radius:999px;font-size:12px;font-weight:700}.item-tags{display:flex;flex-wrap:wrap;gap:5px}.item-tags span{padding:3px 7px;color:var(--accent);background:var(--accent-soft);border-radius:999px;font-size:12px}.dialog-context{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px;color:var(--ink-secondary);font-size:13px}.dialog-context strong{color:var(--ink-primary);font-size:16px}.result-card{margin-top:12px;padding:16px;background:var(--bg-page);border:1px solid var(--line);border-radius:12px}.result-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px}.result-head strong{color:var(--ink-primary)}.result-head span{color:var(--ink-secondary);font-size:13px}.result-fields{display:grid;grid-template-columns:1.3fr .7fr .8fr;gap:10px}.result-fields :deep(.el-form-item){margin-bottom:10px}@media(max-width:680px){.exam-strip{height:80px}.result-fields{grid-template-columns:1fr}.dialog-context{flex-direction:column}}
+.exam-workbench{display:grid;gap:12px}.exam-strip{position:relative;height:96px;overflow:hidden;border-radius:var(--radius-card);background:var(--bg-surface);border:1px solid var(--line)}.exam-strip img{width:100%;height:100%;object-fit:cover;object-position:center 18%}.exam-strip strong{position:absolute;left:20px;bottom:18px;padding:6px 10px;color:#fff;background:rgba(7,39,91,.78);border-radius:999px;font-size:14px}.patient-name{display:block;color:var(--ink-primary);font-size:15px}.subline,.order-no{display:block;margin-top:3px;color:var(--ink-secondary);font-size:13px}.fasting{display:inline-flex;margin-top:5px;padding:2px 7px;color:#8e4a25;background:var(--warning-soft);border-radius:999px;font-size:12px;font-weight:700}.item-tags{display:flex;flex-wrap:wrap;gap:5px}.item-tags span{padding:3px 7px;color:var(--accent);background:var(--accent-soft);border-radius:999px;font-size:12px}.dialog-context{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px;color:var(--ink-secondary);font-size:13px}.dialog-context strong{color:var(--ink-primary);font-size:16px}.result-card{margin-top:12px;padding:16px;background:var(--bg-page);border:1px solid var(--line);border-radius:12px}.result-head{display:flex;justify-content:space-between;gap:12px;margin-bottom:12px}.result-head strong{color:var(--ink-primary)}.result-head span{color:var(--ink-secondary);font-size:13px}.result-fields{display:grid;grid-template-columns:1.3fr .7fr .8fr;gap:10px}.result-fields :deep(.el-form-item){margin-bottom:10px}@media(max-width:680px){.exam-strip{height:80px}.result-fields{grid-template-columns:1fr}.dialog-context{flex-direction:column}}
 .workbench-tabs{display:flex;gap:4px}.workbench-tabs button{min-height:38px;padding:0 12px;color:var(--ink-secondary);background:transparent;border:0;border-radius:8px;cursor:pointer;font:inherit}.workbench-tabs button.active{color:var(--accent);background:var(--accent-soft);font-weight:700}.workbench-tabs b{display:inline-grid;min-width:20px;height:20px;margin-left:4px;color:#fff;background:var(--accent);border-radius:999px;font-size:11px;place-items:center}.payment-note{color:#8e4a25;font-size:12px}
 </style>

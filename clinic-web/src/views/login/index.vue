@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
 import { resetPatientPassword } from '../../api/auth'
 import clinicEmblem from '../../assets/images/clinic-emblem.svg'
-import loginVisual from '../../assets/images/generated/care-team.jpg'
+import loginVisual from '../../assets/illustrations/login.webp'
 
 const store = useUserStore()
 const route = useRoute()
@@ -219,7 +219,7 @@ async function submitReset() {
       </section>
 
       <aside class="login-visual">
-        <img :src="loginVisual" alt="社区门诊医护人员" width="1600" height="1066" loading="eager" decoding="async" />
+        <img :src="loginVisual" alt="社区门诊在线医疗服务插画" width="1600" height="1066" loading="eager" decoding="async" />
         <div class="visual-overlay">
           <div class="visual-top">
             <span>社区卫生服务</span>
@@ -307,13 +307,13 @@ async function submitReset() {
   padding: 30px;
   overflow: auto;
   color: var(--patient-ink);
-  background: #edf0e8;
+  background: #eef4ff;
 }
 
 .page-orbit {
   position: fixed;
   pointer-events: none;
-  border: 1px solid rgba(20, 107, 97, 0.1);
+  border: 1px solid rgba(22, 119, 255, 0.1);
   border-radius: 50%;
 }
 
@@ -329,7 +329,7 @@ async function submitReset() {
   bottom: -170px;
   width: 400px;
   height: 400px;
-  border-color: rgba(212, 110, 76, 0.13);
+  border-color: rgba(22, 119, 255, 0.13);
 }
 
 .login-shell {
@@ -341,9 +341,9 @@ async function submitReset() {
   min-height: 710px;
   overflow: hidden;
   background: var(--patient-paper);
-  border: 1px solid rgba(20, 76, 68, 0.12);
+  border: 1px solid rgba(11, 61, 145, 0.12);
   border-radius: 28px;
-  box-shadow: 0 30px 90px rgba(20, 55, 50, 0.14);
+  box-shadow: 0 30px 90px rgba(11, 61, 145, 0.14);
 }
 
 .login-panel {
@@ -419,7 +419,7 @@ async function submitReset() {
   padding: 9px 13px;
   color: inherit;
   text-align: left;
-  background: #f2f4ee;
+  background: #f5f8fc;
   border: 1px solid #dde4dc;
   border-radius: 12px;
   cursor: pointer;
@@ -465,13 +465,13 @@ async function submitReset() {
 .login-form :deep(.el-input__wrapper) {
   min-height: 48px;
   padding-inline: 14px;
-  background: #fbfcf8;
+  background: #f8fbff;
   border-radius: 11px;
   box-shadow: 0 0 0 1px var(--patient-line) inset;
 }
 
 .login-form :deep(.el-input__wrapper.is-focus) {
-  box-shadow: 0 0 0 2px rgba(20, 107, 97, 0.28) inset;
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.28) inset;
 }
 
 .login-submit {
@@ -564,9 +564,9 @@ async function submitReset() {
   color: #fff;
   background: linear-gradient(
     180deg,
-    rgba(8, 43, 39, 0.78) 0%,
-    rgba(8, 43, 39, 0.62) 48%,
-    rgba(8, 43, 39, 0.8) 100%
+    rgba(7, 39, 91, 0.78) 0%,
+    rgba(7, 39, 91, 0.62) 48%,
+    rgba(7, 39, 91, 0.8) 100%
   );
 }
 
@@ -585,9 +585,20 @@ async function submitReset() {
 }
 
 .visual-top i {
-  color: #b5d1cc;
+  color: #cfe3ff;
   font-size: 11px;
   font-style: normal;
+}
+
+.login-visual .visual-top {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.visual-top > span,
+.visual-services strong {
+  white-space: nowrap;
 }
 
 .visual-copy {
@@ -607,7 +618,7 @@ async function submitReset() {
 .visual-copy p {
   max-width: 430px;
   margin: 18px 0 0;
-  color: #c2d7d3;
+  color: #d9eaff;
   font-size: 13px;
   line-height: 1.8;
 }
@@ -635,7 +646,7 @@ async function submitReset() {
 }
 
 .visual-services span {
-  color: #f1aa8d;
+  color: #9dccff;
   font-family: var(--patient-font-display);
   font-size: 10px;
 }
@@ -648,20 +659,20 @@ async function submitReset() {
 
 .visual-services small {
   margin-top: 4px;
-  color: #9fbbb6;
+  color: #c5dcfa;
   font-size: 11px;
 }
 
 .visual-foot {
   justify-content: flex-start;
-  color: #afc8c4;
+  color: #c8ddfb;
   font-size: 11px;
 }
 
 .status-dot {
   width: 7px;
   height: 7px;
-  background: #8fd6c3;
+  background: #80c8ff;
   border-radius: 50%;
   box-shadow: 0 0 0 5px rgba(143, 214, 195, 0.12);
 }
@@ -796,7 +807,7 @@ async function submitReset() {
 }
 
 .visual-overlay {
-  background: linear-gradient(90deg, rgba(8, 42, 38, 0.9) 0%, rgba(8, 42, 38, 0.72) 38%, rgba(8, 42, 38, 0.18) 72%, rgba(8, 42, 38, 0.05) 100%);
+  background: linear-gradient(90deg, rgba(7, 39, 91, 0.9) 0%, rgba(7, 39, 91, 0.72) 38%, rgba(7, 39, 91, 0.18) 72%, rgba(7, 39, 91, 0.05) 100%);
 }
 
 .visual-copy h2 {
@@ -942,7 +953,7 @@ async function submitReset() {
 
   .visual-overlay {
     padding: 18px 20px;
-    background: linear-gradient(90deg, rgba(8, 42, 38, 0.9), rgba(8, 42, 38, 0.55) 68%, rgba(8, 42, 38, 0.18));
+    background: linear-gradient(90deg, rgba(7, 39, 91, 0.9), rgba(7, 39, 91, 0.55) 68%, rgba(7, 39, 91, 0.18));
   }
 
   .visual-top,

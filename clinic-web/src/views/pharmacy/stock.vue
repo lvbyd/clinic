@@ -427,7 +427,7 @@ onMounted(loadSummary)
 
 .risk-pill.warning {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .risk-pill.normal,

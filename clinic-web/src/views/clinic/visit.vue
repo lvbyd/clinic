@@ -539,7 +539,7 @@ onMounted(async () => {
 
 .status-1 {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .status-2 {
@@ -650,7 +650,7 @@ onMounted(async () => {
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
-  box-shadow: 0 8px 20px rgba(24, 34, 36, 0.1);
+  box-shadow: 0 8px 20px rgba(11, 61, 145, 0.1);
   backdrop-filter: blur(10px);
 }
 

@@ -3,8 +3,13 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
-import serviceHallPhoto from '../../assets/images/generated/service-hall.jpg'
-import healthManagementPhoto from '../../assets/images/generated/health-management.jpg'
+import serviceHallPhoto from '../../assets/illustrations/home-hero.webp'
+import healthManagementPhoto from '../../assets/illustrations/health-management.webp'
+import articleChronic from '../../assets/illustrations/article-chronic.webp'
+import articleVaccine from '../../assets/illustrations/article-vaccine.webp'
+import articleDiet from '../../assets/illustrations/article-diet.webp'
+import articleExercise from '../../assets/illustrations/article-exercise.webp'
+import aiIllustration from '../../assets/illustrations/ai-assistant.webp'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
@@ -19,6 +24,15 @@ const recentLoading = ref(true)
 const summaryError = ref('')
 const recentError = ref('')
 const articles = ref([])
+const recommendedDoctors = ref([])
+function articleCover(item) {
+  const title = item?.title || ''
+  if (/高血压|糖尿病|慢病|指标/.test(title)) return articleChronic
+  if (/流感|疫苗|发热/.test(title)) return articleVaccine
+  if (/饮食|营养/.test(title)) return articleDiet
+  if (/腰痛|运动|保健/.test(title)) return articleExercise
+  return [articleChronic, articleVaccine, articleDiet, articleExercise][Number(item?.id || 0) % 4]
+}
 
 const REG_STATUS = {
   1: { text: '待接诊', tone: 'pending' },
@@ -91,8 +105,28 @@ async function loadArticles() {
   try { articles.value = (await experienceApi.articles()).slice(0, 3) } catch { articles.value = [] }
 }
 
+async function loadRecommendedDoctors() {
+  try {
+    const departments = (await patientApi.departments()) || []
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const date = localDateKey(tomorrow)
+    const results = await Promise.allSettled(departments.slice(0, 5).map(async department => {
+      const rows = await patientApi.schedules({ deptId: department.id, date })
+      const doctor = rows.find(row => row.slots?.some(slot => slot.status === 1 && slot.remainNum > 0))
+      return doctor ? { ...doctor, deptName: department.name, date } : null
+    }))
+    recommendedDoctors.value = results
+      .filter(result => result.status === 'fulfilled' && result.value)
+      .map(result => result.value)
+      .slice(0, 3)
+  } catch {
+    recommendedDoctors.value = []
+  }
+}
+
 onMounted(() => {
-  Promise.allSettled([loadSummary(), loadRecent(), loadArticles()])
+  Promise.allSettled([loadSummary(), loadRecent(), loadArticles(), loadRecommendedDoctors()])
 })
 
 const appointmentIsToday = computed(() => {
@@ -227,7 +261,7 @@ function recentStatus(record) {
 <template>
   <div class="patient-home">
     <section class="home-hero" aria-labelledby="home-title">
-      <img :src="serviceHallPhoto" alt="护士为老年患者指引" class="hero-image" width="1600" height="685" loading="eager" decoding="async" />
+      <img :src="serviceHallPhoto" alt="社区医疗在线挂号与健康管理插画" class="hero-image" width="1600" height="685" loading="eager" decoding="async" />
       <div class="hero-mask" aria-hidden="true" />
       <div class="hero-copy">
         <p class="hero-date">{{ todayLabel }}</p>
@@ -379,17 +413,19 @@ function recentStatus(record) {
         </article>
       </section>
 
-      <aside class="hospital-guide" aria-labelledby="guide-title">
-        <span class="guide-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24">
-            <path d="M5 20V8.5L12 4l7 4.5V20M8.5 20v-6h7v6M9 10.5h6M12 7.5v6" />
-          </svg>
-        </span>
-        <div>
-          <h2 id="guide-title">到院前先确认</h2>
-          <p>查看门诊时间、院区位置和最新服务调整，再安排出发。</p>
+      <aside class="doctor-recommendations" aria-labelledby="doctor-recommend-title">
+        <div class="recommend-head">
+          <h2 id="doctor-recommend-title">医生推荐</h2>
+          <RouterLink to="/patient/booking">更多医生 →</RouterLink>
         </div>
-        <RouterLink to="/patient/hospital" class="secondary-action">查看到院指引</RouterLink>
+        <div v-if="recommendedDoctors.length" class="recommend-list">
+          <article v-for="doctor in recommendedDoctors" :key="doctor.doctorId">
+            <span class="doctor-avatar">{{ doctor.doctorName.slice(0, 1) }}</span>
+            <div><strong>{{ doctor.doctorName }} <small>{{ doctor.title }}</small></strong><span>{{ doctor.deptName }} · {{ doctor.specialty || '常见病与健康管理' }}</span><em>明日可约</em></div>
+            <RouterLink :to="{ path: '/patient/booking', query: { deptName: doctor.deptName, doctorName: doctor.doctorName } }">预约</RouterLink>
+          </article>
+        </div>
+        <p v-else class="recommend-empty">明日排班更新中，可进入挂号页查看全部医生。</p>
       </aside>
     </div>
 
@@ -400,6 +436,7 @@ function recentStatus(record) {
         <strong>AI 健康助手</strong>
         <span>解读报告、查待缴费、说明药品用法，并帮你找到合适的科室。</span>
       </span>
+      <img class="ai-entry-image" :src="aiIllustration" alt="AI 健康助手插画" loading="lazy" decoding="async" />
       <b>开始咨询 →</b>
     </RouterLink>
 
@@ -417,7 +454,8 @@ function recentStatus(record) {
       <div class="section-heading"><h2>健康科普</h2><RouterLink to="/patient/hospital">查看全部科普 →</RouterLink></div>
       <div class="science-grid">
         <RouterLink v-for="item in articles" :key="item.id" :to="`/patient/article/${item.id}`">
-          <span>科普</span><h3>{{ item.title }}</h3><p>{{ item.summary }}</p><b>阅读全文 →</b>
+          <figure class="science-cover"><img :src="articleCover(item)" :alt="`${item.title}封面`" loading="lazy" decoding="async" /></figure>
+          <span>健康科普</span><h3>{{ item.title }}</h3><p>{{ item.summary }}</p><b>阅读全文 →</b>
         </RouterLink>
       </div>
     </section>
@@ -425,7 +463,7 @@ function recentStatus(record) {
     <section class="health-management-card" aria-labelledby="health-management-title">
       <img
         :src="healthManagementPhoto"
-        alt="护士为居民测量血压"
+        alt="社区慢病健康管理插画"
         width="1600"
         height="1066"
         loading="lazy"
@@ -446,35 +484,44 @@ function recentStatus(record) {
   padding-bottom: 12px;
 }
 
+.doctor-recommendations{margin-top:-20px;padding:22px;background:#fff;border:1px solid var(--patient-line);border-radius:12px;box-shadow:var(--shadow-card)}
+.recommend-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.recommend-head h2{margin:0;font-size:18px}.recommend-head a{color:var(--accent);font-size:13px;text-decoration:none}
+.recommend-list{display:grid}.recommend-list article{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--patient-line)}
+.recommend-list .doctor-avatar{display:grid;width:40px;height:40px;place-items:center;color:#0b5cad;background:#e8f1ff;border-radius:50%;font-weight:750}
+.recommend-list article>div{display:flex;min-width:0;flex-direction:column;gap:3px}.recommend-list strong{font-size:14px}.recommend-list strong small{color:var(--patient-muted);font-weight:500}.recommend-list span{overflow:hidden;color:var(--patient-muted);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.recommend-list em{color:#16794f;font-size:11px;font-style:normal}
+.recommend-list a{display:inline-flex;align-items:center;min-height:34px;padding:0 13px;color:var(--accent);text-decoration:none;border:1px solid var(--accent);border-radius:99px;font-size:13px;font-weight:700}
+.recommend-empty{margin:18px 0 0;color:var(--patient-muted);line-height:1.7}
 .health-services,.science-section { margin-top:28px; }
 .ai-entry-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 16px;
   align-items: center;
   margin-top: 28px;
   padding: 22px 24px;
   color: #fff;
   text-decoration: none;
-  background: linear-gradient(120deg, #123f3a, #0b7065);
+  background: linear-gradient(120deg, #0b5cad, #1677ff 55%, #22c3d6);
   border-radius: 17px;
-  box-shadow: 0 12px 28px rgba(18, 63, 58, 0.16);
+  box-shadow: 0 12px 28px rgba(11, 61, 145, 0.16);
 }
 .ai-entry-mark {
   display: grid;
   width: 52px;
   height: 52px;
   place-items: center;
-  color: #0d645c;
-  background: #f4fffc;
+  color: #0b5cad;
+  background: #fff;
   border-radius: 16px;
   font-weight: 850;
 }
 .ai-entry-copy { display: flex; min-width: 0; flex-direction: column; }
-.ai-entry-copy small { color: #a9ded6; font-size: 11px; font-weight: 750; letter-spacing: .08em; }
+.ai-entry-copy small { color: #cde8ff; font-size: 12px; font-weight: 750; }
 .ai-entry-copy strong { margin: 4px 0; font-size: 20px; }
-.ai-entry-copy span { color: #d9eeea; line-height: 1.6; }
+.ai-entry-copy span { color: #e4f2ff; line-height: 1.6; }
 .ai-entry-card > b { color: #fff; font-size: 14px; white-space: nowrap; }
+.ai-entry-image { display:block;width:126px;height:76px;object-fit:contain;border-radius:12px;background:rgba(255,255,255,.12) }
 .service-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
 .service-grid a,.science-grid a { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
 .service-grid span,.science-grid span { color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.1em; }
@@ -482,20 +529,24 @@ function recentStatus(record) {
 .service-grid p,.science-grid p { margin:0; color:var(--patient-muted); line-height:1.65; }
 .science-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
 .science-grid b { display:block; margin-top:14px; color:var(--patient-teal); font-size:13px; }
+.science-grid a { overflow:hidden;padding:0 }
+.science-grid a>span,.science-grid a>h3,.science-grid a>p,.science-grid a>b { margin-left:18px;margin-right:18px }
+.science-cover { height:150px;margin:0 0 15px;overflow:hidden;background:#e8f1ff }
+.science-cover img { display:block;width:100%;height:100%;object-fit:cover }
 :global(.patient-shell.is-elder) .health-services,
 :global(.patient-shell.is-elder) .science-section,
 :global(.patient-shell.is-elder) .ai-entry-card,
 :global(.patient-shell.is-elder) .home-lower { display:none; }
 :global(.patient-shell.is-elder) .quick-grid { grid-template-columns:repeat(2,1fr); }
-@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}}
+@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}.ai-entry-image{display:none}}
 
 .home-hero {
   position: relative;
-  height: 316px;
+  height: 300px;
   overflow: hidden;
   color: #fff;
-  background: #0d5049;
-  border-radius: 20px;
+  background: #0b3d91;
+  border-radius: 16px;
 }
 
 .hero-image,
@@ -514,7 +565,7 @@ function recentStatus(record) {
 .hero-mask {
   right: auto;
   width: min(62%, 780px);
-  background: linear-gradient(90deg, rgba(10, 58, 53, 0.84), rgba(10, 58, 53, 0.48) 70%, transparent);
+  background: linear-gradient(90deg, rgba(6, 50, 132, 0.82), rgba(22, 119, 255, 0.38) 62%, transparent);
 }
 
 .hero-copy {
@@ -530,7 +581,7 @@ function recentStatus(record) {
 
 .hero-date {
   margin: 0;
-  color: #c9ddd9;
+  color: #d8eaff;
   font-size: 13px;
   font-weight: 650;
 }
@@ -548,7 +599,7 @@ function recentStatus(record) {
 .hero-lead {
   max-width: 620px;
   margin: 12px 0 0;
-  color: #e1efec;
+  color: #e8f2ff;
   font-size: 14px;
   line-height: 1.65;
 }
@@ -571,7 +622,7 @@ function recentStatus(record) {
 }
 
 .next-step-card.is-pending {
-  border-color: #e5c4b3;
+  border-color: #cddffa;
 }
 
 .step-main {
@@ -586,7 +637,7 @@ function recentStatus(record) {
 }
 
 .is-pending .step-kicker {
-  color: var(--patient-orange-deep);
+  color: var(--accent);
 }
 
 .step-main h2 {
@@ -610,7 +661,7 @@ function recentStatus(record) {
 .pending-amount {
   display: block;
   margin-top: 4px;
-  color: var(--patient-orange-deep);
+  color: #0b3d91;
   font-size: 28px;
   font-variant-numeric: tabular-nums;
   font-weight: 750;
@@ -679,7 +730,7 @@ function recentStatus(record) {
   gap: 10px;
   min-height: 46px;
   padding: 0 18px;
-  border-radius: 9px;
+  border-radius: 999px;
   font: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -695,8 +746,8 @@ function recentStatus(record) {
 }
 
 .primary-action:hover {
-  background: var(--patient-teal-deep);
-  border-color: var(--patient-teal-deep);
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
   transform: translateY(-1px);
 }
 
@@ -819,7 +870,8 @@ function recentStatus(record) {
 }
 
 .quick-card:hover {
-  border-color: #9bbdb6;
+  border-color: #8fbaff;
+  box-shadow: var(--shadow-card);
   transform: translateY(-2px);
 }
 
@@ -828,7 +880,7 @@ function recentStatus(record) {
   width: 44px;
   height: 44px;
   background: var(--patient-teal-wash);
-  border-radius: 12px;
+  border-radius: 50%;
   place-items: center;
 }
 
@@ -930,7 +982,7 @@ function recentStatus(record) {
   align-items: center;
   min-height: 92px;
   padding: 14px 12px;
-  background: #f7f5ef;
+  background: #f5f8fc;
   border-radius: 12px;
 }
 
@@ -985,7 +1037,7 @@ function recentStatus(record) {
   gap: 18px;
   min-height: 92px;
   padding: 16px;
-  background: #f7f5ef;
+  background: #f5f8fc;
   border-radius: 12px;
 }
 
@@ -1006,7 +1058,7 @@ function recentStatus(record) {
   gap: 16px;
   min-height: 92px;
   padding: 16px;
-  background: #f7f5ef;
+  background: #f5f8fc;
   border-radius: 12px;
 }
 
@@ -1110,7 +1162,7 @@ function recentStatus(record) {
   align-items: flex-start;
   justify-content: center;
   padding: 28px 32px;
-  background: linear-gradient(90deg, rgba(255, 253, 248, 0.96), rgba(255, 253, 248, 0.78) 72%, transparent);
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.97), rgba(255, 255, 255, 0.8) 72%, transparent);
 }
 
 .health-management-copy > span {
@@ -1134,7 +1186,7 @@ function recentStatus(record) {
 
 .patient-home a:focus-visible,
 .patient-home button:focus-visible {
-  outline: 3px solid rgba(20, 107, 97, 0.34);
+  outline: 3px solid rgba(22, 119, 255, 0.34);
   outline-offset: 2px;
 }
 

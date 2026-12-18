@@ -80,7 +80,6 @@ onMounted(load)
   <section class="patient-feature family-page">
     <header class="feature-head">
       <div>
-        <p class="eyebrow">FAMILY CARE</p>
         <h1>就诊人管理</h1>
         <p>为本人和家人分别挂号、缴费与查看报告。切换就诊人后，全站只显示该成员的数据。</p>
       </div>

@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { experienceApi } from '../../api/experience'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const route = useRoute()
 const invoice = ref(null)
@@ -38,24 +39,24 @@ onMounted(load)
       <div class="total"><span>合计（大写）：{{ invoice.amountInChinese }}</span><b>¥ {{ Number(invoice.amount).toFixed(2) }}</b></div>
       <footer><div class="qr-placeholder"><span>电子票据<br>验真码</span></div><p>本票据由系统生成，可通过票据号码核验。电子票据与纸质票据具有同等效力。</p></footer>
     </article>
-    <el-empty v-else :description="loadFailed ? '电子票据暂时无法加载' : '正在加载电子票据'">
+    <AppEmptyState v-else :title="loadFailed ? '电子票据暂时无法加载' : '正在加载电子票据'" description="请稍后重试，或返回缴费记录查看其他收费单。">
       <el-button type="primary" @click="load">重新加载</el-button>
-    </el-empty>
+    </AppEmptyState>
   </section>
 </template>
 
 <style scoped>
 .invoice-page { max-width: 900px; margin: 0 auto; padding: 28px 0 60px; }
 .page-actions { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 18px; }
-.paper { min-height: 860px; padding: 46px 52px; background: #fff; border: 1px solid #d7dfdc; box-shadow: 0 12px 34px rgba(18,53,49,.08); }
+.paper { min-height: 860px; padding: 46px 52px; background: #fff; border: 1px solid #d6e2f0; box-shadow: 0 12px 34px rgba(11,61,145,.08); }
 .paper>header { display: flex; align-items: center; gap: 14px; padding-bottom: 24px; border-bottom: 3px double #264b46; }
 .hospital-mark { display: grid; width: 48px; height: 48px; place-items: center; color: #fff; background: #116d64; border-radius: 10px; font-size: 28px; }
 h1,h2 { margin: 0; }
 h1 { font-size: 22px; } h2 { margin-top: 5px; font-size: 15px; font-weight: 500; letter-spacing: .12em; }
 .invoice-no { margin-left: auto; text-align: right; } .invoice-no small,.invoice-no b { display: block; } .invoice-no small { color: #667; }
 .meta { display: grid; grid-template-columns: repeat(3,1fr); gap: 18px; margin: 24px 0; } .meta div { display: flex; flex-direction: column; } .meta dt { color: #667; font-size: 12px; } .meta dd { margin: 5px 0 0; }
-table { width: 100%; border-collapse: collapse; } th,td { padding: 12px 10px; text-align: left; border: 1px solid #cbd5d2; } th { background: #eef5f3; } td:not(:first-child),th:not(:first-child) { text-align: right; }
-.total { display: flex; justify-content: space-between; padding: 20px 8px; border-bottom: 1px solid #cbd5d2; } .total b { color: #a13d2d; font-size: 21px; }
+table { width: 100%; border-collapse: collapse; } th,td { padding: 12px 10px; text-align: left; border: 1px solid #c9d8eb; } th { background: #eef5f3; } td:not(:first-child),th:not(:first-child) { text-align: right; }
+.total { display: flex; justify-content: space-between; padding: 20px 8px; border-bottom: 1px solid #c9d8eb; } .total b { color: #a13d2d; font-size: 21px; }
 footer { display: flex; align-items: center; gap: 18px; margin-top: 38px; color: #667; font-size: 12px; line-height: 1.7; }
 .qr-placeholder { display: grid; width: 80px; height: 80px; place-items: center; flex: 0 0 auto; text-align: center; border: 2px dashed #7e918e; }
 @media(max-width:640px) { .paper { padding: 24px 16px; } .meta { grid-template-columns: 1fr; } .paper>header { align-items: flex-start; } .invoice-no { display:none; } }

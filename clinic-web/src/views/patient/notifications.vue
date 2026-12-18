@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const router = useRouter()
 const store = usePatientStore()
@@ -102,7 +103,6 @@ onMounted(load)
   <section class="patient-feature">
     <header class="feature-head">
       <div>
-        <p class="eyebrow">INBOX</p>
         <h1>消息中心</h1>
         <p>挂号、检查、处方和复诊进度会及时送到这里。</p>
       </div>
@@ -163,9 +163,13 @@ onMounted(load)
         </Transition>
       </article>
 
-      <el-empty v-if="!loading && !rows.length" description="这里暂时没有消息">
-        <el-button type="primary" @click="router.push('/patient/home')">返回首页</el-button>
-      </el-empty>
+      <AppEmptyState
+        v-if="!loading && !rows.length"
+        title="暂时没有消息"
+        description="挂号、检查、处方和复诊进度会显示在这里。"
+      >
+        <button type="button" class="empty-home-button" @click="router.push('/patient/home')">返回首页</button>
+      </AppEmptyState>
     </div>
   </section>
 </template>
@@ -227,7 +231,7 @@ h1 {
 }
 
 .message-item.expanded {
-  background: #f7fbfa;
+  background: #f5f9ff;
 }
 
 .message-trigger {
@@ -255,7 +259,7 @@ h1 {
   width: 7px;
   height: 7px;
   margin-top: 7px;
-  background: #d94f3d;
+  background: var(--accent);
   border-radius: 50%;
 }
 
@@ -273,7 +277,7 @@ h1 {
   margin-bottom: 5px;
   padding: 2px 7px;
   color: var(--patient-teal);
-  background: #e8f6f2;
+  background: #e8f1ff;
   border-radius: 99px;
   font-size: 11px;
   font-weight: 800;
@@ -368,6 +372,17 @@ h1 {
 .message-action:focus-visible {
   outline: 2px solid var(--patient-teal);
   outline-offset: 2px;
+}
+
+.empty-home-button {
+  min-height: 42px;
+  padding: 0 18px;
+  color: #fff;
+  cursor: pointer;
+  background: var(--patient-teal);
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
 }
 
 .expand-enter-active,

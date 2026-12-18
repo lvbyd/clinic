@@ -5,6 +5,8 @@ import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { examApi } from '../../api/exam'
+import AppEmptyState from '../../components/AppEmptyState.vue'
+import pharmacyIllustration from '../../assets/illustrations/pharmacy.webp'
 
 const router = useRouter()
 const activeTab = ref('pending')
@@ -222,13 +224,17 @@ watch(activeTab, (tab) => {
 <template>
   <div class="patient-prescriptions">
     <PatientPageIntro
-      eyebrow="Pharmacy"
       title="缴费与取药"
       description="待缴费处方可以直接在线处理；已缴费处方会显示取药状态，符合条件的收费单可申请退费审核。"
     >
       <el-button @click="router.push('/patient/card')">出示就诊卡</el-button>
       <el-button @click="refreshStatuses">刷新状态</el-button>
     </PatientPageIntro>
+
+    <section class="pickup-guide">
+      <img :src="pharmacyIllustration" alt="药房取药引导插画" loading="lazy" decoding="async" />
+      <div><strong>缴费后到药房取药</strong><span>缴清处方费后显示“待取药”，药师完成发药后状态更新为“已取药”。</span></div>
+    </section>
 
     <el-tabs v-model="activeTab">
     <el-tab-pane label="待缴费" name="pending">
@@ -238,7 +244,7 @@ watch(activeTab, (tab) => {
           <strong>待缴总金额 ¥{{ pendingTotal.toFixed(2) }}</strong>
           <el-button type="primary" :loading="paying" @click="payAll">一键缴清全部</el-button>
         </div>
-        <el-empty v-if="!unifiedPending.length" description="没有待缴费项目" :image-size="80" />
+        <AppEmptyState v-if="!unifiedPending.length" title="没有待缴费项目" description="新的挂号费、检查费和处方费会显示在这里。" />
         <div v-else class="pending-list">
           <el-card v-for="pres in unifiedPending" :key="`${pres.chargeKind}-${pres.chargeId || pres.presId || pres.examOrderId}`" shadow="never" class="pending-card">
             <div class="head">
@@ -275,7 +281,7 @@ watch(activeTab, (tab) => {
           title="缴费成功后显示“待取药”；药房完成发药后自动变为“已取药”。"
           style="margin-bottom: 12px"
         />
-        <el-empty v-if="!prescriptions.length" description="暂无处方记录" :image-size="80" />
+        <AppEmptyState v-if="!prescriptions.length" title="暂无处方记录" description="医生开具处方后可以在这里查看药品与用法。" />
         <template v-else>
           <el-table :data="prescriptions" border size="small">
             <el-table-column type="expand">
@@ -345,7 +351,7 @@ watch(activeTab, (tab) => {
           title="退费申请提交后需等待工作人员审核；审核通过后系统同步办理退药、退款和状态更新。"
           style="margin-bottom: 12px"
         />
-        <el-empty v-if="!charges.length" description="暂无缴费记录" :image-size="80" />
+        <AppEmptyState v-if="!charges.length" title="暂无缴费记录" description="完成缴费后，收费单和电子发票会显示在这里。" />
         <template v-else>
           <el-table :data="charges" border size="small">
             <el-table-column prop="chargeNo" label="收费单号" width="190" />
@@ -496,6 +502,11 @@ watch(activeTab, (tab) => {
 </template>
 
 <style scoped>
+.pickup-guide{display:flex;align-items:center;gap:16px;margin-bottom:16px;padding:14px 18px;background:#fff;border:1px solid var(--patient-line);border-radius:12px;box-shadow:var(--shadow-card)}
+.pickup-guide img{display:block;width:118px;height:72px;object-fit:cover;border-radius:8px}
+.pickup-guide div{display:flex;min-width:0;flex-direction:column;gap:4px}
+.pickup-guide strong{color:var(--patient-ink);font-size:16px}.pickup-guide span{color:var(--patient-muted);line-height:1.6}
+@media(max-width:640px){.pickup-guide img{width:88px;height:64px}}
 .pending-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;padding:14px 16px;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.pending-summary span{color:var(--ink-secondary);font-size:14px}.pending-summary strong{color:var(--patient-orange-deep);font-size:20px;font-variant-numeric:tabular-nums}.pending-summary .el-button{margin-left:auto}.type-tag{display:inline-flex;margin-right:8px;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:700}.type-tag.prescription{color:var(--accent);background:var(--accent-soft)}.type-tag.registration{color:#275f9f;background:#e8f1fc}.type-tag.exam{color:#8e4a25;background:var(--warning-soft)}
 .pending-list {
   display: grid;

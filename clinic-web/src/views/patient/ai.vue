@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { aiApi, streamAiChat } from '../../api/ai'
 import { extractDepartmentRecommendations, renderSafeMarkdown } from '../../utils/safeMarkdown'
+import aiIllustration from '../../assets/illustrations/ai-assistant.webp'
 
 const router = useRouter()
 const healthState = ref('loading')
@@ -242,7 +243,6 @@ onBeforeUnmount(() => {
   <section class="ai-chat-page">
     <header class="chat-heading">
       <div>
-        <p class="eyebrow">AI HEALTH ASSISTANT</p>
         <h1>AI 健康助手</h1>
         <p>查询自己的检查、处方、挂号和费用，也可以询问就医方向。</p>
       </div>
@@ -313,7 +313,7 @@ onBeforeUnmount(() => {
       <main class="chat-panel">
         <div ref="messageScroll" class="message-scroll">
           <div v-if="!messages.length" class="chat-welcome">
-            <span class="welcome-mark" aria-hidden="true">＋</span>
+            <img class="welcome-illustration" :src="aiIllustration" alt="AI 健康助手插画" loading="lazy" decoding="async" />
             <h2>今天想了解什么健康问题？</h2>
             <p>可以让我解读报告、说明药品用法、查询待缴费或寻找合适的科室。</p>
             <div class="quick-questions">
@@ -589,6 +589,8 @@ onBeforeUnmount(() => {
 
 .history-panel {
   padding: 14px;
+  max-height: min(72vh, 720px);
+  overflow-y: auto;
 }
 
 .history-head {
@@ -606,8 +608,8 @@ onBeforeUnmount(() => {
   padding: 0 12px;
   color: var(--patient-teal);
   cursor: pointer;
-  background: #edf8f5;
-  border: 1px solid #cce4de;
+  background: #eef5ff;
+  border: 1px solid #c9dcfa;
   border-radius: 8px;
   font: inherit;
   font-weight: 700;
@@ -634,8 +636,8 @@ onBeforeUnmount(() => {
 }
 
 .history-item.active {
-  background: #edf8f5;
-  border-color: #cce4de;
+  background: #eef5ff;
+  border-color: #c9dcfa;
 }
 
 .history-select {
@@ -719,15 +721,11 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.welcome-mark {
-  display: grid;
-  width: 54px;
-  height: 54px;
-  place-items: center;
-  color: #fff;
-  background: var(--patient-teal);
-  border-radius: 17px;
-  font-size: 30px;
+.welcome-illustration {
+  display: block;
+  width: min(260px, 70%);
+  height: auto;
+  object-fit: contain;
 }
 
 .chat-welcome h2 {
@@ -762,7 +760,7 @@ onBeforeUnmount(() => {
 }
 
 .quick-questions button:hover {
-  background: #edf8f5;
+  background: #eef5ff;
   border-color: var(--patient-teal);
 }
 

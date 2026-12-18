@@ -536,8 +536,8 @@ onMounted(() => {
   position: sticky;
   z-index: 80;
   top: 0;
-  border-bottom: 1px solid rgba(18, 53, 49, 0.1);
-  background: rgba(255, 253, 248, 0.96);
+  border-bottom: 1px solid rgba(11, 61, 145, 0.1);
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(18px);
 }
 
@@ -718,7 +718,7 @@ onMounted(() => {
   padding: 0 8px;
   color: var(--patient-ink);
   background: #fff;
-  border: 1px solid rgba(18, 53, 49, 0.16);
+  border: 1px solid rgba(11, 61, 145, 0.16);
   border-radius: 9px;
   font: inherit;
 }
@@ -729,7 +729,7 @@ onMounted(() => {
   height: 40px;
   cursor: pointer;
   background: #fff;
-  border: 1px solid rgba(18, 53, 49, 0.12);
+  border: 1px solid rgba(11, 61, 145, 0.12);
   border-radius: 50%;
 }
 
@@ -853,7 +853,7 @@ onMounted(() => {
   padding: 0 17px 0 8px;
   color: #fff;
   text-decoration: none;
-  background: #0d7066;
+  background: #1677ff;
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 99px;
   box-shadow: 0 10px 28px rgba(13, 70, 64, 0.28);
@@ -874,7 +874,7 @@ onMounted(() => {
   width: 34px;
   height: 34px;
   place-items: center;
-  color: #0d7066;
+  color: #1677ff;
   background: #fff;
   border-radius: 50%;
   font-size: 11px;
@@ -946,7 +946,7 @@ onMounted(() => {
     background: var(--patient-paper);
     border: 1px solid var(--patient-line);
     border-radius: 18px;
-    box-shadow: 0 24px 70px rgba(17, 49, 45, 0.18);
+    box-shadow: 0 24px 70px rgba(11, 61, 145, 0.18);
   }
 
   .patient-mobile-link {
@@ -1283,7 +1283,7 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 5px 11px 5px 7px;
-  background: #f5f8f6;
+  background: #f7f9fc;
   border: 1px solid var(--line-hairline);
   border-radius: 999px;
 }
@@ -1378,7 +1378,7 @@ onMounted(() => {
     height: 44px;
     padding: 0;
     color: var(--ink-secondary);
-    background: #f5f8f6;
+    background: #f7f9fc;
     border: 1px solid var(--line-hairline);
     border-radius: 9px;
     cursor: pointer;

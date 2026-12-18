@@ -6,7 +6,9 @@ import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
 import { disablePastDate, isSlotExpired, localDateKey } from '../../utils/schedule'
-import bookingPhoto from '../../assets/images/generated/booking.jpg'
+import bookingPhoto from '../../assets/illustrations/booking.webp'
+import successIllustration from '../../assets/illustrations/success.webp'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -25,6 +27,8 @@ const favoritesAvailable = ref(true)
 const departmentError = ref('')
 const scheduleError = ref('')
 const findingRecent = ref(false)
+const successVisible = ref(false)
+const successRegistration = ref(null)
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
 const visibleDoctors = computed(() => myDoctorsOnly.value
@@ -97,7 +101,8 @@ async function submit() {
     ElMessage.success(`挂号成功，挂号单号 ${vo.regNo}`)
     picked.value = null
     await loadSchedules()
-    router.push('/patient/appointments')
+    successRegistration.value = vo
+    successVisible.value = true
   } finally {
     submitting.value = false
   }
@@ -198,7 +203,7 @@ onMounted(async () => {
 <template>
   <div class="patient-booking">
     <section class="booking-banner">
-      <img :src="bookingPhoto" alt="患者在候诊区等待" width="1600" height="1066" loading="lazy" decoding="async" />
+      <img :src="bookingPhoto" alt="在线预约挂号医疗插画" width="1600" height="1066" loading="lazy" decoding="async" />
       <div class="booking-banner-copy">
         <h1>在线挂号</h1>
         <p>先选科室与日期，再确认仍有号源的医生时段。</p>
@@ -242,7 +247,7 @@ onMounted(async () => {
             <div class="dept-name">{{ d.name }}</div>
             <div class="dept-loc">{{ d.location || '门诊' }}</div>
           </div>
-          <el-empty v-if="!departments.length" description="暂无可挂号科室" :image-size="50" />
+          <AppEmptyState v-if="!departments.length" compact title="暂无可挂号科室" description="请稍后重试或联系门诊服务台。" />
         </div>
 
         <div v-loading="loading" class="doctor-area">
@@ -276,10 +281,10 @@ onMounted(async () => {
               </el-button>
             </div>
           </div>
-          <el-empty
+          <AppEmptyState
             v-if="!loading && (!departments.length || !visibleDoctors.length)"
-            :description="departmentError || scheduleError || `${selectedDept?.name || ''} 该日暂无号源`"
-            :image-size="70"
+            :title="departmentError || scheduleError || `${selectedDept?.name || ''} 该日暂无号源`"
+            description="可以换一个日期，或查看同科室其他医生。"
           >
             <el-button
               v-if="departmentError"
@@ -306,7 +311,7 @@ onMounted(async () => {
             >
               跳到最近有号日期
             </el-button>
-          </el-empty>
+          </AppEmptyState>
         </div>
       </el-card>
     </div>
@@ -352,10 +357,28 @@ onMounted(async () => {
       </el-card>
     </div>
   </div>
+
+  <el-dialog v-model="successVisible" title="挂号成功" width="min(520px, 92vw)" class="success-dialog">
+    <div class="success-result">
+      <img :src="successIllustration" alt="挂号成功插画" loading="lazy" decoding="async" />
+      <h2>预约已经安排好</h2>
+      <p v-if="successRegistration">
+        {{ successRegistration.deptName }} · {{ successRegistration.doctorName }}，{{ successRegistration.workDate }} {{ successRegistration.timeSlot }}。请按时到院并在就诊日签到。
+      </p>
+    </div>
+    <template #footer>
+      <el-button @click="successVisible = false; router.push('/patient/booking')">继续挂号</el-button>
+      <el-button type="primary" @click="router.push('/patient/appointments')">查看我的挂号</el-button>
+    </template>
+  </el-dialog>
   </div>
 </template>
 
 <style scoped>
+.success-result{display:flex;align-items:center;flex-direction:column;text-align:center}
+.success-result img{display:block;width:min(240px,70vw);height:auto;object-fit:contain}
+.success-result h2{margin:8px 0;color:var(--patient-ink);font-size:22px}
+.success-result p{max-width:420px;margin:0;color:var(--patient-muted);line-height:1.7}
 .favorite-star {
   width: 32px;
   height: 32px;
@@ -412,7 +435,7 @@ onMounted(async () => {
 .dept-card {
   width: 122px;
   padding: 13px 10px;
-  background: #f6f7f2;
+  background: #f6f9fd;
   border: 1px solid var(--patient-line);
   border-radius: 13px;
   cursor: pointer;
@@ -421,7 +444,7 @@ onMounted(async () => {
 }
 
 .dept-card:hover {
-  border-color: #8eb5ac;
+  border-color: #8fbaff;
   transform: translateY(-2px);
 }
 
@@ -442,7 +465,7 @@ onMounted(async () => {
 }
 
 .dept-card.active .dept-loc {
-  color: #cce3df;
+  color: #d9e9ff;
 }
 
 .doctor-area {
@@ -453,7 +476,7 @@ onMounted(async () => {
 .doctor-card {
   padding: 15px;
   margin-bottom: 10px;
-  background: #fbfcf8;
+  background: #f8fbff;
   border: 1px solid var(--patient-line);
   border-radius: 14px;
 }
@@ -577,7 +600,7 @@ onMounted(async () => {
   overflow: hidden;
   background: var(--bg-surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-hero);
 }
 
 .booking-banner > img {
@@ -600,7 +623,7 @@ onMounted(async () => {
   align-items: flex-start;
   justify-content: center;
   padding: 24px;
-  background: linear-gradient(90deg, transparent, rgba(255, 253, 248, 0.94) 24%, var(--patient-paper));
+  background: linear-gradient(90deg, transparent, rgba(244, 247, 251, 0.96) 24%, #fff);
 }
 
 .booking-banner-copy h1 {

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref, useSlots } from 'vue'
+import AppEmptyState from './AppEmptyState.vue'
 
 const props = defineProps({
   title: { type: String, default: '' },
@@ -142,8 +143,7 @@ defineExpose({ load, search, reset, query })
 
     <div v-else-if="!loading && !rows.length" class="state-panel">
       <slot name="empty">
-        <strong>{{ emptyTitle }}</strong>
-        <p>{{ emptyDescription }}</p>
+        <AppEmptyState :title="emptyTitle" :description="emptyDescription" compact />
       </slot>
     </div>
 

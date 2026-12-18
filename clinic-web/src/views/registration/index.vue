@@ -795,7 +795,7 @@ onMounted(async () => {
 .missing-list li {
   padding: 4px 8px;
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
   border-radius: 999px;
   font-size: 12px;
 }
@@ -830,7 +830,7 @@ onMounted(async () => {
 .confirm-panel :deep(.el-button--primary.is-disabled) {
   color: var(--ink-muted);
   background: #eef1ef;
-  border-color: #d7dfdc;
+  border-color: #d6e2f0;
   cursor: not-allowed;
 }
 

@@ -604,7 +604,7 @@ onBeforeUnmount(() => {
 }
 
 .schedule-patient:hover {
-  background: #f3f8f6;
+  background: #f5f8fd;
 }
 
 .order-number {
@@ -743,7 +743,7 @@ onBeforeUnmount(() => {
 
 .tone-pending {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .tone-active {

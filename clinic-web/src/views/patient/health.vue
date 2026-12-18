@@ -5,6 +5,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import * as echarts from 'echarts'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
+import AppEmptyState from '../../components/AppEmptyState.vue'
+import triageIllustration from '../../assets/illustrations/triage.webp'
+import selfExamIllustration from '../../assets/illustrations/self-exam.webp'
+import consultationIllustration from '../../assets/illustrations/consultation.webp'
+import archiveIllustration from '../../assets/illustrations/health-management.webp'
 
 const route = useRoute()
 const router = useRouter()
@@ -213,7 +218,8 @@ onBeforeUnmount(() => chart?.dispose())
 
     <!-- 三步症状自查 -->
     <template v-if="feature === 'triage'">
-      <header class="feature-head"><p class="eyebrow">SYMPTOM GUIDE</p><h1>症状自查</h1><p>按身体部位选择症状，获得就诊科室建议。</p></header>
+      <figure class="feature-illustration"><img :src="triageIllustration" alt="症状自查导诊插画" loading="lazy" decoding="async" /></figure>
+      <header class="feature-head"><h1>症状自查</h1><p>按身体部位选择症状，获得就诊科室建议。</p></header>
       <div class="steps"><span :class="{ on: !bodyPart }">1 选部位</span><span :class="{ on: bodyPart && !selectedSymptoms.length }">2 选症状</span><span :class="{ on: triageResult }">3 看结果</span></div>
       <div v-if="triageResult" class="result-panel" :class="{ emergency: triageResult.emergency }">
         <el-alert v-if="triageResult.emergency" title="可能属于急症，请立即拨打 120 或前往急诊" type="error" :closable="false" show-icon />
@@ -245,7 +251,8 @@ onBeforeUnmount(() => chart?.dispose())
 
     <!-- 自助开单 -->
     <template v-else-if="feature === 'self-exam'">
-      <header class="feature-head"><p class="eyebrow">SELF SERVICE</p><h1>自助检查开单</h1><p>常规检验无需挂号。选择项目、确认缴费后直接到检验科检查。</p></header>
+      <figure class="feature-illustration"><img :src="selfExamIllustration" alt="自助检查开单插画" loading="lazy" decoding="async" /></figure>
+      <header class="feature-head"><h1>自助检查开单</h1><p>常规检验无需挂号。选择项目、确认缴费后直接到检验科检查。</p></header>
       <el-alert title="自助开单仅适用于常规复查，不适用于首次诊断或急症。异常结果建议挂号复诊。" type="warning" :closable="false" show-icon />
       <div class="exam-list">
         <label v-for="item in examItems" :key="item.id" class="exam-row">
@@ -265,7 +272,8 @@ onBeforeUnmount(() => chart?.dispose())
 
     <!-- 在线复诊 -->
     <template v-else-if="feature === 'consultation'">
-      <header class="feature-head"><p class="eyebrow">FOLLOW-UP</p><h1>在线复诊</h1><p>面向 180 天内面诊过的复诊患者，由原就诊医生图文回复。</p></header>
+      <figure class="feature-illustration"><img :src="consultationIllustration" alt="在线复诊插画" loading="lazy" decoding="async" /></figure>
+      <header class="feature-head"><h1>在线复诊</h1><p>面向 180 天内面诊过的复诊患者，由原就诊医生图文回复。</p></header>
       <el-alert title="不适用于急症和初诊。胸痛、呼吸困难、意识改变等请立即拨打 120。" type="error" :closable="false" show-icon />
       <h2>选择原就诊医生</h2>
       <div class="doctor-grid">
@@ -275,9 +283,9 @@ onBeforeUnmount(() => chart?.dispose())
           <el-button type="primary" @click="startConsult(doctor)">发起复诊</el-button>
         </article>
       </div>
-      <el-empty v-if="!consultDoctors.length" description="暂无可发起在线复诊的原就诊医生">
+      <AppEmptyState v-if="!consultDoctors.length" title="暂无可复诊医生" description="180 天内完成面诊后，可以向原就诊医生发起在线复诊。">
         <el-button type="primary" @click="router.push('/patient/booking')">预约面诊</el-button>
-      </el-empty>
+      </AppEmptyState>
       <h2>我的复诊</h2>
       <div class="consult-list">
         <button v-for="item in consultations" :key="item.id" @click="openChat(item)">
@@ -288,14 +296,15 @@ onBeforeUnmount(() => chart?.dispose())
 
     <!-- 健康档案 -->
     <template v-else-if="feature === 'archive'">
-      <header class="feature-head"><p class="eyebrow">HEALTH TIMELINE</p><h1>健康档案</h1><p>把每一次就诊、用药和检查按时间串联起来。</p></header>
+      <figure class="feature-illustration"><img :src="archiveIllustration" alt="健康档案管理插画" loading="lazy" decoding="async" /></figure>
+      <header class="feature-head"><h1>健康档案</h1><p>把每一次就诊、用药和检查按时间串联起来。</p></header>
       <el-tabs>
         <el-tab-pane label="就诊时间轴">
           <div class="timeline">
             <article v-for="visit in archive" :key="visit.registrationId">
               <time>{{ visit.visitDate }}</time><i /><div><h3>{{ visit.deptName }} · {{ visit.doctorName }}</h3><p>{{ visit.diagnosis || '未记录诊断' }} {{ visit.advice }}</p><el-collapse><el-collapse-item title="处方、检查与缴费详情"><p>处方：{{ (visit.prescriptions || []).map(p => `${p.medicineName} ×${p.quantity}`).join('、') || '无' }}</p><p>检查：{{ (visit.exams || []).map(e => e.itemName).join('、') || '无' }}</p><p>缴费：{{ (visit.charges || []).map(c => `¥${c.amount}`).join('、') || '无' }}</p></el-collapse-item></el-collapse></div>
             </article>
-            <el-empty v-if="!archive.length" description="完成一次就诊后，这里会自动生成健康时间轴" />
+            <AppEmptyState v-if="!archive.length" title="暂无就诊记录" description="完成一次就诊后，这里会自动生成健康时间轴。" />
           </div>
         </el-tab-pane>
         <el-tab-pane label="健康趋势">
@@ -307,12 +316,12 @@ onBeforeUnmount(() => chart?.dispose())
             <el-button type="primary" @click="addRecord">保存记录</el-button>
           </div>
           <div ref="chartRef" class="trend-chart" />
-          <el-empty v-if="!records.length" description="记录 3 次后趋势更清楚" />
+          <AppEmptyState v-if="!records.length" compact title="暂无健康趋势" description="记录 3 次后趋势更清楚。" />
         </el-tab-pane>
         <el-tab-pane label="用药提醒">
           <div class="record-form"><el-select v-model="reminderForm.prescriptionId"><el-option v-for="p in dispensedPrescriptions" :key="p.id" :label="p.label" :value="p.id" /></el-select><el-input v-model="reminderForm.time" type="time" /><el-button type="primary" @click="saveReminder">保存每日提醒</el-button></div>
           <p v-for="r in reminders" :key="r.id" class="reminder-row">{{ String(r.remindTime).slice(0,5) }} · {{ r.medicines }}</p>
-          <el-empty v-if="!reminders.length" description="处方发药后可设置每日站内提醒" />
+          <AppEmptyState v-if="!reminders.length" compact title="暂无用药提醒" description="处方发药后可设置每日站内提醒。" />
         </el-tab-pane>
       </el-tabs>
     </template>
@@ -330,13 +339,15 @@ onBeforeUnmount(() => chart?.dispose())
 
 <style scoped>
 .health-page { max-width: 1120px; margin:0 auto; padding:24px 0 70px; }
-.feature-tabs { display:flex; gap:6px; padding:5px; margin-bottom:28px; background:#e7efec; border-radius:12px; width:fit-content; }
+.feature-tabs { display:flex; gap:6px; padding:5px; margin-bottom:28px; background:#e9f1fb; border-radius:12px; width:fit-content; }
 .feature-tabs button { padding:10px 17px; color:var(--patient-muted); cursor:pointer; background:transparent; border:0; border-radius:9px; font:inherit; }
 .feature-tabs button.active { color:#fff; background:var(--patient-teal); box-shadow:0 5px 12px rgba(18,83,76,.16); }
+.feature-illustration { height:132px;margin:0 0 18px;overflow:hidden;background:#e8f1ff;border:1px solid var(--patient-line);border-radius:12px }
+.feature-illustration img { display:block;width:100%;height:100%;object-fit:cover;object-position:center 38% }
 .feature-head { margin-bottom:24px; }.eyebrow { margin:0; color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.16em; }
 h1 { margin:4px 0 8px; font:700 36px/1.15 var(--patient-title-font); }.feature-head p:last-child { margin:0; color:var(--patient-muted); }
-h2 { margin:28px 0 14px; font-size:19px; }.steps { display:flex; gap:8px; margin:26px 0; }.steps span { padding:7px 12px; color:var(--patient-muted); background:#e7efec; border-radius:99px; font-size:12px; }.steps .on { color:#fff; background:var(--patient-teal); }
-.choice-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }.choice-grid button { min-height:64px; cursor:pointer; background:#fff; border:1px solid var(--patient-line); border-radius:12px; font:inherit; }.choice-grid button.picked { color:var(--patient-teal); background:#edf8f5; border-color:var(--patient-teal); font-weight:800; }
+h2 { margin:28px 0 14px; font-size:19px; }.steps { display:flex; gap:8px; margin:26px 0; }.steps span { padding:7px 12px; color:var(--patient-muted); background:#e9f1fb; border-radius:99px; font-size:12px; }.steps .on { color:#fff; background:var(--patient-teal); }
+.choice-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }.choice-grid button { min-height:64px; cursor:pointer; background:#fff; border:1px solid var(--patient-line); border-radius:12px; font:inherit; }.choice-grid button.picked { color:var(--patient-teal); background:#eef5ff; border-color:var(--patient-teal); font-weight:800; }
 .symptom-box { margin-top:24px; padding:24px; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:16px; }.symptom-box .el-checkbox-group { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:22px; }.symptom-box :deep(.el-checkbox-button__inner) { border:1px solid var(--patient-line)!important; border-radius:9px!important; }
 .disclaimer { margin-top:26px; padding:14px 18px; color:#80541c; background:#fff4de; border-radius:10px; }.result-panel { padding:25px; background:#fff; border:1px solid var(--patient-line); border-radius:16px; }.result-panel.emergency { border-color:#d95b4c; }.recommend-grid,.doctor-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:14px; }.recommend-grid article,.doctor-grid article,.timeline article>div { padding:20px; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:14px; }.recommend-grid h3,.doctor-grid h3 { margin:0 0 6px; }.recommend-grid p,.doctor-grid p { color:var(--patient-muted); }
 .exam-list { margin:20px 0; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:14px; }.exam-row { display:flex; align-items:center; gap:14px; padding:17px 20px; border-bottom:1px solid var(--patient-line); cursor:pointer; }.exam-row:last-child{border:0}.exam-row div{flex:1}.exam-row h3{margin:0;font-size:16px}.exam-row p{margin:4px 0 0;color:var(--patient-muted);font-size:13px}.exam-row em{padding:2px 6px;color:#a65b0e;background:#fff1d6;border-radius:5px;font:normal 11px sans-serif}.exam-row strong{color:#a13d2d}.checkout{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;margin-bottom:12px;background:var(--patient-paper);border-radius:14px}.checkout div{display:flex;flex-direction:column}.checkout b{font-size:22px}.created-tip{color:#166a5d;font-weight:700}.doctor-grid article{display:flex;align-items:center;gap:13px}.doctor-avatar{display:grid;width:46px;height:46px;place-items:center;color:#fff;background:var(--patient-teal);border-radius:50%}.doctor-grid article div{flex:1}.consult-list button{display:flex;width:100%;justify-content:space-between;align-items:center;padding:17px 20px;margin-bottom:9px;color:inherit;text-align:left;cursor:pointer;background:#fff;border:1px solid var(--patient-line);border-radius:12px}.consult-list p{margin:4px 0 0;color:var(--patient-muted)}.timeline{display:flex;flex-direction:column}.timeline article{display:grid;grid-template-columns:110px 18px 1fr;gap:14px}.timeline time{padding-top:20px;color:var(--patient-muted)}.timeline i{position:relative;width:10px;height:10px;margin:25px 0 0 3px;background:var(--patient-teal);border-radius:50%}.timeline i:after{content:'';position:absolute;top:10px;left:3px;width:2px;height:calc(100% + 150px);background:#cfddda}.timeline h3{margin:0}.record-form{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:18px}.trend-chart{height:330px;margin-top:20px;background:#fff;border-radius:14px}.reminder-row{padding:13px 16px;background:#fff;border-bottom:1px solid var(--patient-line)}.chat-box{min-height:260px;max-height:430px;overflow:auto;padding:8px;background:#f3f6f5;border-radius:10px}.bubble{max-width:75%;margin:10px;padding:10px 13px;background:#fff;border-radius:12px}.bubble.mine{margin-left:auto;color:#fff;background:var(--patient-teal)}.bubble span{font-size:10px;opacity:.65}.bubble p{margin:4px 0 0;line-height:1.55}.chat-input{display:flex;gap:8px;align-items:flex-end;margin-top:12px}

@@ -30,7 +30,6 @@ function openPrescription(row) {
 <template>
   <div class="patient-slips">
     <PatientPageIntro
-      eyebrow="Prescriptions"
       title="医生处方单"
       description="处方笺按就诊记录整理，可放大查看诊断、药品和用法；缴费与取药状态集中放在“缴费取药”。"
     >
@@ -66,8 +65,7 @@ function openPrescription(row) {
 
     <template #default="{ rows, loading }">
       <div v-loading="loading" class="slip-grid-wrap">
-        <el-empty v-if="!rows.length" description="暂无医生处方单" :image-size="80" />
-        <div v-else class="slip-grid">
+        <div class="slip-grid">
           <button
             v-for="row in rows"
             :key="row.presId"
@@ -143,7 +141,7 @@ function openPrescription(row) {
   color: #334155;
   background:
     linear-gradient(rgba(255, 253, 247, 0.96), rgba(255, 253, 247, 0.96)),
-    repeating-linear-gradient(0deg, #e7dfce 0, #e7dfce 1px, transparent 1px, transparent 26px);
+    repeating-linear-gradient(0deg, #d8e5f5 0, #d8e5f5 1px, transparent 1px, transparent 26px);
   border: 1px solid #ddd2ba;
   border-radius: 5px;
   box-shadow: 0 5px 16px rgba(71, 61, 42, 0.09);

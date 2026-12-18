@@ -758,14 +758,14 @@ const pharmacistStockAlert = computed(() => {
   align-items: flex-start;
   padding: 24px 28px;
   color: #f7fbf9;
-  background: #173f3a;
+  background: #0b3d91;
   border-radius: 14px;
   box-shadow: 0 8px 20px rgba(23, 63, 58, 0.12);
 }
 
 .primary-kicker {
   padding: 4px 9px;
-  color: #173f3a;
+  color: #0b3d91;
   background: #aad9cf;
   border-radius: 999px;
   font-size: 12px;
@@ -821,14 +821,14 @@ const pharmacistStockAlert = computed(() => {
 }
 
 .primary-action {
-  color: #173f3a;
-  background: #fffdf8;
-  border: 1px solid #fffdf8;
+  color: #0b3d91;
+  background: #ffffff;
+  border: 1px solid #ffffff;
 }
 
 .primary-action:hover {
-  background: #eef5f2;
-  border-color: #eef5f2;
+  background: #f3f7fd;
+  border-color: #f3f7fd;
   transform: translateY(-1px);
 }
 

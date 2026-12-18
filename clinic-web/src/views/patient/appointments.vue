@@ -114,7 +114,6 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
 <template>
   <div class="patient-appointments">
     <PatientPageIntro
-      eyebrow="Visits"
       title="我的挂号"
       description="查看候诊状态、就诊时间与历史记录。待接诊的挂号可以在这里申请退号。"
     >

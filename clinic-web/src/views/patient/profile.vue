@@ -162,7 +162,6 @@ onMounted(load)
 <template>
   <div v-loading="loading" class="profile">
     <PatientPageIntro
-      eyebrow="Account"
       title="个人中心"
       description="核对手机号、住址与过敏史，让接诊时的信息更完整。建档身份信息如有变化，需要到门诊前台办理。"
     >
@@ -295,7 +294,7 @@ onMounted(load)
 
 .service-links { margin-bottom: 18px; }
 .feature-link-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.feature-link-grid button { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; padding: 15px; color: inherit; text-align: left; cursor: pointer; background: #f3f8f6; border: 1px solid #d7e4e1; border-radius: 11px; }
+.feature-link-grid button { display: flex; align-items: flex-start; flex-direction: column; gap: 5px; padding: 15px; color: inherit; text-align: left; cursor: pointer; background: #f5f8fd; border: 1px solid #dbe7f7; border-radius: 11px; }
 .feature-link-grid span, .elder-switch span { color: var(--ink-secondary); font-size: 12px; }
 .elder-switch { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-top: 18px; margin-top: 18px; border-top: 1px solid #e4ebe9; }
 .elder-switch div { display: flex; flex-direction: column; gap: 4px; }

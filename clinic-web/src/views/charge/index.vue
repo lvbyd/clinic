@@ -638,7 +638,7 @@ onBeforeUnmount(() => {
 
 .neutral-tag.pending {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .row-actions {

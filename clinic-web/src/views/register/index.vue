@@ -3,7 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
-import careTeamPhoto from '../../assets/images/generated/care-team.jpg'
+import careTeamPhoto from '../../assets/illustrations/login.webp'
 
 const router = useRouter()
 const store = useUserStore()
@@ -70,7 +70,7 @@ async function submit() {
 <template>
   <div class="register-page">
     <div class="brand">
-      <img :src="careTeamPhoto" alt="社区门诊医护人员" width="1600" height="1066" loading="eager" decoding="async" />
+      <img :src="careTeamPhoto" alt="社区门诊在线医疗服务插画" width="1600" height="1066" loading="eager" decoding="async" />
       <div class="brand-copy">
         <h1>患者注册</h1>
         <p>注册后可在手机上完成挂号、查看处方与在线缴费</p>
@@ -154,7 +154,7 @@ async function submit() {
 .brand::after {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(8, 42, 38, 0.9), rgba(8, 42, 38, 0.52) 62%, rgba(8, 42, 38, 0.08));
+  background: linear-gradient(90deg, rgba(7, 39, 91, 0.9), rgba(7, 39, 91, 0.52) 62%, rgba(7, 39, 91, 0.08));
   content: "";
 }
 
@@ -168,7 +168,7 @@ async function submit() {
 
 .brand-copy p,
 .brand-copy ul {
-  color: #e1efec;
+  color: #e5efff;
 }
 
 .brand p {

@@ -57,7 +57,7 @@ onMounted(load)
 
 <template>
   <div class="care-page">
-    <header><p>FOLLOW-UP CARE</p><h1>随诊与评价</h1><span>排队叫号、匿名满意度和复诊沟通集中处理。</span></header>
+    <header><h1>随诊与评价</h1><span>排队叫号、匿名满意度和复诊沟通集中处理。</span></header>
     <el-tabs v-model="active">
       <el-tab-pane :label="`今日候诊 ${queue.length}`" name="queue">
         <div class="toolbar"><el-button type="primary" @click="nextPatient">叫下一位</el-button></div>

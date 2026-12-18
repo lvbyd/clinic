@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { pharmacyApi } from '../../api/pharmacy'
-import pharmacyPhoto from '../../assets/images/generated/pharmacy.jpg'
+import pharmacyPhoto from '../../assets/illustrations/pharmacy.webp'
 import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const tableRef = ref()
@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="dispense-page">
   <div class="dispense-banner">
-    <img :src="pharmacyPhoto" alt="药师核对药品" width="1600" height="900" loading="lazy" decoding="async" />
+    <img :src="pharmacyPhoto" alt="药房取药服务插画" width="1600" height="900" loading="lazy" decoding="async" />
     <strong>发药队列</strong>
   </div>
   <TablePage
@@ -265,7 +265,7 @@ onBeforeUnmount(() => {
 .dispense-page { display:grid; gap:12px; }
 .dispense-banner { position:relative; height:132px; overflow:hidden; border-radius:var(--radius-card); border:1px solid var(--line); }
 .dispense-banner img { width:100%; height:100%; object-fit:cover; object-position:center 45%; }
-.dispense-banner strong { position:absolute; left:20px; bottom:18px; padding:6px 10px; color:#fff; background:rgba(8,42,38,.8); border-radius:999px; font-size:14px; }
+.dispense-banner strong { position:absolute; left:20px; bottom:18px; padding:6px 10px; color:#fff; background:rgba(7,39,91,.8); border-radius:999px; font-size:14px; }
 @media(max-width:680px){.dispense-banner{height:100px}}
 .primary-cell,
 .patient-title {
@@ -320,7 +320,7 @@ onBeforeUnmount(() => {
 
 .tone-pending {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .tone-active {
@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
 
 .risk-pill.expiry {
   color: #8e4a25;
-  background: #faece4;
+  background: #eef4fb;
 }
 
 .drawer-content {
@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
   padding: 14px 20px;
   background: rgba(255, 255, 255, 0.97);
   border-top: 1px solid var(--line-strong);
-  box-shadow: 0 -8px 18px rgba(24, 34, 36, 0.06);
+  box-shadow: 0 -8px 18px rgba(11, 61, 145, 0.06);
   backdrop-filter: blur(10px);
 }
 

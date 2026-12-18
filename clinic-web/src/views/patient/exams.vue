@@ -5,7 +5,8 @@ import * as echarts from 'echarts'
 import { examApi } from '../../api/exam'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
-import examinationPhoto from '../../assets/images/generated/examination.jpg'
+import examinationPhoto from '../../assets/illustrations/examination.webp'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const patientStore = usePatientStore()
 const rows = ref([])
@@ -115,7 +116,7 @@ onBeforeUnmount(() => trendChart?.dispose())
 <template>
   <div class="patient-exams" v-loading="loading">
     <section class="exam-banner">
-      <img :src="examinationPhoto" alt="检验师操作血液分析仪" width="1600" height="1066" loading="lazy" decoding="async" />
+      <img :src="examinationPhoto" alt="检查报告与检验服务插画" width="1600" height="1066" loading="lazy" decoding="async" />
       <div class="exam-banner-copy"><h1>检查与报告</h1><p>待缴费 {{ pending.length }} 项 · 待检查 {{ waiting.length }} 项 · 已出报告 {{ reports.length }} 项</p></div>
     </section>
     <el-tabs v-model="active">
@@ -123,9 +124,9 @@ onBeforeUnmount(() => trendChart?.dispose())
       <el-tab-pane :label="`待检查 ${waiting.length}`" name="waiting" />
       <el-tab-pane :label="`已出报告 ${reports.length}`" name="reports" />
     </el-tabs>
-    <el-empty v-if="!shown.length" description="当前分组暂无检查单">
+    <AppEmptyState v-if="!shown.length" title="当前分组暂无检查单" description="可以查看其他分组，或从自助检查开单开始。">
       <el-button type="primary" @click="$router.push('/patient/self-exam')">查看自助检查项目</el-button>
-    </el-empty>
+    </AppEmptyState>
     <el-card v-for="row in shown" :key="row.order.id" shadow="never" class="exam-card">
       <div class="exam-head">
         <div><strong>{{ row.items.map(i => i.itemName).join('、') }}</strong><span>{{ row.order.orderNo }} · {{ row.order.orderedTime }} <em v-if="row.order.source === '自助开单'">自助</em></span></div>
@@ -179,7 +180,7 @@ onBeforeUnmount(() => trendChart?.dispose())
       <div class="report-meta"><b>{{ reportItem?.itemName }}</b><span>本次结果：{{ reportItem?.resultValue }} {{ reportItem?.resultUnit }}</span></div>
       <el-alert v-if="explanation" :title="explanation" type="warning" :closable="false" show-icon />
       <div v-if="trend?.hasEnoughHistory" ref="trendChartRef" class="trend-chart" />
-      <el-empty v-else description="暂无历史数据，仅有一次结果时无法绘制趋势" :image-size="70" />
+      <AppEmptyState v-else compact title="暂无历史数据" description="仅有一次结果时无法绘制趋势，后续复查后会在这里形成对比。" />
       <p class="appoint-tip">参考范围会因实验室和检测方法不同而变化；趋势仅用于复诊沟通，请结合临床由医生判断。</p>
     </el-dialog>
   </div>
@@ -189,8 +190,8 @@ onBeforeUnmount(() => trendChart?.dispose())
 .patient-exams { padding-bottom:50px; }
 .exam-banner{position:relative;height:260px;margin-bottom:16px;overflow:hidden;border-radius:var(--radius-card);background:var(--bg-surface);border:1px solid var(--line)}
 .exam-banner>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%}
-.exam-banner-copy{position:absolute;inset:auto auto 0 0;width:68%;padding:24px 28px;color:#fff;background:linear-gradient(90deg,rgba(8,42,38,.88),rgba(8,42,38,.5),transparent)}
+.exam-banner-copy{position:absolute;inset:auto auto 0 0;width:68%;padding:24px 28px;color:#fff;background:linear-gradient(90deg,rgba(7,39,91,.88),rgba(7,39,91,.5),transparent)}
 .exam-banner-copy h1{margin:0;font-size:30px}.exam-banner-copy p{margin:6px 0 0;font-size:14px}
-.exam-card{margin-bottom:12px}.exam-head{display:flex;justify-content:space-between;gap:16px}.exam-head>div:first-child{display:flex;flex-direction:column;gap:4px}.exam-head span{color:var(--ink-secondary);font-size:13px}.exam-head em{padding:2px 6px;color:#0f7569;background:#dff4ef;border-radius:5px;font:normal 11px sans-serif}.exam-side{display:flex;align-items:flex-end;flex-direction:column;gap:5px}.exam-side strong{font-size:18px}.status{padding:3px 8px;color:var(--accent);background:var(--accent-soft);border-radius:999px}.fasting{display:inline-flex;margin-top:10px;padding:4px 8px;color:#8e4a25;background:var(--warning-soft);border-radius:999px;font-size:13px}.appointment-banner{display:flex;align-items:center;gap:14px;padding:12px 14px;margin:12px 0;background:#eef8f5;border-radius:10px}.appointment-banner span{color:#627b77}.appointment-banner b{flex:1}.interpret-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;margin-top:10px;color:#80541c;background:#fff5e3;border-radius:9px}.abnormal{color:#bb4537;font-weight:800}.slot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:18px}.slot-grid button{display:flex;flex-direction:column;gap:3px;padding:12px;cursor:pointer;background:#f2f8f6;border:1px solid #cfe0dd;border-radius:9px}.slot-grid button:disabled{cursor:not-allowed;opacity:.45}.appoint-tip{color:#738581;font-size:12px;line-height:1.7}.report-meta{display:flex;justify-content:space-between;margin-bottom:16px}.trend-chart{height:330px;margin-top:18px}
+.exam-card{margin-bottom:12px}.exam-head{display:flex;justify-content:space-between;gap:16px}.exam-head>div:first-child{display:flex;flex-direction:column;gap:4px}.exam-head span{color:var(--ink-secondary);font-size:13px}.exam-head em{padding:2px 6px;color:#0f7569;background:#dff4ef;border-radius:5px;font:normal 11px sans-serif}.exam-side{display:flex;align-items:flex-end;flex-direction:column;gap:5px}.exam-side strong{font-size:18px}.status{padding:3px 8px;color:var(--accent);background:var(--accent-soft);border-radius:999px}.fasting{display:inline-flex;margin-top:10px;padding:4px 8px;color:#8e4a25;background:var(--warning-soft);border-radius:999px;font-size:13px}.appointment-banner{display:flex;align-items:center;gap:14px;padding:12px 14px;margin:12px 0;background:#eef8f5;border-radius:10px}.appointment-banner span{color:#627b77}.appointment-banner b{flex:1}.interpret-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;margin-top:10px;color:#80541c;background:#fff5e3;border-radius:9px}.abnormal{color:#bb4537;font-weight:800}.slot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:18px}.slot-grid button{display:flex;flex-direction:column;gap:3px;padding:12px;cursor:pointer;background:#f2f8f6;border:1px solid #cfdef3;border-radius:9px}.slot-grid button:disabled{cursor:not-allowed;opacity:.45}.appoint-tip{color:#738581;font-size:12px;line-height:1.7}.report-meta{display:flex;justify-content:space-between;margin-bottom:16px}.trend-chart{height:330px;margin-top:18px}
 @media(max-width:680px){.exam-banner{height:180px}.exam-banner-copy{width:82%;padding:16px}.exam-banner-copy h1{font-size:23px}.exam-head{flex-direction:column}.slot-grid{grid-template-columns:repeat(2,1fr)}.appointment-banner{align-items:flex-start;flex-wrap:wrap}}
 </style>

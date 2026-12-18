@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const patientStore = usePatientStore()
 const card = ref(null)
@@ -16,7 +17,7 @@ async function load() {
   try {
     card.value = await experienceApi.card()
     qrImage.value = await QRCode.toDataURL(card.value.qrContent, {
-      width: 360, margin: 1, color: { dark: '#123531', light: '#ffffff' },
+      width: 360, margin: 1, color: { dark: '#0b3d91', light: '#ffffff' },
       errorCorrectionLevel: 'M'
     })
   } catch {
@@ -36,7 +37,7 @@ onMounted(load)
 
 <template>
   <section class="patient-feature card-page" v-loading="loading">
-    <header><p class="eyebrow">DIGITAL PATIENT CARD</p><h1>电子就诊卡</h1><p>到院时出示二维码即可核对身份。二维码仅含卡号与校验位，不含身份证号或手机号。</p></header>
+    <header><h1>电子就诊卡</h1><p>到院时出示二维码即可核对身份。二维码仅含卡号与校验位，不含身份证号或手机号。</p></header>
     <div v-if="card" class="card-layout">
       <article class="health-card">
         <div class="card-head"><span class="emblem">＋</span><div><strong>社区卫生服务中心</strong><small>电子就诊卡</small></div><span>COMMUNITY CARE</span></div>
@@ -50,9 +51,9 @@ onMounted(load)
         <button type="button" @click="printPage">打印卡片</button>
       </article>
     </div>
-    <el-empty v-if="!loading && !card" :description="loadError || '暂未获取到就诊卡'">
+    <AppEmptyState v-if="!loading && !card" title="暂未获取到就诊卡" :description="loadError || '请稍后重试或前往个人中心查看档案。'">
       <el-button type="primary" @click="load">重新加载</el-button>
-    </el-empty>
+    </AppEmptyState>
   </section>
 </template>
 
@@ -63,7 +64,7 @@ onMounted(load)
 h1 { margin: 4px 0 8px; font: 700 36px/1.15 var(--patient-title-font); }
 .card-page>header p:last-child { margin: 0; color: var(--patient-muted); }
 .card-layout { display: grid; grid-template-columns: 1.2fr .8fr; gap: 22px; align-items: stretch; }
-.health-card { position: relative; min-height: 330px; padding: 28px; overflow: hidden; color: #fff; background: linear-gradient(135deg,#0a615a,#123531 70%); border-radius: 22px; box-shadow: 0 20px 40px rgba(18,53,49,.16); }
+.health-card { position: relative; min-height: 330px; padding: 28px; overflow: hidden; color: #fff; background: linear-gradient(135deg,#0b5cad,#0b3d91 70%); border-radius: 22px; box-shadow: 0 20px 40px rgba(11,61,145,.16); }
 .card-head,.card-person { position: relative; z-index: 1; display: flex; justify-content: space-between; }
 .card-head { align-items: center; }
 .card-head div { display: flex; flex: 1; flex-direction: column; margin-left: 11px; }

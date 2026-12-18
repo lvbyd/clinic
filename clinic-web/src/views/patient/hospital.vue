@@ -2,8 +2,13 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { hospitalApi } from '../../api/hospital'
-import consultationPhoto from '../../assets/images/generated/consultation.jpg'
-import medicalTeamPhoto from '../../assets/images/generated/medical-team.jpg'
+import consultationPhoto from '../../assets/illustrations/hospital.webp'
+import medicalTeamPhoto from '../../assets/illustrations/medical-team.webp'
+import articleChronic from '../../assets/illustrations/article-chronic.webp'
+import articleVaccine from '../../assets/illustrations/article-vaccine.webp'
+import articleDiet from '../../assets/illustrations/article-diet.webp'
+import articleExercise from '../../assets/illustrations/article-exercise.webp'
+import AppEmptyState from '../../components/AppEmptyState.vue'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
@@ -130,6 +135,15 @@ function formatMonthDay(value) {
   return date === '—' ? date : date.slice(5)
 }
 
+function articleCover(item) {
+  const title = item?.title || ''
+  if (/高血压|糖尿病|慢病|指标/.test(title)) return articleChronic
+  if (/流感|疫苗|发热/.test(title)) return articleVaccine
+  if (/饮食|营养/.test(title)) return articleDiet
+  if (/腰痛|运动|保健/.test(title)) return articleExercise
+  return [articleChronic, articleVaccine, articleDiet, articleExercise][Number(item?.id || 0) % 4]
+}
+
 onMounted(load)
 </script>
 
@@ -161,7 +175,7 @@ onMounted(load)
         <div class="hospital-main-photo">
           <img
             :src="consultationPhoto"
-            alt="医生与患者交谈"
+            alt="社区医院就医服务插画"
             width="1600"
             height="1066"
             loading="lazy"
@@ -206,7 +220,7 @@ onMounted(load)
         <div class="team-photo">
           <img
             :src="medicalTeamPhoto"
-            alt="医护团队交谈"
+            alt="社区医院医护团队协作插画"
             width="1600"
             height="1066"
             loading="lazy"
@@ -329,6 +343,9 @@ onMounted(load)
                 <small>{{ formatDate(notice.publishTime).slice(0, 4) }}</small>
               </span>
               <span class="notice-copy">
+                <span v-if="notice.category === '科普'" class="notice-cover">
+                  <img :src="articleCover(notice)" :alt="`${notice.title}封面`" loading="lazy" decoding="async" />
+                </span>
                 <span class="notice-meta">
                   <el-tag v-if="notice.isTop === 1" type="danger" size="small">置顶</el-tag>
                   <span>{{ notice.category }}</span>
@@ -340,10 +357,11 @@ onMounted(load)
             </button>
           </div>
 
-          <el-empty
+          <AppEmptyState
             v-if="!filteredAnnouncements.length"
-            description="该分类暂无公告"
-            :image-size="70"
+            compact
+            title="该分类暂无内容"
+            description="可以切换其他分类查看医院动态和健康科普。"
           />
         </div>
       </section>
@@ -447,7 +465,7 @@ onMounted(load)
 .hero-copy h1 {
   max-width: 680px;
   margin: 20px 0 0;
-  color: #fffdf8;
+  color: #ffffff;
   font-family: var(--patient-font-display);
   font-size: clamp(40px, 5vw, 66px);
   font-weight: 650;
@@ -820,7 +838,7 @@ onMounted(load)
 
 .care-card:hover {
   border-color: #9abdb4;
-  box-shadow: 0 17px 38px rgba(19, 63, 56, 0.09);
+  box-shadow: 0 17px 38px rgba(11, 61, 145, 0.09);
   transform: translateY(-3px);
 }
 
@@ -868,9 +886,9 @@ onMounted(load)
 
 .notice-section {
   padding: clamp(26px, 4vw, 48px);
-  background: #e7ede6;
-  border: 1px solid #d8e1d8;
-  border-radius: 26px;
+  background: #eef5ff;
+  border: 1px solid #d6e4f7;
+  border-radius: 12px;
 }
 
 .notice-heading {
@@ -888,8 +906,8 @@ onMounted(load)
   min-height: 44px;
   padding: 0 14px;
   color: var(--patient-muted-strong);
-  background: rgba(255, 253, 248, 0.62);
-  border: 1px solid #cfdad2;
+  background: rgba(255, 255, 255, 0.62);
+  border: 1px solid #cfdef3;
   border-radius: 999px;
   cursor: pointer;
   font: inherit;
@@ -922,7 +940,7 @@ onMounted(load)
   text-align: left;
   background: var(--patient-ink);
   border: 0;
-  border-radius: 18px;
+  border-radius: 12px;
   cursor: pointer;
   font: inherit;
   transition: box-shadow 0.2s ease, transform 0.2s ease;
@@ -938,7 +956,7 @@ onMounted(load)
   max-width: 74px;
   flex-direction: column;
   gap: 8px;
-  color: #aac8c2;
+  color: #bcd8fa;
   font-size: 11px;
 }
 
@@ -947,7 +965,7 @@ onMounted(load)
   width: fit-content;
   padding: 5px 8px;
   color: var(--patient-ink);
-  background: #f1ad90;
+  background: #b9d7ff;
   border-radius: 999px;
   font-style: normal;
   font-weight: 700;
@@ -975,7 +993,7 @@ onMounted(load)
 
 .featured-date small {
   margin-top: 2px;
-  color: #93afa9;
+  color: #a9c8ee;
   font-size: 11px;
 }
 
@@ -993,13 +1011,13 @@ onMounted(load)
 }
 
 .featured-copy small {
-  color: #b8cec9;
+  color: #c4dbf7;
   font-size: 12px;
   line-height: 1.65;
 }
 
 .featured-action {
-  color: #f4b89f;
+  color: #8fc1ff;
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -1026,7 +1044,7 @@ onMounted(load)
   color: inherit;
   text-align: left;
   background: var(--patient-paper);
-  border: 1px solid #d6dfd7;
+  border: 1px solid #dce6f3;
   border-radius: 17px;
   cursor: pointer;
   font: inherit;
@@ -1035,9 +1053,12 @@ onMounted(load)
 
 .notice-item:hover {
   border-color: #9ebdb6;
-  box-shadow: 0 14px 30px rgba(19, 63, 56, 0.08);
+  box-shadow: 0 14px 30px rgba(11, 61, 145, 0.08);
   transform: translateY(-2px);
 }
+
+.notice-cover { display:block;height:112px;margin-bottom:11px;overflow:hidden;background:#e8f1ff;border-radius:9px }
+.notice-cover img { display:block;width:100%;height:100%;object-fit:cover }
 
 .notice-date {
   width: 58px;
@@ -1098,7 +1119,7 @@ onMounted(load)
   padding: clamp(28px, 4vw, 48px);
   background: var(--patient-paper);
   border: 1px solid var(--patient-line);
-  border-radius: 24px;
+  border-radius: 12px;
 }
 
 .guide-heading {
@@ -1116,23 +1137,23 @@ onMounted(load)
   min-height: 230px;
   padding: 23px;
   overflow: hidden;
-  background: #f4f5ef;
-  border: 1px solid #dfe5de;
-  border-radius: 17px;
+  background: #f7faff;
+  border: 1px solid #e3ebf5;
+  border-radius: 12px;
 }
 
 .guide-number {
   position: absolute;
   top: 18px;
   right: 19px;
-  color: #d7dfd7;
+  color: #d8e3f1;
   font-family: var(--patient-font-display);
   font-size: 34px;
   font-weight: 700;
 }
 
 .guide-card > small {
-  color: var(--patient-orange-deep);
+  color: var(--accent);
   font-size: 12px;
   font-weight: 700;
 }
