@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import TablePage from '../../components/TablePage.vue'
+import FollowUpDialog from '../../components/FollowUpDialog.vue'
 import { clinicApi } from '../../api/clinic'
 import { departmentApi } from '../../api/basic'
 import { useUserStore } from '../../store/user'
@@ -21,6 +22,9 @@ const dayData = ref(null)
 const scheduleLoading = ref(false)
 const detailVisible = ref(false)
 const selectedPatient = ref(null)
+const reportReminders = ref([])
+const followUpVisible = ref(false)
+const followUpRegId = ref(null)
 const scheduleFilters = reactive({ visitStatus: '', keyword: '' })
 let clockTimer
 
@@ -70,7 +74,7 @@ const filteredGroups = computed(() => {
     patients: (group.patients || []).filter(patient => {
       const statusOk = !scheduleFilters.visitStatus || (
         scheduleFilters.visitStatus === 'pending'
-          ? [1, 2, 8].includes(patient.visitStatus)
+          ? [1, 2].includes(patient.visitStatus)
           : patient.visitStatus === 4
       )
       const nameOk = !keyword || (patient.patientName || '').toLowerCase().includes(keyword)
@@ -126,10 +130,10 @@ async function switchTab(tab) {
   if (tab === 'schedule') await Promise.all([loadWeek(), loadDay()])
 }
 function sourceText(source) {
-  return source === 2 ? '线上' : '现场'
+  return source === 7 ? '医生复诊安排' : source === 2 ? '线上' : '现场'
 }
 function canTreat(patient) {
-  return selectedDate.value === localDateKey(new Date()) && [1, 2].includes(patient.visitStatus)
+  return patient.canManage && selectedDate.value === localDateKey(new Date()) && [1, 2].includes(patient.visitStatus)
 }
 function openPatientDetail(patient) {
   selectedPatient.value = patient
@@ -157,7 +161,7 @@ function waitingText(value) {
 }
 
 function nextPatient(rows) {
-  return rows.find((row) => row.visitStatus === 1) || null
+  return rows.find((row) => row.canManage && row.visitStatus === 1) || null
 }
 
 function rowClass({ row }, rows) {
@@ -168,9 +172,24 @@ function openVisit(row) {
   router.push(`/clinic/visit/${row.regId}`)
 }
 
+function openPatientRecords(patient) {
+  router.push(`/clinic/patients/${patient.patientId}/records`)
+}
+
+function openFollowUp(regId) {
+  followUpRegId.value = regId
+  followUpVisible.value = true
+}
+
+async function loadReportReminders() {
+  if (!store.hasPerm('clinic:view')) return
+  reportReminders.value = await clinicApi.reportReminders({ silent: true }).catch(() => [])
+}
+
 onMounted(async () => {
   if (store.hasPerm('clinic:view')) {
     staffBadges.loadBadges({ force: true, withOldest: true })
+    loadReportReminders()
   }
   clockTimer = window.setInterval(() => {
     now.value = new Date()
@@ -190,9 +209,25 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="queue-page">
-    <div class="queue-tabs" role="tablist" aria-label="接诊视图">
-      <button type="button" :class="{ active: activeTab === 'today' }" @click="switchTab('today')">今日队列</button>
-      <button type="button" :class="{ active: activeTab === 'schedule' }" @click="switchTab('schedule')">日程总览</button>
+    <section v-if="reportReminders.length" class="report-reminders" aria-label="报告已出待查看">
+      <div class="reminder-title">
+        <strong>报告已出待查看</strong>
+        <span>{{ reportReminders.length }} 份报告在原就诊完成后出具</span>
+      </div>
+      <button v-for="item in reportReminders" :key="`${item.regId}-${item.examOrderId}`" type="button"
+        class="report-reminder" @click="openVisit(item)">
+        <span><strong>{{ item.patientName || '患者' }}</strong> · 报告 {{ item.examOrderNo }}</span>
+        <small>原挂号 {{ item.regNo }} · {{ item.reportedTime }} · 点击查看病历与报告</small>
+      </button>
+    </section>
+
+    <div class="queue-topline">
+      <div class="queue-tabs" role="tablist" aria-label="接诊视图">
+        <button type="button" :class="{ active: activeTab === 'today' }" @click="switchTab('today')">今日队列</button>
+        <button type="button" :class="{ active: activeTab === 'schedule' }" @click="switchTab('schedule')">日程总览</button>
+      </div>
+      <el-button v-if="store.user?.roleCode === 'doctor' && store.hasPerm('clinic:view')" plain
+        @click="router.push('/basic/patient')">相关患者档案</el-button>
     </div>
 
   <TablePage
@@ -266,7 +301,10 @@ onBeforeUnmount(() => {
                 </span>
                 <span v-if="row.allergyHistory" class="risk-mark">过敏：{{ row.allergyHistory }}</span>
               </div>
-              <small>{{ row.regNo }}</small>
+              <div class="patient-subline">
+                <small>{{ row.regNo }}</small>
+                <button type="button" class="record-link" @click="openPatientRecords(row)">历次病历</button>
+              </div>
             </div>
           </template>
         </el-table-column>
@@ -300,7 +338,7 @@ onBeforeUnmount(() => {
               下一位
             </span>
             <el-button
-              v-if="row.visitStatus === 1"
+              v-if="row.canManage && row.visitStatus === 1"
               v-show="nextPatient(rows)?.regId !== row.regId"
               v-permission="'clinic:prescribe'"
               type="primary"
@@ -310,7 +348,7 @@ onBeforeUnmount(() => {
               接诊
             </el-button>
             <el-button
-              v-else-if="row.visitStatus === 2"
+              v-else-if="row.canManage && row.visitStatus === 2"
               v-permission="'clinic:prescribe'"
               type="primary"
               class="core-action"
@@ -318,7 +356,9 @@ onBeforeUnmount(() => {
             >
               继续接诊
             </el-button>
-            <span v-else class="muted">已处理</span>
+            <el-button v-else @click="openVisit(row)">
+              {{ [1, 2].includes(row.visitStatus) ? '只读查看' : '查看病历' }}
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -410,7 +450,7 @@ onBeforeUnmount(() => {
     </div>
   </section>
 
-  <el-drawer v-model="detailVisible" title="患者就诊信息" size="520px">
+  <el-drawer v-model="detailVisible" title="患者病历详情" size="520px">
     <template v-if="selectedPatient">
       <el-descriptions :column="2" border>
         <el-descriptions-item label="患者">{{ selectedPatient.patientName }}</el-descriptions-item>
@@ -421,8 +461,16 @@ onBeforeUnmount(() => {
         <el-descriptions-item label="历史就诊次数">{{ selectedPatient.historyCount }} 次</el-descriptions-item>
         <el-descriptions-item label="最近诊断">{{ selectedPatient.lastDiagnosis || '暂无病历' }}</el-descriptions-item>
       </el-descriptions>
+      <div class="drawer-actions">
+        <el-button type="primary" @click="openPatientRecords(selectedPatient)">查看历次病历</el-button>
+        <el-button @click="openVisit(selectedPatient)">本次接诊详情</el-button>
+        <el-button v-if="selectedPatient.canManage" type="primary" plain
+          @click="openFollowUp(selectedPatient.regId)">安排复诊</el-button>
+      </div>
     </template>
   </el-drawer>
+  <FollowUpDialog v-model="followUpVisible" :reg-id="followUpRegId"
+    :patient-name="selectedPatient?.patientName || ''" />
   </div>
 </template>
 
@@ -432,12 +480,62 @@ onBeforeUnmount(() => {
   gap: 12px;
 }
 
+.report-reminders {
+  display: grid;
+  grid-template-columns: minmax(210px, .7fr) repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  padding: 13px;
+  background: #fff8e8;
+  border: 1px solid #ebcf98;
+  border-radius: var(--radius-card);
+}
+
+.reminder-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  color: #8e4a25;
+}
+
+.reminder-title span,
+.report-reminder small {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.report-reminder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 12px;
+  color: var(--ink-primary);
+  text-align: left;
+  background: rgba(255,255,255,.78);
+  border: 1px solid #ead7b4;
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+}
+
+.report-reminder:hover { background: #fff; border-color: #c9954c; }
+.drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+
 .queue-tabs {
   display: inline-flex;
   justify-self: start;
   padding: 3px;
   background: var(--bg-subtle);
   border-radius: 10px;
+}
+
+.queue-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .queue-tabs button {
@@ -691,6 +789,29 @@ onBeforeUnmount(() => {
   gap: 3px;
 }
 
+.patient-subline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-link {
+  padding: 0;
+  color: #1f66d0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.record-link:hover,
+.record-link:focus-visible {
+  text-decoration: underline;
+  outline: none;
+}
+
 .patient-line {
   display: flex;
   flex-wrap: wrap;
@@ -778,6 +899,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 680px) {
+  .report-reminders {
+    grid-template-columns: 1fr;
+  }
+
   .week-strip {
     overflow-x: auto;
     grid-template-columns: repeat(7, minmax(116px, 1fr));

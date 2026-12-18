@@ -253,21 +253,11 @@ public class PharmacyService {
             throw new BizException(ErrorCode.BIZ_ERROR, "处方状态已变化，请刷新后重试");
         }
 
-        if (pres.getRegId() != null) {
-            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
-                    .eq(Registration::getId, pres.getRegId())
-                    .eq(Registration::getVisitStatus, 3)
-                    .set(Registration::getVisitStatus, 4));
-            if (regUpdated == 0) {
-                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成发药");
-            }
-        }
-
         auditLogService.record("PHARMACY", "DISPENSE", "PRESCRIPTION", pres.getId(),
                 pres.getPresNo(), operatorId,
                 "发药完成，库存按近效期优先扣减",
-                "处方：已缴费；挂号：已开方",
-                "处方：已发药；挂号：已完成；药品：" + items.stream()
+                "处方：已缴费",
+                "处方：已发药；药品：" + items.stream()
                         .map(i -> i.getMedicineName() + "×" + i.getQuantity())
                         .collect(Collectors.joining("、")));
 
@@ -364,21 +354,11 @@ public class PharmacyService {
             dispenseDetailMapper.updateById(detail);
         }
 
-        if (pres.getRegId() != null) {
-            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
-                    .eq(Registration::getId, pres.getRegId())
-                    .eq(Registration::getVisitStatus, 4)
-                    .set(Registration::getVisitStatus, 6));
-            if (regUpdated == 0) {
-                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成退药");
-            }
-        }
-
         auditLogService.record("PHARMACY", "DRUG_RETURN", "PRESCRIPTION", pres.getId(),
                 pres.getPresNo(), operatorId,
                 "已发药处方办理退药并回补原批次",
-                "处方：已发药；挂号：已完成",
-                "处方：已退；挂号：已退费；回补：" + String.join("、", batchDetails));
+                "处方：已发药",
+                "处方：已退；回补：" + String.join("、", batchDetails));
 
         return new DrugReturnResultVO(pres.getId(), pres.getPresNo(), items.size(),
                 totalQuantity, batchDetails);

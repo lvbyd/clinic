@@ -222,7 +222,8 @@ CALL add_col_if_missing('charge', 'exam_amount', 'ALTER TABLE charge ADD COLUMN 
 CALL add_idx_if_missing('charge', 'uk_exam_order_id', 'ALTER TABLE charge ADD UNIQUE KEY uk_exam_order_id (exam_order_id)');
 
 INSERT IGNORE INTO sys_role (role_code, role_name, remark)
-VALUES ('examiner', '检验检查医生', '检查执行与报告');
+VALUES ('examiner', '检验检查医生', '检查执行与报告'),
+       ('registrar', '挂号员', '现场挂号、签到与退号处理');
 
 INSERT IGNORE INTO sys_permission (perm_code, perm_name, perm_type, path, sort_no) VALUES
 ('menu:dashboard','工作台',1,'/dashboard',1),
@@ -251,17 +252,26 @@ INSERT IGNORE INTO sys_permission (perm_code, perm_name, perm_type) VALUES
 ('hospital:view','查看医院信息',3),('hospital:edit','编辑医院信息',2),('patient:self','患者自助',3),
 ('exam:view','查看检查',3),('exam:order','开检查单',2),('exam:execute','执行检查',2),('exam:report','出具检查报告',2),
 ('record:view','查看病历',3),('record:edit','编辑病历',2);
+INSERT IGNORE INTO sys_permission (perm_code, perm_name, perm_type)
+VALUES ('patient:manage','修改患者档案',2);
 
 INSERT IGNORE INTO sys_role_permission (role_id, permission_id, create_by)
 SELECT r.id, p.id, 'migration' FROM sys_role r JOIN sys_permission p
 WHERE r.role_code = 'admin'
-  AND (p.perm_code = 'menu:dashboard' OR p.perm_code LIKE 'menu:%' AND p.perm_code NOT LIKE 'menu:patient-%' OR p.perm_type <> 1);
+  AND p.perm_code IN (
+      'menu:dashboard','menu:registration','menu:schedule','menu:report','menu:audit',
+      'menu:hospital','menu:department','menu:employee','menu:medicine','menu:patient','menu:system',
+      'basic:view','basic:add','basic:edit','basic:delete',
+      'schedule:view','schedule:add','schedule:edit','schedule:delete',
+      'reg:view','report:view','audit:view','hospital:view','hospital:edit',
+      'system:view','system:edit','record:view');
 
 INSERT IGNORE INTO sys_role_permission (role_id, permission_id, create_by)
 SELECT r.id, p.id, 'migration' FROM sys_role r JOIN sys_permission p
 WHERE (r.role_code='doctor' AND (p.perm_code IN ('menu:dashboard','menu:clinic','clinic:view','clinic:prescribe','reg:view','schedule:view','record:view','record:edit','exam:view','exam:order','exam:report')))
    OR (r.role_code='pharmacist' AND p.perm_code IN ('menu:dashboard','menu:dispense','menu:stock','pharmacy:view','pharmacy:dispense','stock:view','stock:edit','dispense:trace'))
-   OR (r.role_code='cashier' AND p.perm_code IN ('menu:dashboard','menu:registration','menu:charge','reg:view','reg:add','reg:cancel','schedule:view','charge:view','charge:add','charge:refund','payment:view'))
+   OR (r.role_code='cashier' AND p.perm_code IN ('menu:dashboard','menu:charge','charge:view','charge:add','charge:refund','payment:view'))
+   OR (r.role_code='registrar' AND p.perm_code IN ('menu:dashboard','menu:registration','reg:view','reg:add','reg:cancel','schedule:view'))
    OR (r.role_code='examiner' AND p.perm_code IN ('menu:dashboard','menu:exam','exam:view','exam:execute','exam:report','record:view'))
    OR (r.role_code='patient' AND p.perm_code IN ('menu:patient-home','menu:patient-booking','menu:patient-appointments','menu:patient-prescriptions','menu:patient-slips','menu:patient-exams','menu:patient-records','menu:patient-hospital','menu:patient-profile','patient:self'));
 
@@ -269,6 +279,11 @@ DELETE rp FROM sys_role_permission rp
 JOIN sys_role r ON r.id=rp.role_id
 JOIN sys_permission p ON p.id=rp.permission_id
 WHERE r.role_code='doctor' AND p.perm_code='menu:exam';
+
+INSERT IGNORE INTO sys_user (username,password,real_name,phone,role_id,status,create_by,deleted)
+SELECT 'registrar','$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
+       '挂号员','13800000007',r.id,1,'migration',0
+FROM sys_role r WHERE r.role_code='registrar';
 
 INSERT IGNORE INTO exam_item (item_code,item_name,category,dept_id,price,unit,reference_range,specimen,fasting_required,report_hours,sort_no)
 SELECT x.code,x.name,x.cat,d.id,x.price,x.unit,x.ref_range,x.specimen,x.fasting,x.hours,x.sort

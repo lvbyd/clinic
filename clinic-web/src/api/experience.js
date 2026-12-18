@@ -10,6 +10,7 @@ export const experienceApi = {
   checkin: (id) => request.post(`/patient/registrations/${id}/checkin`),
   notifications: (params) => request.get('/patient/notifications', { params }),
   unread: () => request.get('/patient/notifications/unread-count', { silent: true }),
+  notificationSummary: () => request.get('/patient/notifications/summary', { silent: true }),
   read: (id) => request.put(`/patient/notifications/${id}/read`),
   readAll: () => request.put('/patient/notifications/read-all'),
   favorites: (config = {}) => request.get('/patient/favorites', config),

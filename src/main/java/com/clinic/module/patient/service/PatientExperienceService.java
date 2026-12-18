@@ -2,6 +2,7 @@ package com.clinic.module.patient.service;
 
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.patient.dto.NotificationUnreadSummaryVO;
 import com.clinic.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -249,14 +250,14 @@ public class PatientExperienceService {
             Integer waiting = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM registration r JOIN schedule s ON s.id=r.schedule_id
                     WHERE r.doctor_id=? AND s.work_date=? AND r.checkin_time IS NOT NULL
-                      AND r.call_status=0 AND r.visit_status IN (1,2,8)
+                      AND r.call_status=0 AND r.visit_status IN (1,2)
                     """, Integer.class, doctorId, workDate);
             next = Math.min(4, (waiting == null ? 0 : waiting) + 1);
             jdbc.update("""
                     UPDATE registration r JOIN schedule s ON s.id=r.schedule_id
                     SET r.queue_no=r.queue_no+1
                     WHERE r.doctor_id=? AND s.work_date=? AND r.queue_no>=? AND r.call_status=0
-                      AND r.visit_status IN (1,2,8)
+                      AND r.visit_status IN (1,2)
                     """, doctorId, workDate, next);
         }
         jdbc.update("""
@@ -295,7 +296,7 @@ public class PatientExperienceService {
             ahead = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM registration r JOIN schedule s ON s.id=r.schedule_id
                     WHERE r.doctor_id=? AND s.work_date=? AND r.checkin_time IS NOT NULL
-                      AND r.call_status=0 AND r.visit_status IN (1,2,8) AND r.queue_no<?
+                      AND r.call_status=0 AND r.visit_status IN (1,2) AND r.queue_no<?
                       AND r.id<>?
                     """, Integer.class, reg.get("doctorId"), workDate,
                     reg.get("queueNo"), registrationId);
@@ -334,7 +335,7 @@ public class PatientExperienceService {
                 SELECT r.id registrationId,p.name patientName,s.work_date workDate,r.queue_no queueNo,
                        r.checkin_time checkinTime,r.call_status callStatus,r.call_time callTime,r.visit_status visitStatus
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id JOIN patient p ON p.id=r.patient_id
-                WHERE r.doctor_id=? AND s.work_date=CURDATE() AND r.visit_status IN (1,2,8)
+                WHERE r.doctor_id=? AND s.work_date=CURDATE() AND r.visit_status IN (1,2)
                 ORDER BY CASE WHEN r.checkin_time IS NULL THEN 1 ELSE 0 END,
                          r.checkin_time,r.queue_no,r.id
                 """, ownDoctor);
@@ -364,38 +365,93 @@ public class PatientExperienceService {
     }
 
     // ---------- 消息与收藏 ----------
-    public Map<String, Object> notifications(LoginUser user, int page, int size, Boolean unread) {
+    private static final String NOTIFICATION_CATEGORY_SQL = """
+            (CASE
+                WHEN type IN ('VISIT_REMIND','REG_SUCCESS') THEN 'visitReminders'
+                WHEN type IN ('EXAM_PAY','RX_PAY','RX_PICKUP','REFUND') THEN 'payment'
+                WHEN type = 'EXAM_REPORT' THEN 'report'
+                WHEN type IN ('FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY') THEN 'followUp'
+                ELSE 'system'
+            END)
+            """;
+
+    public Map<String, Object> notifications(LoginUser user, int page, int size,
+                                             Boolean unread, String category) {
         int safePage = Math.max(1, page);
         int safeSize = Math.min(50, Math.max(1, size));
         String where = "user_id=? AND deleted=0" + (Boolean.TRUE.equals(unread) ? " AND is_read=0" : "");
+        List<Object> args = new ArrayList<>();
+        args.add(user.getId());
+        String normalizedCategory = normalizeNotificationCategory(category);
+        if (normalizedCategory != null) {
+            where += " AND " + NOTIFICATION_CATEGORY_SQL.trim() + "=?";
+            args.add(normalizedCategory);
+        }
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE " + where,
-                Long.class, user.getId());
+                Long.class, args.toArray());
+        List<Object> rowArgs = new ArrayList<>(args);
+        rowArgs.add(safeSize);
+        rowArgs.add((safePage - 1) * safeSize);
         List<Map<String, Object>> records = jdbc.queryForList("""
-                SELECT id,patient_id patientId,type,title,content,link_path linkPath,is_read isRead,create_time createTime
+                SELECT id,patient_id patientId,type,title,content,link_path linkPath,
+                       business_id businessId,is_read isRead,create_time createTime
                 FROM notification""" + " WHERE " + where + " ORDER BY create_time DESC,id DESC LIMIT ? OFFSET ?",
-                user.getId(), safeSize, (safePage - 1) * safeSize);
+                rowArgs.toArray());
         return Map.of("records", records, "total", total == null ? 0 : total,
-                "current", safePage, "size", safeSize);
+                "current", safePage, "size", safeSize, "summary", notificationSummary(user));
     }
 
     public long unread(LoginUser user) {
-        Long n = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM notification WHERE user_id=? AND is_read=0 AND deleted=0
-                """, Long.class, user.getId());
-        return n == null ? 0 : n;
+        return notificationSummary(user).total();
     }
 
-    public void read(Long id, LoginUser user) {
+    public NotificationUnreadSummaryVO notificationSummary(LoginUser user) {
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) total,
+                       COALESCE(SUM(CASE WHEN type IN ('VISIT_REMIND','REG_SUCCESS') THEN 1 ELSE 0 END),0) visitReminders,
+                       COALESCE(SUM(CASE WHEN type IN ('EXAM_PAY','RX_PAY','RX_PICKUP','REFUND') THEN 1 ELSE 0 END),0) payment,
+                       COALESCE(SUM(CASE WHEN type = 'EXAM_REPORT' THEN 1 ELSE 0 END),0) report,
+                       COALESCE(SUM(CASE WHEN type IN ('FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY') THEN 1 ELSE 0 END),0) followUp,
+                       COALESCE(SUM(CASE WHEN type NOT IN
+                           ('VISIT_REMIND','REG_SUCCESS','EXAM_PAY','RX_PAY','RX_PICKUP','REFUND',
+                            'EXAM_REPORT','FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY')
+                           THEN 1 ELSE 0 END),0) systemCount
+                FROM notification
+                WHERE user_id=? AND deleted=0 AND is_read=0
+                """, user.getId());
+        return new NotificationUnreadSummaryVO(asLong(row.get("total")),
+                asLong(row.get("visitReminders")), asLong(row.get("payment")),
+                asLong(row.get("report")), asLong(row.get("followUp")),
+                asLong(row.get("systemCount")));
+    }
+
+    public NotificationUnreadSummaryVO read(Long id, LoginUser user) {
         int changed = jdbc.update("""
                 UPDATE notification SET is_read=1 WHERE id=? AND user_id=? AND deleted=0
                 """, id, user.getId());
         if (changed == 0) {
             throw new BizException(ErrorCode.FORBIDDEN, "消息不存在或不属于当前账号");
         }
+        return notificationSummary(user);
     }
 
-    public void readAll(LoginUser user) {
-        jdbc.update("UPDATE notification SET is_read=1 WHERE user_id=? AND is_read=0", user.getId());
+    public NotificationUnreadSummaryVO readAll(LoginUser user) {
+        jdbc.update("UPDATE notification SET is_read=1 WHERE user_id=? AND is_read=0 AND deleted=0", user.getId());
+        return notificationSummary(user);
+    }
+
+    private String normalizeNotificationCategory(String category) {
+        if (!StringUtils.hasText(category) || "all".equalsIgnoreCase(category.trim())) {
+            return null;
+        }
+        return switch (category.trim()) {
+            case "visit", "visitReminders" -> "visitReminders";
+            case "payment" -> "payment";
+            case "report" -> "report";
+            case "followUp", "follow_up" -> "followUp";
+            case "system" -> "system";
+            default -> throw new BizException(ErrorCode.PARAM_ERROR, "消息分类不正确");
+        };
     }
 
     public void publish(Long accountUserId, Long patientId, String type, String title,
@@ -538,7 +594,7 @@ public class PatientExperienceService {
                 FROM registration r JOIN patient p ON p.id=r.patient_id
                 JOIN schedule s ON s.id=r.schedule_id JOIN employee e ON e.id=r.doctor_id
                 JOIN department d ON d.id=r.dept_id
-                WHERE r.deleted=0 AND r.visit_status IN (1,2,8)
+                WHERE r.deleted=0 AND r.visit_status IN (1,2)
                   AND s.work_date IN (CURDATE(),DATE_ADD(CURDATE(),INTERVAL 1 DAY))
                 """);
         for (Map<String, Object> row : rows) {

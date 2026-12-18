@@ -25,6 +25,7 @@ import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
 import com.clinic.module.charge.service.ChargeService;
+import com.clinic.module.clinic.support.VisitStatuses;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -256,7 +257,8 @@ public class RegistrationService {
                 entity.getDeptId(), dept == null ? null : dept.getDeptName(),
                 entity.getScheduleId(), schedule == null ? null : schedule.getWorkDate(),
                 schedule == null ? null : schedule.getTimeSlot(), entity.getRegFee(),
-                entity.getSource(), entity.getVisitStatus(), entity.getRegTime(),
-                entity.getCancelTime(), entity.getCancelReason());
+                entity.getSource(), VisitStatuses.canonical(entity.getVisitStatus()), entity.getRegTime(),
+                entity.getCancelTime(), entity.getCancelReason(),
+                entity.getFollowUpOfRegId(), entity.getFollowUpReason(), entity.getCompletedTime());
     }
 }

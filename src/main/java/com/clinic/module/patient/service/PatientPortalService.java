@@ -26,6 +26,7 @@ import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.patient.dto.BindExistingProfileDTO;
 import com.clinic.module.patient.dto.ChangePasswordDTO;
 import com.clinic.module.patient.dto.PatientChargeVO;
@@ -215,8 +216,10 @@ public class PatientPortalService {
         BigDecimal amount = BigDecimal.ZERO;
         if (!pending.isEmpty()) {
             Map<Long, Registration> regs = registrationsOf(pending);
+            Map<Long, BigDecimal> registrationFees = registrationFeeAllocations(pending, regs);
             for (Prescription pres : pending) {
-                amount = amount.add(presAmountOf(pres, regs.get(pres.getRegId())));
+                amount = amount.add(pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount())
+                        .add(registrationFees.getOrDefault(pres.getId(), BigDecimal.ZERO));
             }
         }
         List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
@@ -469,12 +472,26 @@ public class PatientPortalService {
                 schedule.getWorkDate(), schedule.getTimeSlot(), next.getVisitStatus());
     }
 
-    private BigDecimal presAmountOf(Prescription pres, Registration reg) {
-        BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
-        BigDecimal regFee = reg == null || reg.getRegFee() == null
-                || chargeService.hasSeparatedRegistrationCharge(reg.getId())
-                ? BigDecimal.ZERO : reg.getRegFee();
-        return presAmount.add(regFee);
+    /**
+     * 兼容没有独立挂号费收费单的历史数据：同一挂号的挂号费只分摊到最早一张待缴费处方，
+     * 追加处方不会重复放大待缴金额。新建挂号已有独立收费单，因此不在这里分摊。
+     */
+    private Map<Long, BigDecimal> registrationFeeAllocations(List<Prescription> prescriptions,
+                                                              Map<Long, Registration> regs) {
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        Map<Long, Prescription> firstPendingByReg = new LinkedHashMap<>();
+        prescriptions.stream()
+                .filter(pres -> Integer.valueOf(1).equals(pres.getStatus()))
+                .sorted(java.util.Comparator.comparing(Prescription::getId))
+                .forEach(pres -> firstPendingByReg.putIfAbsent(pres.getRegId(), pres));
+        firstPendingByReg.values().forEach(pres -> {
+            Registration reg = regs.get(pres.getRegId());
+            if (reg != null && reg.getRegFee() != null && reg.getRegFee().signum() > 0
+                    && !chargeService.hasSeparatedRegistrationCharge(reg.getId())) {
+                result.put(pres.getId(), reg.getRegFee());
+            }
+        });
+        return result;
     }
 
     private List<PatientPrescriptionVO> toPrescriptionVOs(List<Prescription> list) {
@@ -498,6 +515,7 @@ public class PatientPortalService {
         Map<Long, Department> depts = deptIds.isEmpty() ? Collections.emptyMap()
                 : departmentMapper.selectBatchIds(deptIds).stream()
                 .collect(Collectors.toMap(Department::getId, Function.identity()));
+        Map<Long, BigDecimal> registrationFees = registrationFeeAllocations(list, regs);
         List<PatientPrescriptionVO> result = new ArrayList<>();
         for (Prescription pres : list) {
             Registration reg = regs.get(pres.getRegId());
@@ -505,9 +523,7 @@ public class PatientPortalService {
             Department dept = reg == null ? null : depts.get(reg.getDeptId());
             BigDecimal presAmount = pres.getTotalAmount() == null
                     ? BigDecimal.ZERO : pres.getTotalAmount();
-            BigDecimal regFee = reg == null || reg.getRegFee() == null
-                    || chargeService.hasSeparatedRegistrationCharge(reg.getId())
-                    ? BigDecimal.ZERO : reg.getRegFee();
+            BigDecimal regFee = registrationFees.getOrDefault(pres.getId(), BigDecimal.ZERO);
             List<PortalPrescriptionItemVO> itemVOs = items.getOrDefault(pres.getId(), List.of())
                     .stream()
                     .map(i -> new PortalPrescriptionItemVO(i.getMedicineName(), i.getSpec(),
@@ -530,6 +546,7 @@ public class PatientPortalService {
                 doctor == null ? null : doctor.getName(),
                 schedule == null ? null : schedule.getWorkDate(),
                 schedule == null ? null : schedule.getTimeSlot(),
-                reg.getRegFee(), reg.getVisitStatus(), reg.getRegTime());
+                reg.getRegFee(), VisitStatuses.canonical(reg.getVisitStatus()), reg.getRegTime(),
+                reg.getSource(), reg.getFollowUpOfRegId(), reg.getFollowUpReason());
     }
 }

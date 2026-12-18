@@ -37,7 +37,8 @@ function articleCover(item) {
 const REG_STATUS = {
   1: { text: '待接诊', tone: 'pending' },
   2: { text: '接诊中', tone: 'pending' },
-  3: { text: '已开方', tone: 'neutral' },
+  3: { text: '接诊中', tone: 'pending' },
+  8: { text: '接诊中', tone: 'pending' },
   4: { text: '已完成', tone: 'success' },
   5: { text: '已退号', tone: 'neutral' },
   6: { text: '已退费', tone: 'neutral' }

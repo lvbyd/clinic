@@ -6,6 +6,8 @@ import com.clinic.common.ErrorCode;
 import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.charge.entity.Charge;
 import com.clinic.module.charge.mapper.ChargeMapper;
+import com.clinic.module.clinic.support.VisitDoctorGuard;
+import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.exam.dto.CreateExamOrderDTO;
 import com.clinic.module.exam.dto.ExamOrderVO;
 import com.clinic.module.exam.dto.RecordExamItemDTO;
@@ -55,26 +57,32 @@ public class ExamService {
     private final PatientMapper patientMapper;
     private final EmployeeMapper employeeMapper;
     private final PatientExperienceService experienceService;
+    private final VisitDoctorGuard doctorGuard;
 
     public ExamService(ExamItemMapper itemMapper, ExamOrderMapper orderMapper,
                        ExamOrderItemMapper orderItemMapper, MedicalRecordMapper recordMapper,
                        RegistrationMapper registrationMapper, ChargeMapper chargeMapper,
                        PaymentService paymentService, AuditLogService auditLogService,
                        PatientMapper patientMapper, EmployeeMapper employeeMapper,
-                       PatientExperienceService experienceService) {
+                       PatientExperienceService experienceService, VisitDoctorGuard doctorGuard) {
         this.itemMapper = itemMapper; this.orderMapper = orderMapper; this.orderItemMapper = orderItemMapper;
         this.recordMapper = recordMapper; this.registrationMapper = registrationMapper;
         this.chargeMapper = chargeMapper; this.paymentService = paymentService; this.auditLogService = auditLogService;
         this.patientMapper = patientMapper;
         this.employeeMapper = employeeMapper;
         this.experienceService = experienceService;
+        this.doctorGuard = doctorGuard;
     }
 
     @Transactional
     public ExamOrderVO create(CreateExamOrderDTO dto, LoginUser user) {
         Registration reg = registrationMapper.selectById(dto.regId());
-        if (reg == null || reg.getVisitStatus() == null || !(reg.getVisitStatus() == 2 || reg.getVisitStatus() == 8)) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "仅接诊中或待检查的挂号可开检查单");
+        if (reg == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在");
+        }
+        doctorGuard.requireAssignedDoctor(reg, user);
+        if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有正在接诊的挂号可以开检查单");
         }
         List<ExamItem> items = itemMapper.selectBatchIds(dto.itemIds());
         if (items.size() != dto.itemIds().stream().distinct().count()) throw new BizException(ErrorCode.BIZ_ERROR, "检查项目不存在");
@@ -92,10 +100,10 @@ public class ExamService {
             row.setReferenceRange(item.getReferenceRange()); row.setStatus(1); row.setAbnormalFlag(0);
             orderItemMapper.insert(row); rows.add(row);
         }
-        registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate().eq(Registration::getId, reg.getId())
-                .eq(Registration::getVisitStatus, 2).set(Registration::getVisitStatus, 8));
         auditLogService.record("EXAM", "ORDER", "EXAM_ORDER", order.getId(), order.getOrderNo(), user.getId(),
-                "医生开具检查单", "状态：无", "状态：待缴费；金额：" + total);
+                "医生开具检查单；挂号ID：" + reg.getId(),
+                "挂号：" + reg.getRegNo() + "；状态：无",
+                "检查单：" + order.getOrderNo() + "；状态：待缴费；金额：" + total);
         try {
             Patient p = patientMapper.selectById(reg.getPatientId());
             if (p != null) experienceService.publish(p.getUserId(), p.getId(), "EXAM_PAY",
@@ -174,9 +182,6 @@ public class ExamService {
         if (remaining == 0) {
             orderMapper.update(null, Wrappers.<ExamOrder>lambdaUpdate().eq(ExamOrder::getId, orderId)
                     .eq(ExamOrder::getStatus, 2).set(ExamOrder::getStatus, 4).set(ExamOrder::getReportedTime, LocalDateTime.now()));
-            long waitingExams = orderMapper.selectCount(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getRegId, order.getRegId()).in(ExamOrder::getStatus, 2, 3));
-            if (waitingExams == 0) registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
-                    .eq(Registration::getId, order.getRegId()).eq(Registration::getVisitStatus, 8).set(Registration::getVisitStatus, 2));
         }
         auditLogService.record("EXAM", "REPORT", "EXAM_ORDER", orderId, order.getOrderNo(), user.getId(),
                 "检查项目批量出具报告", "状态：待检查", "报告项目数：" + dtos.size());

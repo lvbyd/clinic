@@ -18,7 +18,7 @@ public class ExamController {
     public ExamController(ExamService service, ExamItemMapper itemMapper) { this.service=service; this.itemMapper=itemMapper; }
     @GetMapping("/items") @PreAuthorize("hasAnyAuthority('exam:view','exam:order')")
     public Result<List<ExamItem>> items() { return Result.ok(itemMapper.selectList(com.baomidou.mybatisplus.core.toolkit.Wrappers.<ExamItem>lambdaQuery().eq(ExamItem::getStatus,1).orderByAsc(ExamItem::getSortNo))); }
-    @PostMapping("/order") @PreAuthorize("hasAuthority('exam:order')")
+    @PostMapping("/order") @PreAuthorize("hasAuthority('clinic:prescribe')")
     public Result<ExamOrderVO> create(@Valid @RequestBody CreateExamOrderDTO dto, @AuthenticationPrincipal LoginUser user) { return Result.ok(service.create(dto,user)); }
     @PostMapping("/order/{id}/pay") @PreAuthorize("hasAuthority('charge:add')")
     public Result<Void> pay(@PathVariable Long id,@RequestParam(required=false) Integer payType,@RequestParam(required=false) String idempotencyKey,@AuthenticationPrincipal LoginUser user){service.pay(id,payType,idempotencyKey,user);return Result.ok();}

@@ -20,6 +20,7 @@ public record QueueVO(
         LocalDate workDate,
         String timeSlot,
         Integer visitStatus,
-        LocalDateTime regTime
+        LocalDateTime regTime,
+        boolean canManage
 ) {
 }

@@ -27,6 +27,7 @@ public class PermissionService {
     public static final String ROLE_CASHIER = "cashier";
     public static final String ROLE_PATIENT = "patient";
     public static final String ROLE_EXAMINER = "examiner";
+    public static final String ROLE_REGISTRAR = "registrar";
 
     public static final List<String> ALL_PERMISSIONS = List.of(
             "basic:view", "basic:add", "basic:edit", "basic:delete",
@@ -36,33 +37,35 @@ public class PermissionService {
             "charge:view", "charge:add", "charge:refund", "payment:view", "report:view",
             "system:view", "system:edit", "patient:self", "audit:view", "hospital:view",
             "hospital:edit", "exam:view", "exam:order", "exam:execute", "exam:report",
-            "record:view", "record:edit");
+            "record:view", "record:edit", "patient:manage");
 
     private static final Map<String, List<String>> LEGACY_PERMISSIONS = Map.of(
-            ROLE_ADMIN, ALL_PERMISSIONS,
+            ROLE_ADMIN, List.of("basic:view", "basic:add", "basic:edit", "basic:delete",
+                    "schedule:view", "schedule:add", "schedule:edit", "schedule:delete",
+                    "reg:view", "report:view", "audit:view", "hospital:view", "hospital:edit",
+                    "system:view", "system:edit", "record:view"),
             ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view", "schedule:view",
                     "record:view", "record:edit", "exam:view", "exam:order", "exam:report"),
             ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit", "dispense:trace"),
-            ROLE_CASHIER, List.of("reg:view", "reg:add", "reg:cancel", "schedule:view",
-                    "charge:view", "charge:add", "charge:refund", "payment:view"),
+            ROLE_CASHIER, List.of("charge:view", "charge:add", "charge:refund", "payment:view"),
+            ROLE_REGISTRAR, List.of("reg:view", "reg:add", "reg:cancel", "schedule:view"),
             ROLE_PATIENT, List.of("patient:self"),
             ROLE_EXAMINER, List.of("exam:view", "exam:execute", "exam:report", "record:view"));
 
     private static final Map<String, List<MenuVO>> LEGACY_MENUS = Map.of(
             ROLE_ADMIN, List.of(
                     new MenuVO("/dashboard", "工作台"), new MenuVO("/registration", "挂号台"),
-                    new MenuVO("/schedule", "排班号源"), new MenuVO("/clinic/queue", "医生接诊"),
-                    new MenuVO("/exam/workbench", "检查工作台"), new MenuVO("/pharmacy/dispense", "药房发药"),
-                    new MenuVO("/pharmacy/stock", "药品库存"), new MenuVO("/charge", "收费结算"),
-                    new MenuVO("/report", "统计报表"), new MenuVO("/audit", "操作审计"),
+                    new MenuVO("/schedule", "排班号源"), new MenuVO("/report", "统计报表"),
+                    new MenuVO("/audit", "操作审计"),
                     new MenuVO("/hospital", "医院信息管理"), new MenuVO("/basic/department", "科室管理"),
                     new MenuVO("/basic/employee", "职工管理"), new MenuVO("/basic/medicine", "药品目录"),
                     new MenuVO("/basic/patient", "患者档案"), new MenuVO("/system", "系统管理")),
             ROLE_DOCTOR, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/clinic/queue", "医生接诊")),
             ROLE_PHARMACIST, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/pharmacy/dispense", "药房发药"),
                     new MenuVO("/pharmacy/stock", "药品库存")),
-            ROLE_CASHIER, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/registration", "挂号台"),
-                    new MenuVO("/charge", "收费结算")),
+            ROLE_CASHIER, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/charge", "收费结算")),
+            ROLE_REGISTRAR, List.of(new MenuVO("/dashboard", "工作台"),
+                    new MenuVO("/registration", "挂号台")),
             ROLE_EXAMINER, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/exam/workbench", "检查工作台")),
             ROLE_PATIENT, List.of(new MenuVO("/patient/home", "患者首页"), new MenuVO("/patient/booking", "在线挂号"),
                     new MenuVO("/patient/appointments", "我的挂号"), new MenuVO("/patient/slips", "医生处方单"),

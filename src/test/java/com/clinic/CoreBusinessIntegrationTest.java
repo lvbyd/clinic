@@ -90,7 +90,7 @@ class CoreBusinessIntegrationTest {
                 Map.entry("/patient/records", "patient:self"),
                 Map.entry("/patient/hospital", "patient:self"),
                 Map.entry("/patient/profile", "patient:self"));
-        for (String role : List.of("admin", "doctor", "pharmacist", "cashier", "examiner", "patient")) {
+        for (String role : List.of("admin", "doctor", "pharmacist", "cashier", "registrar", "examiner", "patient")) {
             List<String> codes = permissionService.permissionCodesOf(role);
             for (var menu : permissionService.menusOf(role)) {
                 String permission = required.get(menu.path());
@@ -105,9 +105,12 @@ class CoreBusinessIntegrationTest {
 
     @Test
     void examOrderPayBatchReportFlowCompletesInOneTransaction() {
-        Schedule schedule = scheduleMapper.selectOne(Wrappers.<Schedule>lambdaQuery()
-                .eq(Schedule::getDoctorId, 1L).orderByDesc(Schedule::getWorkDate).last("LIMIT 1"));
-        assertNotNull(schedule);
+        Schedule schedule = new Schedule();
+        schedule.setDoctorId(1L); schedule.setDeptId(1L);
+        schedule.setWorkDate(java.time.LocalDate.now().plusDays(60));
+        schedule.setTimeSlot("CORE" + String.format("%08d", Math.abs(System.nanoTime() % 100000000L)));
+        schedule.setTotalNum(5); schedule.setRemainNum(5); schedule.setRegFee(BigDecimal.TEN);
+        schedule.setVersion(0); schedule.setStatus(1); schedule.setDeleted(0); scheduleMapper.insert(schedule);
         Registration reg = new Registration();
         reg.setRegNo("TEST-EXAM-" + System.nanoTime()); reg.setPatientId(1L); reg.setDoctorId(1L);
         reg.setDeptId(schedule.getDeptId()); reg.setScheduleId(schedule.getId());
@@ -158,8 +161,9 @@ class CoreBusinessIntegrationTest {
         reg.setRegFee(BigDecimal.TEN); reg.setSource(2); reg.setVisitStatus(2); reg.setActiveFlag(1);
         reg.setRegTime(LocalDateTime.now()); reg.setDeleted(0); registrationMapper.insert(reg);
         ExamItem item = examItemMapper.selectOne(Wrappers.<ExamItem>lambdaQuery().last("LIMIT 1"));
+        Employee assignedDoctor = employeeMapper.selectById(schedule.getDoctorId());
         var created = examService.create(new CreateExamOrderDTO(reg.getId(), null, List.of(item.getId())),
-                user(1L, "doctor", "doctor"));
+                user(assignedDoctor.getUserId(), "doctor", "doctor"));
         LoginUser owner = user(patient.getUserId(), patient.getPhone(), "patient");
         examService.paySelf(created.order().getId(), 2, owner);
         examService.paySelf(created.order().getId(), 2, owner);
@@ -181,8 +185,8 @@ class CoreBusinessIntegrationTest {
         assertNotNull(first);
         assertNotNull(second);
         assertNotEquals(first, second);
-        assertEquals(3, registrationMapper.selectById(regId1).getVisitStatus());
-        assertEquals(3, registrationMapper.selectById(regId2).getVisitStatus());
+        assertEquals(2, registrationMapper.selectById(regId1).getVisitStatus());
+        assertEquals(2, registrationMapper.selectById(regId2).getVisitStatus());
     }
 
     @Test

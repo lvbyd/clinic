@@ -5,8 +5,11 @@ import com.clinic.module.record.dto.MedicalRecordVO;
 
 public record VisitVO(
         QueueVO registration,
+        List<PrescriptionVO> prescriptions,
         List<PrescriptionVO> history,
         MedicalRecordVO medicalRecord,
-        List<MedicalRecordVO> medicalHistory
+        List<MedicalRecordVO> medicalHistory,
+        boolean canManage,
+        VisitCompletionVO completion
 ) {
 }

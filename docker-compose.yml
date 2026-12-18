@@ -29,6 +29,8 @@ services:
       - ./sql/m13_huayitong.sql:/docker-entrypoint-initdb.d/13_m13.sql:ro
       - ./sql/m14_fix.sql:/docker-entrypoint-initdb.d/14_m14.sql:ro
       - ./sql/m15_ai.sql:/docker-entrypoint-initdb.d/15_m15.sql:ro
+      - ./sql/m16_visit_decoupling.sql:/docker-entrypoint-initdb.d/16_m16.sql:ro
+      - ./sql/m19_role_permissions.sql:/docker-entrypoint-initdb.d/19_m19.sql:ro
 
 volumes:
   clinic-mysql-data:

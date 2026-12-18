@@ -275,12 +275,12 @@ onBeforeUnmount(() => {
                   <small>{{ row.presNo }} · {{ row.regNo }}</small>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="106" fixed="right" align="right">
+              <el-table-column label="操作" width="144" fixed="right" align="right">
                 <template #default="{ row }">
                   <el-button
                     v-permission="'charge:add'"
                     type="primary"
-                    class="core-action"
+                    class="core-action collect-fee-button"
                     @click="openCollect(row)"
                   >
                     {{ row.chargeKind === 'exam' ? '收取检查费' : row.chargeKind === 'registration' ? '收取挂号费' : '收费' }}
@@ -645,6 +645,12 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.collect-fee-button {
+  min-width: 116px;
+  justify-content: center;
+  white-space: nowrap;
 }
 
 .dialog-patient {

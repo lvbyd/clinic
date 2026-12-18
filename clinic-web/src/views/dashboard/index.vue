@@ -1,1261 +1,252 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { dashboardApi } from '../../api/dashboard'
 import { useUserStore } from '../../store/user'
-import { useStaffBadgesStore } from '../../store/staffBadges'
-import { registrationApi } from '../../api/registration'
-import { pharmacyApi } from '../../api/pharmacy'
-import { chargeApi } from '../../api/charge'
-import { examApi } from '../../api/exam'
+
+const ROLE_CARDS = {
+  admin: [
+    ['admin-registrations-today', '今日挂号量'],
+    ['admin-revenue-today', '今日营收'],
+    ['admin-exceptions', '待处理异常'],
+    ['admin-departments', '科室数量'],
+    ['admin-employees', '在职职工数量'],
+    ['admin-visit-trend', '近 7 天就诊趋势']
+  ],
+  doctor: [
+    ['doctor-waiting', '待接诊人数'],
+    ['doctor-in-progress', '接诊中'],
+    ['doctor-report-reminders', '报告已出待查看'],
+    ['doctor-followups-today', '今日复诊安排'],
+    ['doctor-schedule', '我的排班']
+  ],
+  examiner: [
+    ['examiner-waiting', '待检查'],
+    ['examiner-in-progress', '检查中'],
+    ['examiner-reported-today', '今日已出报告'],
+    ['examiner-overdue', '超时未出报告']
+  ],
+  pharmacist: [
+    ['pharmacist-dispense-pending', '待发药'],
+    ['pharmacist-stock-alerts', '库存预警'],
+    ['pharmacist-dispensed-today', '今日已发药']
+  ],
+  cashier: [
+    ['cashier-pending-exam', '待收费检查'],
+    ['cashier-pending-prescription', '待收费药品'],
+    ['cashier-collected-today', '今日已收费'],
+    ['cashier-refunds-pending', '待退费']
+  ],
+  registrar: [
+    ['registrar-checkin-pending', '今日待签到'],
+    ['registrar-tight-departments', '号源紧张科室'],
+    ['registrar-cancellations-pending', '退号待处理']
+  ]
+}
 
 const AUTO_REFRESH_MS = 5 * 60 * 1000
-const PAGE_SIZE = 20
-
 const store = useUserStore()
-const staffBadges = useStaffBadgesStore()
-const loading = ref(true)
 const refreshing = ref(false)
-const hasLoaded = ref(false)
 const lastUpdated = ref(null)
-const failedLabels = ref([])
-const now = ref(new Date())
+const cards = reactive((ROLE_CARDS[store.user?.roleCode] || []).map(([key, title]) => ({
+  key,
+  title,
+  loading: true,
+  data: null,
+  error: ''
+})))
 
-const data = reactive({
-  registration: {
-    activeWaiting: 0,
-    oldest: null
-  },
-  charge: {
-    pending: 0,
-    oldestPending: null,
-    pendingRefunds: 0,
-    oldestRefund: null
-  },
-  pharmacy: {
-    pending: 0,
-    oldest: null,
-    lowStock: 0
-  },
-  exam: {
-    waiting: 0,
-    unpaid: 0,
-    reported: 0,
-    oldest: null
-  }
-})
+const todayLabel = computed(() => new Intl.DateTimeFormat('zh-CN', {
+  month: 'long', day: 'numeric', weekday: 'long'
+}).format(new Date()))
+const updatedTime = computed(() => lastUpdated.value
+  ? new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(lastUpdated.value)
+  : '尚未更新')
 
-const ready = reactive({
-  registrationQueue: false,
-  chargePending: false,
-  refundReviews: false,
-  pharmacyPending: false,
-  stockAlerts: false,
-  examWaiting: false
-})
-
-let refreshTimer
-let clockTimer
-
-function toTime(value) {
-  if (!value) return 0
-  const time = new Date(value).getTime()
-  return Number.isFinite(time) ? time : 0
-}
-
-function oldestRecord(records = []) {
-  return [...records].sort((a, b) => {
-    const left = a.regTime || a.createTime || a.applyTime
-    const right = b.regTime || b.createTime || b.applyTime
-    return toTime(left) - toTime(right)
-  })[0] || null
-}
-
-async function oldestFromNewestPage(fetcher, baseParams) {
-  const first = await fetcher({ ...baseParams, page: 1, size: PAGE_SIZE })
-  const total = Number(first?.total || 0)
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const result = pageCount === 1
-    ? first
-    : await fetcher({ ...baseParams, page: pageCount, size: PAGE_SIZE })
-  return {
-    total,
-    oldest: oldestRecord(result?.records || [])
-  }
-}
-
-async function loadRegistrationQueue() {
-  const result = await oldestFromNewestPage(registrationApi.page, { visitStatus: 1 })
-  data.registration.activeWaiting = result.total
-  data.registration.oldest = result.oldest
-  ready.registrationQueue = true
-}
-
-async function loadPendingCharges() {
-  const result = await chargeApi.pendingPage({ page: 1, size: PAGE_SIZE })
-  data.charge.pending = Number(result?.total || 0)
-  data.charge.oldestPending = oldestRecord(result?.records || [])
-  ready.chargePending = true
-}
-
-async function loadRefundReviews() {
-  const result = await oldestFromNewestPage(chargeApi.refundRequests, { status: 1 })
-  data.charge.pendingRefunds = result.total
-  data.charge.oldestRefund = result.oldest
-  ready.refundReviews = true
-}
-
-async function loadPharmacyQueue() {
-  const result = await oldestFromNewestPage(pharmacyApi.dispensePage, { status: 2 })
-  data.pharmacy.pending = result.total
-  data.pharmacy.oldest = result.oldest
-  ready.pharmacyPending = true
-}
-
-async function loadStockAlerts() {
-  const result = await pharmacyApi.stockPage({ page: 1, size: 1, warnOnly: true })
-  data.pharmacy.lowStock = Number(result?.total || 0)
-  ready.stockAlerts = true
-}
-
-async function loadDashboard(force = false) {
-  if (refreshing.value) return
-  const initial = !hasLoaded.value
-  if (initial) loading.value = true
-  else refreshing.value = true
-
-  if (store.user?.roleCode === 'examiner') {
-    try {
-      const rows = await examApi.workbench({}, { silent: true })
-      data.exam.waiting = rows.filter(row => row.order.status === 2).length
-      data.exam.unpaid = rows.filter(row => row.order.status === 1).length
-      data.exam.reported = rows.filter(row => row.order.status === 4).length
-      data.exam.oldest = rows.filter(row => row.order.status === 2)
-        .sort((a, b) => toTime(a.order.orderedTime) - toTime(b.order.orderedTime))[0] || null
-      ready.examWaiting = true
-      failedLabels.value = []
-      lastUpdated.value = new Date()
-    } catch {
-      ready.examWaiting = false
-      failedLabels.value = ['检查队列']
-    }
-    hasLoaded.value = true
-    loading.value = false
-    refreshing.value = false
-    return
-  }
-
-  await staffBadges.loadBadges({ force, withOldest: true })
-  const counts = staffBadges.counts
-  const oldest = staffBadges.oldest
-
-  ready.registrationQueue = counts.waiting != null
-  ready.chargePending = counts.pendingCharge != null
-  ready.refundReviews = counts.pendingRefunds != null
-  ready.pharmacyPending = counts.dispense != null
-  ready.stockAlerts = counts.lowStock != null
-
-  data.registration.activeWaiting = Number(counts.waiting || 0)
-  data.registration.oldest = oldest.waiting
-  data.charge.pending = Number(counts.pendingCharge || 0)
-  data.charge.oldestPending = oldest.pendingCharge
-  data.charge.pendingRefunds = Number(counts.pendingRefunds || 0)
-  data.charge.oldestRefund = oldest.pendingRefunds
-  data.pharmacy.pending = Number(counts.dispense || 0)
-  data.pharmacy.oldest = oldest.dispense
-  data.pharmacy.lowStock = Number(counts.lowStock || 0)
-
-  failedLabels.value = [...staffBadges.failedLabels]
-  if (hasAnyData.value) {
+async function loadCard(card) {
+  card.loading = true
+  card.error = ''
+  try {
+    card.data = await dashboardApi.card(card.key)
     lastUpdated.value = new Date()
-    now.value = new Date()
+  } catch (error) {
+    card.error = error?.message || '数据读取失败'
+  } finally {
+    card.loading = false
   }
-  hasLoaded.value = true
-  loading.value = false
-  refreshing.value = false
 }
 
-function refreshWhenVisible() {
-  if (
-    document.visibilityState === 'visible' &&
-    lastUpdated.value &&
-    Date.now() - lastUpdated.value.getTime() >= AUTO_REFRESH_MS
-  ) {
-    loadDashboard()
+async function refreshAll() {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    await Promise.allSettled(cards.map(card => loadCard(card)))
+  } finally {
+    refreshing.value = false
   }
+}
+
+function trendPoints(trend = []) {
+  if (!trend.length) return ''
+  const values = trend.map(item => Number(item.value || 0))
+  const max = Math.max(1, ...values)
+  return trend.map((item, index) => {
+    const x = trend.length === 1 ? 90 : 8 + index * (164 / (trend.length - 1))
+    const y = 46 - (Number(item.value || 0) / max) * 34
+    return `${x},${y}`
+  }).join(' ')
+}
+
+let timer
+function refreshWhenVisible() {
+  if (document.visibilityState === 'visible') refreshAll()
 }
 
 onMounted(() => {
-  loadDashboard()
-  refreshTimer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') loadDashboard()
+  refreshAll()
+  timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') refreshAll()
   }, AUTO_REFRESH_MS)
-  clockTimer = window.setInterval(() => {
-    now.value = new Date()
-  }, 60 * 1000)
   document.addEventListener('visibilitychange', refreshWhenVisible)
 })
 
 onBeforeUnmount(() => {
-  window.clearInterval(refreshTimer)
-  window.clearInterval(clockTimer)
+  window.clearInterval(timer)
   document.removeEventListener('visibilitychange', refreshWhenVisible)
-})
-
-const todayLabel = computed(() => new Intl.DateTimeFormat('zh-CN', {
-  month: 'long',
-  day: 'numeric',
-  weekday: 'long'
-}).format(now.value))
-
-const updatedTime = computed(() => {
-  if (!lastUpdated.value) return '尚未更新'
-  return new Intl.DateTimeFormat('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  }).format(lastUpdated.value)
-})
-
-function ageMinutes(value) {
-  const time = toTime(value)
-  return time ? Math.max(0, Math.floor((now.value.getTime() - time) / 60000)) : 0
-}
-
-function ageText(value) {
-  const minutes = ageMinutes(value)
-  if (!toTime(value)) return '等待时长待刷新'
-  if (minutes < 1) return '不到 1 分钟'
-  if (minutes < 60) return `${minutes} 分钟`
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  if (hours < 24) return rest ? `${hours} 小时 ${rest} 分钟` : `${hours} 小时`
-  const days = Math.floor(hours / 24)
-  return hours % 24 ? `${days} 天 ${hours % 24} 小时` : `${days} 天`
-}
-
-function oldestText(prefix, item, timeField, fallback) {
-  if (!item) return fallback
-  const who = item.patientName || item.requestNo || '最早记录'
-  return `${prefix}：${who} · 已等待 ${ageText(item[timeField])}`
-}
-
-const allTasks = computed(() => {
-  const tasks = []
-  if (store.hasPerm('exam:execute') && ready.examWaiting) {
-    tasks.push({
-      key: 'exam',
-      order: 5,
-      title: '处理待检查项目',
-      actionTitle: '现在开始检查并录入报告',
-      listTitle: '处理待检查项目',
-      count: data.exam.waiting,
-      unit: '张',
-      oldestAt: data.exam.oldest?.order?.orderedTime,
-      description: data.exam.oldest
-        ? `最早待检查：${data.exam.oldest.patientName} · 已等待 ${ageText(data.exam.oldest.order.orderedTime)}`
-        : '待检查队列已清空',
-      path: '/exam/workbench',
-      action: '进入检查工作台'
-    })
-  }
-  if (store.hasPerm('clinic:view') && ready.registrationQueue) {
-    tasks.push({
-      key: 'waiting',
-      order: 10,
-      title: '接诊候诊患者',
-      actionTitle: '现在先接诊候诊患者',
-      listTitle: '接诊候诊患者',
-      count: data.registration.activeWaiting,
-      unit: '人',
-      oldestAt: data.registration.oldest?.regTime,
-      description: oldestText('最早候诊', data.registration.oldest, 'regTime', '候诊队列已清空'),
-      path: '/clinic/queue',
-      action: '开始接诊队列'
-    })
-  }
-  if (store.hasPerm('charge:view') && ready.chargePending) {
-    tasks.push({
-      key: 'charge',
-      order: 20,
-      title: '完成待收费处方',
-      actionTitle: '现在先完成待收费处方',
-      listTitle: '完成待收费处方',
-      count: data.charge.pending,
-      unit: '张',
-      oldestAt: data.charge.oldestPending?.createTime,
-      description: oldestText('最早待收费', data.charge.oldestPending, 'createTime', '待收费处方已清空'),
-      path: '/charge?tab=pending',
-      action: '打开收费台'
-    })
-  }
-  if (store.hasPerm('pharmacy:view') && ready.pharmacyPending) {
-    tasks.push({
-      key: 'dispense',
-      order: 30,
-      title: '完成待发药处方',
-      actionTitle: '现在先完成待发药处方',
-      listTitle: '完成待发药处方',
-      count: data.pharmacy.pending,
-      unit: '张',
-      oldestAt: data.pharmacy.oldest?.createTime,
-      description: oldestText('最早待发药', data.pharmacy.oldest, 'createTime', '待发药处方已清空'),
-      path: '/pharmacy/dispense',
-      action: '打开发药台'
-    })
-  }
-  if (store.hasPerm('charge:view') && ready.refundReviews) {
-    tasks.push({
-      key: 'refunds',
-      order: 40,
-      title: '审核退费申请',
-      actionTitle: '现在先审核退费申请',
-      listTitle: '审核退费申请',
-      count: data.charge.pendingRefunds,
-      unit: '笔',
-      oldestAt: data.charge.oldestRefund?.applyTime,
-      description: oldestText('最早退费申请', data.charge.oldestRefund, 'applyTime', '退费审核已清空'),
-      path: '/charge?tab=refunds',
-      action: '审核退费'
-    })
-  }
-  if (store.hasPerm('stock:view') && ready.stockAlerts) {
-    tasks.push({
-      key: 'stock',
-      order: 50,
-      title: '处理库存预警',
-      actionTitle: '现在先处理库存预警',
-      listTitle: '处理库存预警',
-      count: data.pharmacy.lowStock,
-      unit: '种',
-      oldestAt: null,
-      description: data.pharmacy.lowStock
-        ? '药品库存低于预警值，发药前先核对可用批次'
-        : '库存预警已清空',
-      path: '/pharmacy/stock',
-      action: '查看库存预警'
-    })
-  }
-  return tasks.sort((a, b) => a.order - b.order)
-})
-
-const pendingTasks = computed(() => allTasks.value.filter((task) => task.count > 0))
-const hasAnyData = computed(() => Object.values(ready).some(Boolean))
-
-const adminPrimary = computed(() => {
-  const tasks = pendingTasks.value
-  if (!tasks.length) return null
-  const aged = tasks.filter((task) => ageMinutes(task.oldestAt) > 0)
-  if (aged.length) {
-    const task = [...aged].sort((a, b) => {
-      const age = ageMinutes(b.oldestAt) - ageMinutes(a.oldestAt)
-      return age || b.count - a.count
-    })[0]
-    return {
-      task,
-      reason: `等待最久：已等待 ${ageText(task.oldestAt)}`
-    }
-  }
-  const task = [...tasks].sort((a, b) => b.count - a.count)[0]
-  return {
-    task,
-    reason: `积压最多：当前 ${task.count} ${task.unit}`
-  }
-})
-
-const primaryDecision = computed(() => {
-  const role = store.user?.roleCode
-  if (role === 'admin') return adminPrimary.value
-
-  const priority = {
-    doctor: ['waiting'],
-    cashier: ['charge', 'refunds'],
-    pharmacist: ['dispense', 'stock'],
-    examiner: ['exam']
-  }[role] || []
-  const task = priority
-    .map((key) => pendingTasks.value.find((item) => item.key === key))
-    .find(Boolean)
-  if (!task) return null
-
-  const previousCleared = pendingTasks.value.some((item) =>
-    priority.indexOf(item.key) < priority.indexOf(task.key)
-  )
-  const reasons = {
-    waiting: '候诊队列优先',
-    charge: previousCleared ? '待收费已清空，接着审核退费' : '待收费优先',
-    dispense: '待发药优先',
-    refunds: '候诊和待收费已清空，接着审核退费',
-    stock: '待发药已清空，先处理库存预警'
-    ,exam: '待检查队列优先'
-  }
-  return {
-    task,
-    reason: reasons[task.key] || '本岗位优先事项'
-  }
-})
-
-const primaryTask = computed(() => primaryDecision.value?.task || null)
-const primaryReason = computed(() => primaryDecision.value?.reason || '')
-
-const orderedPendingTasks = computed(() => {
-  if (!primaryTask.value) return []
-  const rest = pendingTasks.value.filter((task) => task.key !== primaryTask.value.key)
-  const role = store.user?.roleCode
-  if (role === 'admin') {
-    rest.sort((a, b) => {
-      const age = ageMinutes(b.oldestAt) - ageMinutes(a.oldestAt)
-      return age || b.count - a.count || a.order - b.order
-    })
-  } else {
-    const priority = {
-      doctor: ['waiting'],
-      cashier: ['charge', 'refunds'],
-      pharmacist: ['dispense', 'stock']
-    }[role] || []
-    rest.sort((a, b) => priority.indexOf(a.key) - priority.indexOf(b.key))
-  }
-  return [primaryTask.value, ...rest]
-})
-
-const singleTaskOverview = computed(() => {
-  const items = []
-  if (ready.examWaiting) {
-    items.push({ label: '待检查', value: `${data.exam.waiting} 张` })
-    items.push({ label: '未缴费', value: `${data.exam.unpaid} 张` })
-    items.push({ label: '今日已出报告', value: `${data.exam.reported} 张` })
-  }
-  if (ready.registrationQueue) items.push({ label: '候诊队列', value: `${data.registration.activeWaiting} 人` })
-  if (ready.chargePending) items.push({ label: '待收费处方', value: `${data.charge.pending} 张` })
-  if (ready.refundReviews) items.push({ label: '待审核退费', value: `${data.charge.pendingRefunds} 笔` })
-  if (ready.pharmacyPending) items.push({ label: '待发药处方', value: `${data.pharmacy.pending} 张` })
-  if (ready.stockAlerts) items.push({ label: '库存预警', value: `${data.pharmacy.lowStock} 种` })
-  return items
-})
-
-const roleShortcuts = computed(() => {
-  const role = store.user?.roleCode
-  const candidates = {
-    doctor: [
-      { label: '查看候诊队列', path: '/clinic/queue', permission: 'clinic:view' },
-      { label: '查看今日排班', path: '/schedule', permission: 'schedule:view' }
-    ],
-    cashier: [
-      { label: '现场挂号', path: '/registration', permission: 'reg:add' },
-      { label: '打开收费台', path: '/charge', permission: 'charge:view' }
-    ],
-    pharmacist: [
-      { label: '发药队列', path: '/pharmacy/dispense', permission: 'pharmacy:view' },
-      { label: '库存管理', path: '/pharmacy/stock', permission: 'stock:view' }
-    ],
-    admin: [
-      { label: '挂号台', path: '/registration', permission: 'reg:view' },
-      { label: '统计报表', path: '/report', permission: 'report:view' }
-    ],
-    examiner: [
-      { label: '进入检查工作台', path: '/exam/workbench', permission: 'exam:execute' }
-    ]
-  }[role] || []
-  return candidates.filter((item) => store.hasPerm(item.permission))
-})
-
-const pharmacistStockAlert = computed(() => {
-  return store.user?.roleCode === 'pharmacist' &&
-    ready.stockAlerts &&
-    data.pharmacy.lowStock > 0
 })
 </script>
 
 <template>
   <div class="dashboard">
-    <header class="dashboard-meta">
-      <span>{{ todayLabel }} · {{ store.roleName || '当前岗位' }}</span>
-      <div class="meta-actions">
-        <small aria-live="polite">最近更新 {{ updatedTime }} · 每 5 分钟自动更新</small>
-        <button
-          type="button"
-          class="refresh-button"
-          :disabled="loading || refreshing"
-          aria-label="立即刷新工作台"
-          @click="loadDashboard(true)"
-        >
-          <svg :class="{ spinning: refreshing }" viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M16.2 7.2A6.8 6.8 0 1 0 16.7 12" />
-            <path d="M16.2 3.8v3.6h-3.6" />
-          </svg>
-          <span>{{ refreshing ? '更新中' : '刷新' }}</span>
+    <header class="dashboard-heading">
+      <div>
+        <span>{{ todayLabel }} · {{ store.roleName || '当前岗位' }}</span>
+        <h1>我现在要处理什么</h1>
+        <p>每张卡片使用独立查询；某一项失败时只重试该项。</p>
+      </div>
+      <div class="refresh-area">
+        <small aria-live="polite">最近更新 {{ updatedTime }} · 每 5 分钟自动刷新</small>
+        <button type="button" :disabled="refreshing" @click="refreshAll">
+          {{ refreshing ? '刷新中…' : '刷新全部' }}
         </button>
       </div>
     </header>
 
-    <div v-if="failedLabels.length" class="data-note" role="status">
-      <strong>部分数据未更新</strong>
-      <span>{{ failedLabels.join('、') }}未更新，页面保留上次成功结果，不会把失败显示为 0。</span>
+    <div v-if="!cards.length" class="no-role-cards">
+      <strong>当前角色暂无工作台待办</strong>
+      <p>权限调整后刷新登录即可看到本岗位的工作卡片。</p>
     </div>
 
-    <div v-if="loading" class="loading-grid" aria-label="正在加载工作台">
-      <div class="skeleton-card primary-skeleton" />
-      <div class="skeleton-card list-skeleton" />
-    </div>
+    <section v-else class="card-grid" aria-label="岗位待办与运营概览">
+      <template v-for="card in cards" :key="card.key">
+        <article v-if="card.loading && !card.data" class="metric-card skeleton" aria-label="正在加载">
+          <span class="skeleton-line short" />
+          <span class="skeleton-line value" />
+          <span class="skeleton-line" />
+        </article>
 
-    <template v-else-if="hasAnyData">
-      <section v-if="store.user?.roleCode === 'examiner'" class="examiner-metrics">
-        <article><span>待检查</span><strong>{{ data.exam.waiting }}</strong><small>当前可录入结果</small></article>
-        <article><span>未缴费</span><strong>{{ data.exam.unpaid }}</strong><small>等待患者或窗口缴费</small></article>
-        <article><span>今日已出报告</span><strong>{{ data.exam.reported }}</strong><small>已完成检查报告</small></article>
-      </section>
-      <div class="decision-grid">
-      <section class="primary-card" :class="{ 'is-clear': !primaryTask }">
-        <template v-if="primaryTask">
-          <span class="primary-kicker">第一优先</span>
-          <h2>{{ primaryTask.actionTitle }}</h2>
-          <div class="primary-count">
-            <strong>{{ primaryTask.count }}</strong>
-            <span>{{ primaryTask.unit }}</span>
+        <article v-else-if="card.error" class="metric-card failed">
+          <span class="metric-title">{{ card.data?.title || card.title }}</span>
+          <div class="failure-copy">
+            <strong>这一项暂时读取失败</strong>
+            <span>其他卡片不受影响。</span>
           </div>
-          <p class="oldest-copy">{{ primaryTask.description }}</p>
-          <p class="decision-reason">{{ primaryReason }}</p>
-          <RouterLink :to="primaryTask.path" class="primary-action">
-            <span>{{ primaryTask.action }}</span>
-            <span aria-hidden="true">→</span>
-          </RouterLink>
+          <button type="button" @click="loadCard(card)">重试</button>
+        </article>
 
-          <div v-if="pharmacistStockAlert" class="stock-alert">
+        <RouterLink
+          v-else
+          :to="card.data.path"
+          class="metric-card"
+          :class="[`tone-${card.data.tone}`, { 'is-empty': card.data.empty }]"
+          :aria-label="`${card.data.title}，${card.data.value}${card.data.unit || ''}，${card.data.subtitle}`"
+        >
+          <div class="metric-top">
+            <span class="metric-title">{{ card.data.title }}</span>
+            <span class="metric-arrow" aria-hidden="true">→</span>
+          </div>
+          <div class="metric-value">
+            <strong>{{ card.data.value }}</strong>
+            <small v-if="card.data.unit && !String(card.data.value).startsWith('¥')">{{ card.data.unit }}</small>
+          </div>
+          <p>{{ card.data.subtitle }}</p>
+
+          <div v-if="card.data.trend?.length" class="trend-chart" aria-label="近 7 天就诊趋势小图">
+            <svg viewBox="0 0 180 52" role="img">
+              <polyline :points="trendPoints(card.data.trend)" />
+              <circle
+                v-for="(point, index) in card.data.trend"
+                :key="point.label"
+                :cx="card.data.trend.length === 1 ? 90 : 8 + index * (164 / (card.data.trend.length - 1))"
+                :cy="46 - (Number(point.value || 0) / Math.max(1, ...card.data.trend.map(item => Number(item.value || 0)))) * 34"
+                r="2.6"
+              />
+            </svg>
             <div>
-              <strong>发药前先核对库存</strong>
-              <span>{{ data.pharmacy.lowStock }} 种药品低于预警值，可能影响后续处方发药。</span>
+              <span v-for="point in card.data.trend" :key="point.label">{{ point.label }}</span>
             </div>
-            <RouterLink to="/pharmacy/stock">查看库存预警 →</RouterLink>
           </div>
-        </template>
 
-        <template v-else>
-          <span class="primary-kicker">待办已清空</span>
-          <h2>当前没有待处理任务</h2>
-          <p class="empty-copy">从本岗位常用入口继续工作。</p>
-          <div v-if="roleShortcuts.length" class="shortcut-list">
-            <RouterLink
-              v-for="(item, index) in roleShortcuts"
-              :key="item.path"
-              :to="item.path"
-              :class="index === 0 ? 'primary-action' : 'secondary-action'"
-            >
-              <span>{{ item.label }}</span>
-              <span aria-hidden="true">→</span>
-            </RouterLink>
+          <div v-if="card.data.breakdown?.length" class="breakdown">
+            <span v-for="item in card.data.breakdown" :key="item.label">
+              {{ item.label }} <b>{{ item.count }}</b>
+            </span>
           </div>
-          <p v-else class="empty-copy">当前账号没有可进入的本岗位快捷入口。</p>
-        </template>
-      </section>
-
-      <section class="todo-panel" aria-labelledby="todo-title">
-        <div class="panel-heading">
-          <div>
-            <span>待办</span>
-            <h2 id="todo-title">{{ pendingTasks.length > 1 ? '处理顺序' : '快捷入口与概览' }}</h2>
-            <p v-if="pendingTasks.length > 1" class="sort-note">
-              {{ store.user?.roleCode === 'admin' ? '按等待时长与积压量排序' : '按本岗位处理优先级排序' }}
-            </p>
-          </div>
-          <strong>{{ pendingTasks.length }} 项</strong>
-        </div>
-
-        <ol v-if="pendingTasks.length > 1" class="task-list">
-          <li v-for="(task, index) in orderedPendingTasks" :key="task.key">
-            <RouterLink :to="task.path" class="task-row">
-              <span class="task-index">{{ String(index + 1).padStart(2, '0') }}</span>
-              <span class="task-main">
-                <strong>{{ task.listTitle }}</strong>
-                <small>{{ task.description }}</small>
-              </span>
-              <span class="task-count">
-                <strong>{{ task.count }}</strong>
-                <small>{{ task.unit }}</small>
-              </span>
-              <span class="task-arrow" aria-hidden="true">→</span>
-            </RouterLink>
-          </li>
-        </ol>
-
-        <div v-else-if="pendingTasks.length === 1" class="single-task-panel">
-          <div class="single-shortcuts">
-            <RouterLink
-              v-for="item in roleShortcuts"
-              :key="item.path"
-              :to="item.path"
-              class="secondary-action"
-            >
-              <span>{{ item.label }}</span>
-              <span aria-hidden="true">→</span>
-            </RouterLink>
-          </div>
-          <div v-if="singleTaskOverview.length" class="single-overview">
-            <span>当前概览</span>
-            <dl>
-              <div v-for="item in singleTaskOverview" :key="item.label">
-                <dt>{{ item.label }}</dt>
-                <dd>{{ item.value }}</dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-
-        <div v-else class="todo-empty">
-          <span aria-hidden="true">✓</span>
-          <strong>本岗位待办已清空</strong>
-          <p>新任务出现后会按优先级显示。</p>
-        </div>
-      </section>
-      </div>
-    </template>
-
-    <section v-else class="unavailable-panel">
-      <h2>暂时无法读取工作台数据</h2>
-      <p>当前账号没有可读取的待办数据，或接口暂时不可用。</p>
-      <button type="button" class="secondary-action button-reset" @click="loadDashboard">重新读取</button>
+        </RouterLink>
+      </template>
     </section>
   </div>
 </template>
 
 <style scoped>
-.dashboard {
-  display: grid;
-  gap: 16px;
-  max-width: 1440px;
-  margin: 0 auto;
-}
-
-.dashboard-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-}
-
-.examiner-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.examiner-metrics article {
-  display: grid;
-  gap: 4px;
-  padding: 16px 18px;
-  background: var(--bg-surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-card);
-}
-
-.examiner-metrics span,
-.examiner-metrics small {
-  color: var(--ink-secondary);
-  font-size: 13px;
-}
-
-.examiner-metrics strong {
-  color: var(--accent);
-  font-size: 30px;
-  font-variant-numeric: tabular-nums;
-}
-
+.dashboard { display: grid; gap: 18px; padding-bottom: 28px; }
+.dashboard-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 4px 2px; }
+.dashboard-heading span { color: #2d67ad; font-size: 13px; font-weight: 700; }
+.dashboard-heading h1 { margin: 5px 0 0; color: #17253a; font-size: clamp(25px, 3vw, 34px); font-weight: 760; letter-spacing: -.03em; }
+.dashboard-heading p { margin: 7px 0 0; color: #66768a; font-size: 14px; }
+.refresh-area { display: flex; align-items: center; gap: 10px; color: #6c7b8f; font-size: 12px; }
+.refresh-area button { min-height: 38px; padding: 0 14px; color: #215eae; cursor: pointer; background: #fff; border: 1px solid #9cbce8; border-radius: 9px; font: inherit; font-weight: 700; }
+.refresh-area button:disabled { cursor: wait; opacity: .65; }
+.card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.metric-card { position: relative; display: flex; min-height: 190px; flex-direction: column; padding: 18px; color: #1b2b41; text-align: left; text-decoration: none; background: #fff; border: 1px solid #dbe5f1; border-radius: 15px; box-shadow: 0 5px 18px rgba(31, 72, 129, .06); transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease; }
+a.metric-card:hover, a.metric-card:focus-visible { border-color: #5e91df; box-shadow: 0 10px 25px rgba(31, 91, 170, .14); outline: none; transform: translateY(-2px); }
+.metric-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.metric-title { color: #516279; font-size: 14px; font-weight: 690; }
+.metric-arrow { color: #2c6fc7; font-size: 18px; }
+.metric-value { display: flex; align-items: baseline; gap: 6px; margin-top: 16px; }
+.metric-value strong { color: #172a44; font-size: 34px; font-variant-numeric: tabular-nums; letter-spacing: -.035em; line-height: 1; }
+.metric-value small { color: #66768a; font-size: 13px; font-weight: 600; }
+.metric-card p { margin: 10px 0 0; color: #68798e; font-size: 13px; line-height: 1.5; }
+.metric-card.tone-warning { border-top: 3px solid #e4a236; }
+.metric-card.tone-danger { border-top: 3px solid #d95c4d; }
+.metric-card.tone-success { border-top: 3px solid #45a275; }
+.metric-card.tone-info { border-top: 3px solid #4b87d8; }
+.metric-card.is-empty { background: #fbfdff; }
+.metric-card.is-empty .metric-value strong { color: #698097; }
+.breakdown { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 12px; }
+.breakdown span { padding: 4px 7px; color: #53657b; background: #edf3fa; border-radius: 999px; font-size: 11px; }
+.breakdown b { color: #234f88; }
+.trend-chart { margin-top: auto; padding-top: 10px; }
+.trend-chart svg { display: block; width: 100%; height: 52px; overflow: visible; }
+.trend-chart polyline { fill: none; stroke: #2d70cc; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+.trend-chart circle { fill: #fff; stroke: #2d70cc; stroke-width: 2; }
+.trend-chart div { display: flex; justify-content: space-between; color: #7b899b; font-size: 9px; }
+.skeleton { background: #edf1f6; animation: pulse 1.1s ease-in-out infinite alternate; }
+.skeleton-line { display: block; width: 70%; height: 13px; margin-top: 13px; background: #dbe3ed; border-radius: 6px; }
+.skeleton-line.short { width: 38%; margin-top: 0; }
+.skeleton-line.value { width: 48%; height: 34px; }
+.failed { border-color: #e4b8b3; background: #fff8f7; }
+.failure-copy { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 4px; }
+.failure-copy strong { color: #94372f; }
+.failure-copy span { color: #7c6865; font-size: 13px; }
+.failed button { align-self: flex-start; min-height: 36px; padding: 0 14px; color: #fff; cursor: pointer; background: #b54940; border: 0; border-radius: 8px; font: inherit; }
+.no-role-cards { padding: 48px 24px; text-align: center; background: #fff; border: 1px solid #dbe5f1; border-radius: 14px; }
+.no-role-cards strong { color: #26384f; font-size: 18px; }
+.no-role-cards p { margin: 7px 0 0; color: #718096; }
+@keyframes pulse { to { opacity: .55; } }
+@media (max-width: 1050px) { .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 680px) {
-  .examiner-metrics {
-    grid-template-columns: 1fr;
-  }
-}
-
-.meta-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.meta-actions small {
-  color: var(--ink-muted);
-  font-size: 12px;
-}
-
-.refresh-button,
-.primary-action,
-.secondary-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 9px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 680;
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
-}
-
-.refresh-button {
-  color: var(--ink-secondary);
-  background: var(--bg-surface);
-  border: 1px solid var(--line-strong);
-}
-
-.refresh-button:hover:not(:disabled) {
-  color: var(--accent);
-  background: var(--bg-accent-soft);
-  border-color: #93b9b2;
-  transform: translateY(-1px);
-}
-
-.refresh-button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-.refresh-button svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.6;
-}
-
-.spinning {
-  animation: spin 0.8s linear infinite;
-}
-
-.data-note {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  color: #6e431e;
-  background: #fff6e9;
-  border: 1px solid #e4c7a5;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.data-note strong {
-  flex: 0 0 auto;
-}
-
-.decision-grid {
-  display: grid;
-  grid-template-columns: minmax(360px, 0.92fr) minmax(440px, 1.08fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.primary-card {
-  display: flex;
-  min-height: 300px;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 24px 28px;
-  color: #f7fbf9;
-  background: #0b3d91;
-  border-radius: 14px;
-  box-shadow: 0 8px 20px rgba(23, 63, 58, 0.12);
-}
-
-.primary-kicker {
-  padding: 4px 9px;
-  color: #0b3d91;
-  background: #aad9cf;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 750;
-}
-
-.primary-card h2 {
-  max-width: 420px;
-  margin: 18px 0 0;
-  overflow-wrap: anywhere;
-  font-family: var(--el-font-family);
-  font-size: clamp(25px, 2.7vw, 34px);
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.25;
-}
-
-.primary-count {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.primary-count strong {
-  color: #b6dfd6;
-  font-size: clamp(58px, 6.4vw, 72px);
-  font-variant-numeric: tabular-nums;
-  font-weight: 720;
-  letter-spacing: -0.05em;
-  line-height: 1;
-}
-
-.primary-count span {
-  color: #d5e6e2;
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.oldest-copy,
-.decision-reason,
-.empty-copy {
-  margin: 12px 0 0;
-  color: #bed4d0;
-  font-size: 14px;
-  line-height: 1.55;
-}
-
-.decision-reason {
-  margin-top: 8px;
-  color: #d7e7e4;
-  font-size: 13px;
-}
-
-.primary-action {
-  color: #0b3d91;
-  background: #ffffff;
-  border: 1px solid #ffffff;
-}
-
-.primary-action:hover {
-  background: #f3f7fd;
-  border-color: #f3f7fd;
-  transform: translateY(-1px);
-}
-
-.primary-card > .primary-action {
-  margin-top: 20px;
-}
-
-.secondary-action {
-  color: var(--accent);
-  background: transparent;
-  border: 1px solid #99bab5;
-}
-
-.secondary-action:hover {
-  background: var(--bg-accent-soft);
-  border-color: var(--accent);
-  transform: translateY(-1px);
-}
-
-.stock-alert {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 11px 12px;
-  color: #74441b;
-  background: #fff2df;
-  border: 1px solid #e7bd8d;
-  border-radius: 9px;
-}
-
-.stock-alert div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.stock-alert strong {
-  font-size: 13px;
-}
-
-.stock-alert span {
-  color: #6b4a2c;
-  font-size: 12px;
-}
-
-.stock-alert a {
-  flex: 0 0 auto;
-  min-height: 40px;
-  color: #7d4318;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 40px;
-  text-decoration: none;
-}
-
-.primary-card.is-clear {
-  background: #f8faf9;
-  border: 1px solid var(--line-hairline);
-  color: var(--ink-primary);
-  box-shadow: none;
-}
-
-.is-clear .primary-kicker {
-  color: #12633f;
-  background: #e6f2eb;
-}
-
-.is-clear h2 {
-  color: var(--ink-primary);
-}
-
-.is-clear .empty-copy {
-  color: var(--ink-secondary);
-}
-
-.shortcut-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 24px;
-}
-
-.is-clear .secondary-action {
-  color: var(--accent);
-  background: #fff;
-  border-color: #9abcb6;
-}
-
-.is-clear .primary-action {
-  color: #fff;
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.is-clear .primary-action:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-}
-
-.todo-panel {
-  min-height: 390px;
-  padding: 24px;
-  background: var(--bg-surface);
-  border: 1px solid var(--line-hairline);
-  border-radius: 14px;
-  box-shadow: var(--shadow-card);
-}
-
-.panel-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.panel-heading span {
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.08em;
-}
-
-.panel-heading h2 {
-  margin: 4px 0 0;
-  color: var(--ink-primary);
-  font-family: var(--el-font-family);
-  font-size: 21px;
-  font-weight: 700;
-}
-
-.panel-heading > strong {
-  padding: 5px 9px;
-  color: var(--ink-secondary);
-  background: var(--bg-subtle);
-  border-radius: 999px;
-  font-size: 12px;
-}
-
-.sort-note {
-  margin: 4px 0 0;
-  color: var(--ink-secondary);
-  font-size: 13px;
-}
-
-.single-task-panel {
-  display: grid;
-  gap: 20px;
-  margin-top: 18px;
-}
-
-.single-shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.single-overview {
-  padding-top: 16px;
-  border-top: 1px solid var(--line-hairline);
-}
-
-.single-overview > span {
-  color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.single-overview dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: 8px;
-  margin: 10px 0 0;
-}
-
-.single-overview dl div {
-  padding: 10px 12px;
-  background: var(--bg-page);
-  border-radius: 9px;
-}
-
-.single-overview dt {
-  color: var(--ink-secondary);
-  font-size: 12px;
-}
-
-.single-overview dd {
-  margin: 4px 0 0;
-  color: var(--ink-primary);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 700;
-}
-
-.task-list {
-  display: grid;
-  gap: 4px;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.task-row {
-  display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) auto 20px;
-  gap: 10px;
-  align-items: center;
-  min-height: 66px;
-  padding: 8px 10px;
-  color: inherit;
-  border-radius: 10px;
-  text-decoration: none;
-  transition: background-color 0.15s ease, transform 0.15s ease;
-}
-
-.task-row:hover {
-  background: #f3f7f5;
-  transform: translateX(2px);
-}
-
-.task-index {
-  color: var(--accent);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 750;
-}
-
-.task-main,
-.task-count {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.task-main strong {
-  overflow-wrap: anywhere;
-  color: var(--ink-primary);
-  font-size: 14px;
-  font-weight: 680;
-}
-
-.task-main small {
-  margin-top: 4px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.task-count {
-  align-items: flex-end;
-}
-
-.task-count strong {
-  color: var(--ink-primary);
-  font-size: 23px;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.task-count small {
-  margin-top: 3px;
-  color: var(--ink-secondary);
-  font-size: 12px;
-}
-
-.task-arrow {
-  color: var(--accent);
-  font-size: 17px;
-}
-
-.todo-empty {
-  display: flex;
-  min-height: 270px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: var(--ink-secondary);
-  text-align: center;
-}
-
-.todo-empty span {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  color: #16794f;
-  background: #e6f2eb;
-  border-radius: 50%;
-  font-size: 20px;
-  place-items: center;
-}
-
-.todo-empty strong {
-  margin-top: 12px;
-  color: var(--ink-primary);
-  font-size: 15px;
-}
-
-.todo-empty p {
-  margin: 5px 0 0;
-  font-size: 13px;
-}
-
-.loading-grid {
-  display: grid;
-  grid-template-columns: minmax(360px, 0.92fr) minmax(440px, 1.08fr);
-  gap: 16px;
-}
-
-.skeleton-card {
-  min-height: 390px;
-  background: #e9eeec;
-  border-radius: 14px;
-  animation: pulse 1.2s ease-in-out infinite alternate;
-}
-
-.skeleton-card.list-skeleton {
-  background: #f0f3f1;
-}
-
-.unavailable-panel {
-  padding: 48px 24px;
-  background: var(--bg-surface);
-  border: 1px solid var(--line-hairline);
-  border-radius: 14px;
-  text-align: center;
-}
-
-.unavailable-panel h2 {
-  margin: 0;
-  color: var(--ink-primary);
-  font-size: 22px;
-}
-
-.unavailable-panel p {
-  margin: 8px 0 18px;
-  color: var(--ink-secondary);
-  font-size: 14px;
-}
-
-.button-reset {
-  margin-top: 16px;
-}
-
-.dashboard a:focus-visible,
-.dashboard button:focus-visible {
-  outline: 3px solid rgba(15, 118, 110, 0.32);
-  outline-offset: 2px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes pulse {
-  to { opacity: 0.48; }
-}
-
-@media (max-width: 980px) {
-  .decision-grid,
-  .loading-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .primary-card,
-  .todo-panel {
-    min-height: 320px;
-  }
-}
-
-@media (max-width: 680px) {
-  .dashboard-meta {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .meta-actions {
-    width: 100%;
-    justify-content: space-between;
-  }
-
-  .primary-card,
-  .todo-panel {
-    padding: 20px;
-  }
-
-  .primary-card {
-    min-height: 360px;
-  }
-
-  .task-row {
-    grid-template-columns: 27px minmax(0, 1fr) auto;
-  }
-
-  .task-arrow {
-    display: none;
-  }
-
-  .stock-alert {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .shortcut-list {
-    width: 100%;
-    flex-direction: column;
-  }
-
-  .shortcut-list > a {
-    width: 100%;
-    min-height: 44px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinning,
-  .skeleton-card {
-    animation: none;
-  }
-
-  .refresh-button,
-  .primary-action,
-  .secondary-action,
-  .task-row {
-    transition: none;
-  }
+  .dashboard-heading, .refresh-area { align-items: flex-start; flex-direction: column; }
+  .card-grid { grid-template-columns: 1fr; }
+  .metric-card { min-height: 165px; }
 }
 </style>

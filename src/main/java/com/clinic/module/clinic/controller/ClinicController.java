@@ -2,13 +2,19 @@ package com.clinic.module.clinic.controller;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.clinic.common.Result;
+import com.clinic.module.clinic.dto.ArrangeFollowUpDTO;
+import com.clinic.module.clinic.dto.FollowUpOptionsVO;
+import com.clinic.module.clinic.dto.FollowUpResultVO;
 import com.clinic.module.clinic.dto.MedicineOptionVO;
 import com.clinic.module.clinic.dto.PrescriptionDTO;
 import com.clinic.module.clinic.dto.PrescriptionVO;
 import com.clinic.module.clinic.dto.QueueVO;
+import com.clinic.module.clinic.dto.ReportReminderVO;
 import com.clinic.module.clinic.dto.VisitVO;
 import com.clinic.module.clinic.service.ClinicService;
+import com.clinic.module.clinic.service.FollowUpService;
 import com.clinic.module.clinic.service.MyScheduleService;
+import com.clinic.module.clinic.service.ReportReminderService;
 import com.clinic.module.clinic.dto.ScheduleDaySummaryVO;
 import com.clinic.module.clinic.dto.ScheduleDayVO;
 import com.clinic.security.LoginUser;
@@ -33,10 +39,15 @@ public class ClinicController {
 
     private final ClinicService service;
     private final MyScheduleService scheduleService;
+    private final FollowUpService followUpService;
+    private final ReportReminderService reportReminderService;
 
-    public ClinicController(ClinicService service, MyScheduleService scheduleService) {
+    public ClinicController(ClinicService service, MyScheduleService scheduleService,
+                            FollowUpService followUpService, ReportReminderService reportReminderService) {
         this.service = service;
         this.scheduleService = scheduleService;
+        this.followUpService = followUpService;
+        this.reportReminderService = reportReminderService;
     }
 
     @GetMapping("/queue")
@@ -62,6 +73,27 @@ public class ClinicController {
     public Result<Void> start(@PathVariable Long regId, @AuthenticationPrincipal LoginUser user) {
         service.start(regId, user);
         return Result.ok();
+    }
+
+    @GetMapping("/visit/{regId}/follow-up-options")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<FollowUpOptionsVO> followUpOptions(@PathVariable Long regId,
+                                                     @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(followUpService.options(regId, user));
+    }
+
+    @PostMapping("/visit/{regId}/follow-up")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<FollowUpResultVO> arrangeFollowUp(@PathVariable Long regId,
+                                                    @Valid @RequestBody ArrangeFollowUpDTO dto,
+                                                    @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(followUpService.arrange(regId, dto, user));
+    }
+
+    @GetMapping("/report-reminders")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<List<ReportReminderVO>> reportReminders(@AuthenticationPrincipal LoginUser user) {
+        return Result.ok(reportReminderService.list(user));
     }
 
     @PostMapping("/prescription")

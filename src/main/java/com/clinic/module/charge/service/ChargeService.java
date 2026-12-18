@@ -404,13 +404,6 @@ public class ChargeService {
             if (presUpdated == 0) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "处方状态已变化，请刷新后重试");
             }
-            int regUpdated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
-                    .eq(Registration::getId, pres.getRegId())
-                    .eq(Registration::getVisitStatus, 3)
-                    .set(Registration::getVisitStatus, 6));
-            if (regUpdated == 0) {
-                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态异常，无法完成退费");
-            }
         } else if (pres != null) {
             throw new BizException(ErrorCode.BIZ_ERROR, "处方当前状态不可退费");
         }
@@ -458,9 +451,8 @@ public class ChargeService {
         auditLogService.record("CHARGE", "REFUND", "CHARGE", charge.getId(),
                 charge.getChargeNo(), operatorId,
                 returned ? "已退回药品并完成退费" : "未发药处方办理退费",
-                "收费单：已支付；处方：" + (returned ? "已发药" : "已缴费")
-                        + "；挂号：" + (returned ? "已完成" : "已开方"),
-                "收费单：已退款；处方：已退；挂号：已退费；金额：" + charge.getAmount()
+                "收费单：已支付；处方：" + (returned ? "已发药" : "已缴费"),
+                "收费单：已退款；处方：已退；金额：" + charge.getAmount()
                         + (returned ? "；药品退回：" + returnResult.totalQuantity() : ""));
     }
 

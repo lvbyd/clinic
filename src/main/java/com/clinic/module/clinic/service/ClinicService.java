@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.entity.Medicine;
@@ -19,10 +20,15 @@ import com.clinic.module.clinic.dto.PrescriptionItemVO;
 import com.clinic.module.clinic.dto.PrescriptionVO;
 import com.clinic.module.clinic.dto.QueueVO;
 import com.clinic.module.clinic.dto.VisitVO;
+import com.clinic.module.clinic.dto.VisitCompletionVO;
 import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
+import com.clinic.module.clinic.entity.VisitCompletionLog;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.clinic.mapper.VisitCompletionLogMapper;
+import com.clinic.module.clinic.support.VisitDoctorGuard;
+import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.schedule.entity.Schedule;
@@ -67,13 +73,19 @@ public class ClinicService {
     private final MedicalRecordMapper recordMapper;
     private final MedicalRecordService recordService;
     private final PatientExperienceService experienceService;
+    private final AuditLogService auditLogService;
+    private final VisitDoctorGuard doctorGuard;
+    private final VisitCompletionLogMapper completionLogMapper;
+    private final ReportReminderService reportReminderService;
 
     public ClinicService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                          RegistrationMapper registrationMapper, PatientMapper patientMapper,
                          EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
                          MedicineMapper medicineMapper, ScheduleMapper scheduleMapper,
                          MedicalRecordMapper recordMapper, MedicalRecordService recordService,
-                         PatientExperienceService experienceService) {
+                         PatientExperienceService experienceService, AuditLogService auditLogService,
+                         VisitDoctorGuard doctorGuard, VisitCompletionLogMapper completionLogMapper,
+                         ReportReminderService reportReminderService) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.registrationMapper = registrationMapper;
@@ -85,6 +97,10 @@ public class ClinicService {
         this.recordMapper = recordMapper;
         this.recordService = recordService;
         this.experienceService = experienceService;
+        this.auditLogService = auditLogService;
+        this.doctorGuard = doctorGuard;
+        this.completionLogMapper = completionLogMapper;
+        this.reportReminderService = reportReminderService;
     }
 
     public IPage<QueueVO> queue(long page, long size, Integer visitStatus, Long deptId,
@@ -116,7 +132,7 @@ public class ClinicService {
         IPage<Registration> result = registrationMapper.selectPage(new Page<>(page, size), wrapper);
         List<Registration> records = result.getRecords();
         if (records.isEmpty()) {
-            return result.convert(r -> toQueueVO(r, null, null, null, null));
+            return result.convert(r -> toQueueVO(r, null, null, null, null, user));
         }
         Map<Long, Patient> patients = patientMapper.selectBatchIds(
                         records.stream().map(Registration::getPatientId).distinct().toList())
@@ -131,32 +147,54 @@ public class ClinicService {
                         records.stream().map(Registration::getScheduleId).distinct().toList())
                 .stream().collect(Collectors.toMap(Schedule::getId, Function.identity()));
         return result.convert(r -> toQueueVO(r, patients.get(r.getPatientId()),
-                doctors.get(r.getDoctorId()), depts.get(r.getDeptId()), schedules.get(r.getScheduleId())));
+                doctors.get(r.getDoctorId()), depts.get(r.getDeptId()), schedules.get(r.getScheduleId()), user));
     }
 
+    @Transactional
     public VisitVO visit(Long regId, LoginUser user) {
         Registration reg = requireReg(regId);
-        ensureOwner(reg, user);
+        reportReminderService.markReviewedForOwner(reg, user);
         QueueVO queue = toQueueVO(reg, patientMapper.selectById(reg.getPatientId()),
                 employeeMapper.selectById(reg.getDoctorId()),
                 departmentMapper.selectById(reg.getDeptId()),
-                scheduleMapper.selectById(reg.getScheduleId()));
-        List<Prescription> recent = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
+                scheduleMapper.selectById(reg.getScheduleId()), user);
+        List<Prescription> current = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
+                .eq(Prescription::getRegId, regId)
+                .orderByDesc(Prescription::getId));
+        List<Prescription> recentHistory = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
                 .eq(Prescription::getPatientId, reg.getPatientId())
+                .ne(Prescription::getRegId, regId)
                 .orderByDesc(Prescription::getId)
                 .last("LIMIT 5"));
-        return new VisitVO(queue, load(recent), recordService.current(regId, user),
-                recordService.recentForDoctor(reg.getPatientId(), user));
+        VisitCompletionLog completionLog = completionLogMapper.selectOne(
+                Wrappers.<VisitCompletionLog>lambdaQuery().eq(VisitCompletionLog::getRegId, regId).last("LIMIT 1"));
+        VisitCompletionVO completion = completionLog == null ? null
+                : new VisitCompletionVO(completionLog.getRegId(), completionLog.getCompletedTime(),
+                Integer.valueOf(1).equals(completionLog.getAcknowledgedUnreported()),
+                Integer.valueOf(1).equals(completionLog.getAcknowledgedUnpaid()),
+                completionLog.getUnreportedSnapshot(), completionLog.getUnpaidSnapshot(),
+                completionLog.getTotalUnpaid());
+        return new VisitVO(queue, load(current), load(recentHistory),
+                recordService.current(regId, user),
+                recordService.recentForDoctor(reg.getPatientId(), user),
+                doctorGuard.isAssignedDoctor(reg, user), completion);
     }
 
     @Transactional
     public void start(Long regId, LoginUser user) {
         Registration reg = requireReg(regId);
-        ensureOwner(reg, user);
-        if (reg.getVisitStatus() == 2) {
+        doctorGuard.requireAssignedDoctor(reg, user);
+        if (VisitStatuses.isInProgress(reg.getVisitStatus())) {
+            if (!VisitStatuses.canonical(reg.getVisitStatus()).equals(reg.getVisitStatus())) {
+                registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                        .eq(Registration::getId, regId)
+                        .in(Registration::getVisitStatus, 3, 8)
+                        .set(Registration::getVisitStatus, VisitStatuses.IN_PROGRESS));
+            }
+            recordService.ensureDraft(regId, user);
             return;
         }
-        if (reg.getVisitStatus() != 1) {
+        if (!Integer.valueOf(VisitStatuses.WAITING).equals(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "该挂号当前不是待接诊状态，无法开始接诊");
         }
         var update = Wrappers.<Registration>lambdaUpdate()
@@ -172,15 +210,12 @@ public class ClinicService {
     @Transactional
     public Long prescribe(PrescriptionDTO dto, LoginUser user) {
         Registration reg = requireReg(dto.regId());
-        ensureOwner(reg, user);
-        if (reg.getVisitStatus() == 1) {
+        doctorGuard.requireAssignedDoctor(reg, user);
+        if (Integer.valueOf(VisitStatuses.WAITING).equals(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "请先开始接诊再开方");
         }
-        if (reg.getVisitStatus() == 3) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "该挂号已开方，不能重复开方");
-        }
-        if (reg.getVisitStatus() != 2) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "该挂号已结束，不能开方");
+        if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有正在接诊的挂号可以开方");
         }
         if (dto.items() == null || dto.items().isEmpty()) {
             throw new BizException(ErrorCode.PARAM_ERROR, "请至少添加一种药品");
@@ -244,8 +279,6 @@ public class ClinicService {
         if (record != null) {
             record.setDiagnosis(dto.diagnosis());
             record.setAdvice(dto.advice());
-            record.setStatus(2);
-            record.setSignedTime(LocalDateTime.now());
             recordMapper.updateById(record);
         }
 
@@ -254,13 +287,10 @@ public class ClinicService {
             itemMapper.insert(item);
         }
 
-        var update = Wrappers.<Registration>lambdaUpdate()
-                .eq(Registration::getId, reg.getId())
-                .eq(Registration::getVisitStatus, 2)
-                .set(Registration::getVisitStatus, 3);
-        if (registrationMapper.update(null, update) == 0) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变更，请刷新后重试");
-        }
+        auditLogService.record("CLINIC", "PRESCRIBE", "PRESCRIPTION", pres.getId(), pres.getPresNo(), user.getId(),
+                "医生开具处方；挂号ID：" + reg.getId(),
+                "挂号：" + reg.getRegNo() + "；无处方",
+                "处方：" + pres.getPresNo() + "；状态：待缴费；金额：" + pres.getTotalAmount());
         try {
             Patient owner = patientMapper.selectById(reg.getPatientId());
             if (owner != null) experienceService.publish(owner.getUserId(), owner.getId(), "RX_PAY",
@@ -356,13 +386,6 @@ public class ClinicService {
         return self.getId();
     }
 
-    private void ensureOwner(Registration reg, LoginUser user) {
-        Long selfDoctor = doctorIdOf(user);
-        if (selfDoctor != null && !selfDoctor.equals(reg.getDoctorId())) {
-            throw new BizException(ErrorCode.FORBIDDEN, "该挂号不属于当前医生");
-        }
-    }
-
     private Registration requireReg(Long regId) {
         Registration reg = regId == null ? null : registrationMapper.selectById(regId);
         if (reg == null) {
@@ -377,7 +400,7 @@ public class ClinicService {
     }
 
     private QueueVO toQueueVO(Registration reg, Patient patient, Employee doctor,
-                              Department dept, Schedule schedule) {
+                              Department dept, Schedule schedule, LoginUser user) {
         return new QueueVO(reg.getId(), reg.getRegNo(), reg.getPatientId(),
                 patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(),
@@ -390,7 +413,8 @@ public class ClinicService {
                 reg.getDeptId(), dept == null ? null : dept.getDeptName(),
                 schedule == null ? null : schedule.getWorkDate(),
                 schedule == null ? null : schedule.getTimeSlot(),
-                reg.getVisitStatus(), reg.getRegTime());
+                VisitStatuses.canonical(reg.getVisitStatus()), reg.getRegTime(),
+                doctorGuard.isAssignedDoctor(reg, user));
     }
 
     private PrescriptionVO toVO(Prescription pres, Patient patient, Employee doctor,

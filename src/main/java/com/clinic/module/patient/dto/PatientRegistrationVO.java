@@ -13,6 +13,9 @@ public record PatientRegistrationVO(
         String timeSlot,
         BigDecimal regFee,
         Integer visitStatus,
-        LocalDateTime regTime
+        LocalDateTime regTime,
+        Integer source,
+        Long followUpOfRegId,
+        String followUpReason
 ) {
 }

@@ -34,6 +34,14 @@ public class Registration {
 
     private Integer visitStatus;
 
+    private Long followUpOfRegId;
+
+    private String followUpReason;
+
+    private LocalDateTime completedTime;
+
+    private Long completedBy;
+
     private Integer activeFlag;
 
     private LocalDateTime regTime;

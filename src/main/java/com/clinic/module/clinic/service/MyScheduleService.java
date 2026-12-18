@@ -12,6 +12,7 @@ import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.charge.entity.Charge;
 import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.clinic.dto.*;
+import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.record.entity.MedicalRecord;
 import com.clinic.module.record.mapper.MedicalRecordMapper;
 import com.clinic.module.registration.entity.Registration;
@@ -82,6 +83,7 @@ public class MyScheduleService {
     public ScheduleDayVO day(LocalDate date, Long requestedDoctorId, LoginUser user) {
         LocalDate day = date == null ? LocalDate.now() : date;
         Long doctorId = resolveDoctor(requestedDoctorId, user);
+        Long actorDoctorId = actorDoctorId(user);
         List<Schedule> schedules = schedules(doctorId, day, day);
         if (schedules.isEmpty()) {
             LocalDate next = nextScheduleDate(doctorId, day);
@@ -115,13 +117,14 @@ public class MyScheduleService {
             Integer age = patient == null || patient.getBirthday() == null ? null
                     : Period.between(patient.getBirthday(), day).getYears();
             Department dept = depts.get(reg.getDeptId());
-            details.put(reg.getId(), new SchedulePatientVO(reg.getId(), reg.getRegNo(),
+            details.put(reg.getId(), new SchedulePatientVO(reg.getId(), reg.getRegNo(), reg.getPatientId(),
                     patient == null ? null : patient.getName(), patient == null ? null : patient.getGender(),
                     age, patient == null ? null : patient.getAllergyHistory(), reg.getSource(),
-                    reg.getVisitStatus(), schedule == null ? null : schedule.getTimeSlot(),
+                    VisitStatuses.canonical(reg.getVisitStatus()), schedule == null ? null : schedule.getTimeSlot(),
                     dept == null ? null : dept.getDeptName(), reg.getRegFee(),
                     paidRegIds.contains(reg.getId()), historyCount,
-                    last == null ? null : last.getDiagnosis(), reg.getRegTime()));
+                    last == null ? null : last.getDiagnosis(), reg.getRegTime(),
+                    actorDoctorId != null && actorDoctorId.equals(reg.getDoctorId())));
         }
         Map<String, List<SchedulePatientVO>> grouped = regs.stream()
                 .collect(Collectors.groupingBy(r -> Optional.ofNullable(scheduleMap.get(r.getScheduleId()))
@@ -148,6 +151,17 @@ public class MyScheduleService {
                 .eq(Employee::getUserId, user.getId()).eq(Employee::getEmpType, 1).last("LIMIT 1"));
         if (employee == null) throw new BizException(ErrorCode.FORBIDDEN, "当前账号未关联医生档案");
         return employee.getId();
+    }
+
+    private Long actorDoctorId(LoginUser user) {
+        if (user == null) {
+            return null;
+        }
+        Employee employee = employeeMapper.selectOne(Wrappers.<Employee>lambdaQuery()
+                .eq(Employee::getUserId, user.getId())
+                .eq(Employee::getEmpType, 1)
+                .last("LIMIT 1"));
+        return employee == null ? null : employee.getId();
     }
 
     private List<Schedule> schedules(Long doctorId, LocalDate start, LocalDate end) {

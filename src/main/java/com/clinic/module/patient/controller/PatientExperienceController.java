@@ -1,6 +1,7 @@
 package com.clinic.module.patient.controller;
 
 import com.clinic.common.Result;
+import com.clinic.module.patient.dto.NotificationUnreadSummaryVO;
 import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.security.LoginUser;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -67,8 +68,14 @@ public class PatientExperienceController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) Boolean unread,
+            @RequestParam(required = false) String category,
             @AuthenticationPrincipal LoginUser user) {
-        return Result.ok(service.notifications(user, page, size, unread));
+        return Result.ok(service.notifications(user, page, size, unread, category));
+    }
+
+    @GetMapping("/notifications/summary")
+    public Result<NotificationUnreadSummaryVO> notificationSummary(@AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.notificationSummary(user));
     }
 
     @GetMapping("/notifications/unread-count")
@@ -77,15 +84,14 @@ public class PatientExperienceController {
     }
 
     @PutMapping("/notifications/{id}/read")
-    public Result<Void> read(@PathVariable Long id, @AuthenticationPrincipal LoginUser user) {
-        service.read(id, user);
-        return Result.ok();
+    public Result<NotificationUnreadSummaryVO> read(@PathVariable Long id,
+                                                    @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.read(id, user));
     }
 
     @PutMapping("/notifications/read-all")
-    public Result<Void> readAll(@AuthenticationPrincipal LoginUser user) {
-        service.readAll(user);
-        return Result.ok();
+    public Result<NotificationUnreadSummaryVO> readAll(@AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.readAll(user));
     }
 
     @GetMapping("/favorites")

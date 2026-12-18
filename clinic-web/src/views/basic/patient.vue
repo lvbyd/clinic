@@ -1,9 +1,13 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRouter } from 'vue-router'
 import TablePage from '../../components/TablePage.vue'
 import { patientApi } from '../../api/basic'
+import { useUserStore } from '../../store/user'
 
+const router = useRouter()
+const userStore = useUserStore()
 const tableRef = ref()
 const formRef = ref()
 const dialogVisible = ref(false)
@@ -27,6 +31,10 @@ const rules = {
 
 function fetchData(params) {
   return patientApi.page(params)
+}
+
+function openRecords(row) {
+  router.push(`/clinic/patients/${row.id}/records`)
 }
 
 function openCreate() {
@@ -83,7 +91,7 @@ async function remove(row) {
     keyword-placeholder="姓名 / 手机号 / 身份证"
   >
     <template #toolbar>
-      <el-button v-permission="'basic:add'" type="primary" @click="openCreate">新增患者</el-button>
+      <el-button v-permission="'patient:manage'" type="primary" @click="openCreate">新增患者</el-button>
     </template>
 
     <template #default="{ rows, loading }">
@@ -102,10 +110,11 @@ async function remove(row) {
             <span v-else class="muted">无</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="130" fixed="right">
+        <el-table-column label="操作" width="210" fixed="right">
           <template #default="{ row }">
-            <el-button v-permission="'basic:edit'" text type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'basic:delete'" type="danger" plain @click="remove(row)">删除</el-button>
+            <el-button v-if="userStore.hasPerm('record:view')" text type="primary" @click="openRecords(row)">病历</el-button>
+            <el-button v-permission="'patient:manage'" text type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-permission="'patient:manage'" type="danger" plain @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
       </el-table>

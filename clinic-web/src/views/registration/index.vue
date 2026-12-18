@@ -2,9 +2,12 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrationApi } from '../../api/registration'
+import { useUserStore } from '../../store/user'
 import { disablePastDate, isSlotExpired } from '../../utils/schedule'
 
 const date = ref(today())
+const store = useUserStore()
+const canRegister = computed(() => store.hasPerm('reg:add'))
 const departments = ref([])
 const deptId = ref(null)
 const doctors = ref([])
@@ -24,7 +27,8 @@ const loadingList = ref(false)
 const VISIT_STATUS = {
   1: { text: '待接诊', type: 'warning' },
   2: { text: '接诊中', type: 'primary' },
-  3: { text: '已开方', type: 'success' },
+  3: { text: '接诊中', type: 'primary' },
+  8: { text: '接诊中', type: 'primary' },
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' }
@@ -47,7 +51,7 @@ const patientRules = {
 }
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
-const canSubmit = computed(() => !!patient.value && !!picked.value)
+const canSubmit = computed(() => canRegister.value && !!patient.value && !!picked.value)
 const currentStep = computed(() => {
   if (!patient.value) return 1
   if (!picked.value) return 2
@@ -401,6 +405,7 @@ onMounted(async () => {
         </div>
 
         <el-button
+          v-if="canRegister"
           type="primary"
           size="large"
           style="width: 100%"
@@ -410,7 +415,8 @@ onMounted(async () => {
         >
           确认挂号
         </el-button>
-        <div class="muted tip">挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。</div>
+        <el-alert v-else type="info" :closable="false" show-icon title="当前角色仅可查看挂号与号源，不能新增或退号。" />
+        <div v-if="canRegister" class="muted tip">挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。</div>
       </el-card>
     </div>
   </div>

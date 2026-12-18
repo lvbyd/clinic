@@ -3,6 +3,7 @@ import MainLayout from '../layout/MainLayout.vue'
 
 const viewMap = {
   '/dashboard': () => import('../views/dashboard/index.vue'),
+  '/dashboard/details/:cardKey': () => import('../views/dashboard/details.vue'),
   '/registration': () => import('../views/registration/index.vue'),
   '/schedule': () => import('../views/schedule/index.vue'),
   '/clinic/queue': () => import('../views/clinic/queue.vue'),
@@ -20,6 +21,9 @@ const viewMap = {
   '/patient/prescriptions': () => import('../views/patient/prescriptions.vue'),
   '/patient/exams': () => import('../views/patient/exams.vue'),
   '/patient/records': () => import('../views/patient/records.vue'),
+  '/patient/records/:recordId': () => import('../views/patient/record-detail.vue'),
+  '/clinic/patients/:patientId/records': () => import('../views/clinic/patient-records.vue'),
+  '/clinic/records/:recordId': () => import('../views/clinic/record-detail.vue'),
   '/patient/hospital': () => import('../views/patient/hospital.vue'),
   '/patient/profile': () => import('../views/patient/profile.vue'),
   '/patient/family': () => import('../views/patient/family.vue'),
@@ -41,10 +45,13 @@ const viewMap = {
 }
 
 const routeMetaMap = {
+  '/dashboard/details/:cardKey': { parent: '/dashboard', backLabel: '返回工作台' },
   '/registration': { parent: '/dashboard', backLabel: '返回工作台' },
   '/schedule': { parent: '/dashboard', backLabel: '返回工作台' },
   '/clinic/queue': { parent: '/dashboard', backLabel: '返回工作台' },
   '/clinic/visit/:regId': { parent: '/clinic/queue', backLabel: '返回医生队列' },
+  '/clinic/patients/:patientId/records': { parent: '/clinic/queue', backLabel: '返回医生队列' },
+  '/clinic/records/:recordId': { parent: '/clinic/queue', backLabel: '返回病历列表' },
   '/exam/workbench': { parent: '/dashboard', backLabel: '返回工作台' },
   '/pharmacy/dispense': { parent: '/dashboard', backLabel: '返回工作台' },
   '/pharmacy/stock': { parent: '/dashboard', backLabel: '返回工作台' },
@@ -64,6 +71,7 @@ const routeMetaMap = {
   '/patient/prescriptions': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/exams': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/records': { parent: '/patient/home', backLabel: '返回患者首页' },
+  '/patient/records/:recordId': { parent: '/patient/records', backLabel: '返回病历列表' },
   '/patient/hospital': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/profile': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/family': { parent: '/patient/profile', backLabel: '返回个人中心' },
@@ -113,6 +121,12 @@ const router = createRouter({
           meta: { title: '工作台' }
         },
         {
+          path: 'dashboard/details/:cardKey',
+          name: 'DashboardDetails',
+          component: viewMap['/dashboard/details/:cardKey'],
+          meta: { title: '工作台明细', ...routeMetaMap['/dashboard/details/:cardKey'] }
+        },
+        {
           path: 'schedule',
           name: 'menu:/schedule',
           component: () => import('../views/schedule/index.vue'),
@@ -123,6 +137,24 @@ const router = createRouter({
           name: 'ClinicVisit',
           component: () => import('../views/clinic/visit.vue'),
           meta: { title: '接诊详情', ...routeMetaMap['/clinic/visit/:regId'] }
+        },
+        {
+          path: 'clinic/patients/:patientId/records',
+          name: 'ClinicPatientRecords',
+          component: viewMap['/clinic/patients/:patientId/records'],
+          meta: { title: '患者历次病历', ...routeMetaMap['/clinic/patients/:patientId/records'] }
+        },
+        {
+          path: 'clinic/records/:recordId',
+          name: 'ClinicRecordDetail',
+          component: viewMap['/clinic/records/:recordId'],
+          meta: { title: '病历详情', ...routeMetaMap['/clinic/records/:recordId'] }
+        },
+        {
+          path: 'basic/patient',
+          name: 'menu:/basic/patient',
+          component: viewMap['/basic/patient'],
+          meta: { title: '患者档案', ...routeMetaMap['/basic/patient'] }
         },
         {
           path: 'patient/home',
@@ -171,6 +203,18 @@ const router = createRouter({
           name: 'menu:/patient/exams',
           component: viewMap['/patient/exams'],
           meta: { title: '检查报告', ...routeMetaMap['/patient/exams'] }
+        },
+        {
+          path: 'patient/records',
+          name: 'menu:/patient/records',
+          component: viewMap['/patient/records'],
+          meta: { title: '我的病历', ...routeMetaMap['/patient/records'] }
+        },
+        {
+          path: 'patient/records/:recordId',
+          name: 'PatientRecordDetail',
+          component: viewMap['/patient/records/:recordId'],
+          meta: { title: '病历详情', ...routeMetaMap['/patient/records/:recordId'] }
         },
         {
           path: 'patient/family',

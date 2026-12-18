@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
@@ -14,16 +14,17 @@ const queueRegistration = ref(null)
 const queueInfo = ref(null)
 const evaluationOpen = ref(false)
 const evaluation = reactive({ registrationId: null, score: 5, tags: [], content: '' })
+const followUps = ref([])
 let queueTimer
 
 const STATUS = {
   1: { text: '待接诊', type: 'warning' },
   2: { text: '接诊中', type: 'primary' },
-  3: { text: '已开方', type: 'success' },
+  3: { text: '接诊中', type: 'primary' },
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' }
-  ,8: { text: '待检查', type: 'warning' }
+  ,8: { text: '接诊中', type: 'primary' }
 }
 
 function fetchData(params) {
@@ -108,6 +109,16 @@ async function submitEvaluation() {
   tableRef.value.load()
 }
 
+async function loadFollowUps() {
+  try {
+    const result = await patientApi.registrations({ page: 1, size: 50 })
+    followUps.value = (result.records || []).filter(row => row.source === 7 && row.visitStatus === 1)
+  } catch {
+    followUps.value = []
+  }
+}
+
+onMounted(loadFollowUps)
 onBeforeUnmount(() => window.clearInterval(queueTimer))
 </script>
 
@@ -119,6 +130,21 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
     >
       <el-button @click="router.push('/patient/prescriptions')">查看缴费取药</el-button>
     </PatientPageIntro>
+
+    <section v-if="followUps.length" class="follow-up-notices" aria-label="医生复诊安排">
+      <div class="follow-up-heading">
+        <strong>医生复诊安排</strong>
+        <span>{{ followUps.length }} 条待就诊</span>
+      </div>
+      <article v-for="row in followUps" :key="row.regId">
+        <div>
+          <el-tag type="success" effect="light">医生复诊安排</el-tag>
+          <strong>{{ row.workDate }} {{ row.timeSlot }}</strong>
+        </div>
+        <p>{{ row.deptName }} · {{ row.doctorName }} · 挂号 {{ row.regNo }}</p>
+        <p v-if="row.followUpReason" class="follow-up-reason"><b>复诊原因：</b>{{ row.followUpReason }}</p>
+      </article>
+    </section>
 
     <TablePage
       ref="tableRef"
@@ -138,11 +164,9 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-select v-model="query.visitStatus" placeholder="全部状态" clearable style="width: 140px">
           <el-option label="待接诊" :value="1" />
           <el-option label="接诊中" :value="2" />
-          <el-option label="已开方" :value="3" />
           <el-option label="已完成" :value="4" />
           <el-option label="已退号" :value="5" />
           <el-option label="已退费" :value="6" />
-          <el-option label="待检查" :value="8" />
         </el-select>
       </el-form-item>
     </template>
@@ -150,6 +174,13 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
     <template #default="{ rows, loading }">
       <el-table v-loading="loading" :data="rows" border stripe>
         <el-table-column prop="regNo" label="挂号单号" width="180" />
+        <el-table-column label="来源" width="155">
+          <template #default="{ row }">
+            <el-tag v-if="row.source === 7" type="success" effect="light">医生复诊安排</el-tag>
+            <span v-else>{{ row.source === 2 ? '线上挂号' : '现场挂号' }}</span>
+            <small v-if="row.followUpReason" class="follow-reason">原因：{{ row.followUpReason }}</small>
+          </template>
+        </el-table-column>
         <el-table-column prop="deptName" label="科室" width="100" />
         <el-table-column prop="doctorName" label="医生" width="100" />
         <el-table-column label="就诊时间" width="190">
@@ -168,14 +199,14 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-table-column prop="regTime" label="挂号时间" width="170" />
         <el-table-column label="操作" width="285" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="[1, 2, 8].includes(row.visitStatus)" type="primary" @click="openQueue(row)">
+            <el-button v-if="[1, 2].includes(row.visitStatus)" type="primary" @click="openQueue(row)">
               候诊
             </el-button>
             <el-button v-if="row.visitStatus === 1" type="danger" plain @click="cancel(row)">
               退号
             </el-button>
             <el-button
-              v-if="[3, 4, 6].includes(row.visitStatus)"
+              v-if="[2, 4, 6].includes(row.visitStatus)"
               type="primary"
               plain
               @click="goPrescriptions"
@@ -183,7 +214,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
               查看处方
             </el-button>
             <el-button
-              v-if="[3, 4, 6].includes(row.visitStatus)"
+              v-if="[4, 6].includes(row.visitStatus)"
               type="primary"
               plain
               @click="rebook(row)"
@@ -234,6 +265,13 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
 .muted {
   color: #909399;
 }
+.follow-reason { display: block; margin-top: 4px; color: #8e4a25; line-height: 1.35; white-space: normal; }
+.follow-up-notices { display: grid; gap: 10px; margin-bottom: 14px; padding: 15px; background: #eef8f5; border: 1px solid #b9ddd4; border-radius: 14px; }
+.follow-up-heading, .follow-up-notices article > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.follow-up-heading span { color: #55736d; font-size: 13px; }
+.follow-up-notices article { padding: 12px; background: #fff; border: 1px solid #d4e8e3; border-radius: 10px; }
+.follow-up-notices article p { margin: 7px 0 0; color: #56706b; font-size: 13px; }
+.follow-up-notices article b { color: #275b51; }
 .queue-card { position:relative; padding:26px; text-align:center; background:#f2f9f7; border-radius:16px; overflow:hidden; }
 .queue-card.near { background:#fff4df; }
 .queue-card>small { display:block; color:#64807b; }

@@ -4,25 +4,60 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../store/user'
 import { useStaffBadgesStore } from '../store/staffBadges'
 import { usePatientStore } from '../store/patient'
-import { experienceApi } from '../api/experience'
+import { usePatientNotificationStore } from '../store/patientNotifications'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
 import BackButton from '../components/BackButton.vue'
 
 const store = useUserStore()
 const staffBadges = useStaffBadgesStore()
 const patientStore = usePatientStore()
+const patientNotificationStore = usePatientNotificationStore()
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const patientMenuOpen = ref(false)
 const patientCareOpen = ref(false)
-const unreadCount = ref(0)
+const patientCarePinned = ref(false)
 const elderMode = ref(localStorage.getItem('clinic_elder_mode') === '1')
 const staffMenuOpen = ref(false)
 const patientMenuButton = ref()
 const patientMenu = ref()
+const patientCareMenu = ref()
 const staffMenuButton = ref()
 const staffMenuClose = ref()
+const staffMenuRef = ref()
+const PATIENT_CARE_CLOSE_DELAY = 200
+let patientCareCloseTimer
+
+const STAFF_MENU_GROUPS = [
+  {
+    key: 'operations', title: '运营管理',
+    icon: ['M4 18V9M10 18V5M16 18v-7M2 20h20'],
+    paths: ['/schedule', '/registration', '/charge', '/report']
+  },
+  {
+    key: 'medical', title: '医疗业务',
+    icon: ['M12 5v14M5 12h14', 'M4 4h16v16H4z'],
+    paths: ['/clinic/queue', '/doctor/care', '/exam/workbench', '/pharmacy/dispense', '/pharmacy/stock']
+  },
+  {
+    key: 'resources', title: '医疗资源',
+    icon: ['M4 20V8l8-4 8 4v12', 'M8 20v-6h8v6'],
+    paths: ['/hospital', '/basic/department', '/basic/employee', '/basic/medicine']
+  },
+  {
+    key: 'patient-audit', title: '患者与审计',
+    icon: ['M7 4h10v16H7z', 'M10 8h4M10 12h4M10 16h4'],
+    paths: ['/basic/patient', '/audit']
+  },
+  {
+    key: 'system', title: '系统管理',
+    icon: ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z',
+      'M19 13.5v-3l-2-.6-.7-1.7 1.1-1.8-2.1-2.1-1.8 1.1-1.7-.7L11 2.5H8'],
+    paths: ['/system']
+  }
+]
+const openStaffGroups = ref(readStaffGroupState())
 
 const patientNavigation = [
   { label: '首页', path: '/patient/home' },
@@ -45,7 +80,6 @@ const patientHealthNavigation = [
 ]
 const patientAllNavigation = [
   ...patientNavigation,
-  ...patientCareNavigation,
   ...patientHealthNavigation,
   { label: '电子就诊卡', path: '/patient/card' },
   { label: '就诊人管理', path: '/patient/family' },
@@ -53,7 +87,8 @@ const patientAllNavigation = [
   patientProfileNavigation
 ]
 const isPatientCareRoute = computed(() =>
-  patientCareNavigation.some((item) => route.path === item.path)
+  patientCareNavigation.some((item) => route.path === item.path
+    || route.path.startsWith(`${item.path}/`))
 )
 
 function reloadElderMode() {
@@ -67,17 +102,12 @@ function switchPatient(value) {
 
 async function refreshPatientShell() {
   if (!store.isPatient) return
-  const [familyResult, unreadResult] = await Promise.allSettled([
+  const [, notificationResult] = await Promise.allSettled([
     patientStore.load({ silent: true }),
-    experienceApi.unread()
+    patientNotificationStore.refresh()
   ])
-  if (familyResult.status === 'rejected') {
-    unreadCount.value = 0
-  }
-  if (unreadResult.status === 'fulfilled') {
-    unreadCount.value = unreadResult.value
-  } else {
-    unreadCount.value = 0
+  if (notificationResult.status === 'rejected') {
+    patientNotificationStore.reset()
   }
 }
 
@@ -97,6 +127,94 @@ const staffIcons = {
   '/basic/medicine': ['M7.5 17.5 17 8a3.5 3.5 0 0 0-5-5L2.5 12.5a3.5 3.5 0 0 0 5 5ZM7 8l9 9M14 5l5 5'],
   '/basic/patient': ['M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3 20v-2a5 5 0 0 1 10 0v2M17 10a2.5 2.5 0 1 0 0-5M17 13a4 4 0 0 1 4 4v3'],
   '/system': ['M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM19 13.5v-3l-2-.6-.7-1.7 1.1-1.8-2.1-2.1-1.8 1.1-1.7-.7L11 2.5H8l-.6 2.2-1.7.7-1.8-1.1-2.1 2.1 1.1 1.8-.7 1.7-2.2.6v3l2.2.6.7 1.7-1.1 1.8 2.1 2.1 1.8-1.1 1.7.7.6 2.2h3l.6-2.2 1.7-.7 1.8 1.1 2.1-2.1-1.1-1.8.7-1.7z']
+}
+
+function staffGroupStorageKey() {
+  return `clinic:menu-groups:${store.user?.roleCode || 'staff'}`
+}
+
+function readStaffGroupState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(staffGroupStorageKey()) || '[]')
+    return Array.isArray(saved) ? saved.filter(value => typeof value === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveStaffGroupState() {
+  localStorage.setItem(staffGroupStorageKey(), JSON.stringify(openStaffGroups.value))
+}
+
+function setStaffGroupOpen(groupKey, open) {
+  const next = new Set(openStaffGroups.value)
+  if (open) next.add(groupKey)
+  else next.delete(groupKey)
+  openStaffGroups.value = [...next]
+  saveStaffGroupState()
+}
+
+function toggleStaffGroupFromClick(event, groupKey) {
+  if (!event.target.closest?.('.el-sub-menu__title')) return
+  event.preventDefault()
+  event.stopPropagation()
+  const open = !openStaffGroups.value.includes(groupKey)
+  setStaffGroupOpen(groupKey, open)
+  nextTick(() => {
+    if (open) staffMenuRef.value?.open?.(groupKey)
+    else staffMenuRef.value?.close?.(groupKey)
+  })
+}
+
+const staffMenus = computed(() => {
+  const menus = [...(store.menus || [])]
+  if (store.user?.roleCode === 'doctor' && !menus.some(menu => menu.path === '/doctor/care')) {
+    menus.push({ path: '/doctor/care', title: '随诊与评价' })
+  }
+  return menus
+})
+const dashboardMenus = computed(() => staffMenus.value.filter(menu => menu.path === '/dashboard'))
+const groupedStaffMenus = computed(() => {
+  const consumed = new Set(dashboardMenus.value.map(menu => menu.path))
+  const groups = STAFF_MENU_GROUPS.map(group => {
+    group.paths.forEach(path => consumed.add(path))
+    return {
+      ...group,
+      menus: staffMenus.value
+        .filter(menu => group.paths.includes(menu.path))
+        .sort((a, b) => group.paths.indexOf(a.path) - group.paths.indexOf(b.path))
+    }
+  }).filter(group => group.menus.length)
+  const remaining = staffMenus.value.filter(menu => !consumed.has(menu.path))
+  if (remaining.length) {
+    groups.push({
+      key: 'other', title: '其他功能', icon: STAFF_MENU_GROUPS[0].icon, menus: remaining
+    })
+  }
+  return groups
+})
+const activeStaffMenuPath = computed(() => {
+  const path = route.path
+  if (path.startsWith('/dashboard')) return '/dashboard'
+  const exact = staffMenus.value.find(menu => path === menu.path || path.startsWith(`${menu.path}/`))
+  if (exact) return exact.path
+  if (path.startsWith('/clinic/')) {
+    return staffMenus.value.some(menu => menu.path === '/clinic/queue') ? '/clinic/queue'
+      : staffMenus.value.some(menu => menu.path === '/basic/patient') ? '/basic/patient' : ''
+  }
+  return ''
+})
+const activeStaffGroup = computed(() => groupedStaffMenus.value
+  .find(group => group.menus.some(menu => menu.path === activeStaffMenuPath.value)))
+
+function revealActiveStaffGroup() {
+  const group = activeStaffGroup.value
+  if (!group) return
+  if (!openStaffGroups.value.includes(group.key)) {
+    openStaffGroups.value = [...openStaffGroups.value, group.key]
+    saveStaffGroupState()
+  }
+  nextTick(() => staffMenuRef.value?.open?.(group.key))
 }
 
 function menuIcon(path) {
@@ -130,7 +248,10 @@ function menuBadgeLabel(path) {
 }
 
 function refreshBadgesWhenVisible() {
-  if (document.visibilityState === 'visible' && !store.isPatient) {
+  if (document.visibilityState !== 'visible') return
+  if (store.isPatient) {
+    patientNotificationStore.refresh().catch(() => {})
+  } else {
     staffBadges.loadBadges({ withOldest: true })
   }
 }
@@ -141,7 +262,96 @@ const patientInitial = computed(() => store.displayName?.trim().slice(0, 1) || '
 function logout() {
   store.reset()
   patientStore.reset()
+  patientNotificationStore.reset()
   router.replace('/login')
+}
+
+function clearPatientCareTimer() {
+  if (patientCareCloseTimer) {
+    window.clearTimeout(patientCareCloseTimer)
+    patientCareCloseTimer = undefined
+  }
+}
+
+function closePatientCare(restoreFocus = false) {
+  clearPatientCareTimer()
+  patientCareOpen.value = false
+  patientCarePinned.value = false
+  if (restoreFocus) {
+    nextTick(() => patientCareMenu.value?.querySelector('.patient-care-trigger')?.focus())
+  }
+}
+
+function openPatientCareByHover() {
+  clearPatientCareTimer()
+  patientCareOpen.value = true
+}
+
+function schedulePatientCareClose() {
+  if (patientCarePinned.value) return
+  clearPatientCareTimer()
+  patientCareCloseTimer = window.setTimeout(() => {
+    if (!patientCarePinned.value) {
+      patientCareOpen.value = false
+    }
+  }, PATIENT_CARE_CLOSE_DELAY)
+}
+
+function togglePatientCareByClick() {
+  clearPatientCareTimer()
+  if (patientMenuOpen.value) closePatientMenu()
+  if (patientCareOpen.value && patientCarePinned.value) {
+    closePatientCare()
+    return
+  }
+  patientCareOpen.value = true
+  patientCarePinned.value = true
+}
+
+function togglePatientMobileMenu() {
+  if (patientMenuOpen.value) {
+    closePatientMenu()
+  } else {
+    closePatientCare()
+    patientMenuOpen.value = true
+  }
+}
+
+function handlePatientCareFocusOut(event) {
+  if (event.currentTarget.contains(event.relatedTarget)) return
+  closePatientCare()
+}
+
+function handlePatientCareKeydown(event) {
+  if (event.key === 'Escape') {
+    if (patientCareOpen.value) {
+      event.preventDefault()
+      event.stopPropagation()
+      closePatientCare(true)
+    }
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  if (!patientCareOpen.value) {
+    patientCareOpen.value = true
+    patientCarePinned.value = true
+  }
+  const links = [...(patientCareMenu.value?.querySelectorAll('.patient-care-link') || [])]
+  if (!links.length) return
+  event.preventDefault()
+  const current = links.indexOf(document.activeElement)
+  let nextIndex
+  if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = links.length - 1
+  else if (event.key === 'ArrowUp') nextIndex = current <= 0 ? links.length - 1 : current - 1
+  else nextIndex = current < 0 || current === links.length - 1 ? 0 : current + 1
+  links[nextIndex].focus()
+}
+
+function handlePatientCareOutside(event) {
+  if (patientCareOpen.value && !patientCareMenu.value?.contains(event.target)) {
+    closePatientCare()
+  }
 }
 
 function closePatientMenu(restoreFocus = false) {
@@ -191,8 +401,12 @@ watch(
   () => route.fullPath,
   () => {
     closePatientMenu()
-    patientCareOpen.value = false
+    closePatientCare()
     staffMenuOpen.value = false
+    revealActiveStaffGroup()
+    if (store.isPatient) {
+      patientNotificationStore.refresh().catch(() => {})
+    }
   }
 )
 
@@ -216,6 +430,8 @@ watch(staffMenuOpen, async (open) => {
 
 onBeforeUnmount(() => {
   document.body.style.overflow = ''
+  clearPatientCareTimer()
+  document.removeEventListener('pointerdown', handlePatientCareOutside)
   window.clearInterval(staffBadgeTimer)
   document.removeEventListener('visibilitychange', refreshBadgesWhenVisible)
   window.removeEventListener('clinic-elder-change', reloadElderMode)
@@ -227,8 +443,11 @@ onMounted(() => {
   if (store.isPatient) {
     refreshPatientShell()
     window.addEventListener('clinic-elder-change', reloadElderMode)
+    document.addEventListener('pointerdown', handlePatientCareOutside)
+    document.addEventListener('visibilitychange', refreshBadgesWhenVisible)
     return
   }
+  revealActiveStaffGroup()
   staffBadges.loadBadges({ withOldest: true })
   staffBadgeTimer = window.setInterval(() => {
     staffBadges.loadBadges({ force: true, withOldest: true })
@@ -264,33 +483,49 @@ onMounted(() => {
           >
             {{ item.label }}
           </RouterLink>
-          <div class="patient-care-menu" @focusout="(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) patientCareOpen = false
-          }">
+          <div
+            ref="patientCareMenu"
+            class="patient-care-menu"
+            @pointerenter="(event) => { if (event.pointerType === 'mouse') openPatientCareByHover() }"
+            @pointerleave="(event) => { if (event.pointerType === 'mouse') schedulePatientCareClose() }"
+            @focusout="handlePatientCareFocusOut"
+            @keydown="handlePatientCareKeydown"
+          >
             <button
               type="button"
               class="patient-nav-link patient-care-trigger"
               :class="{ 'is-active': isPatientCareRoute }"
               :aria-expanded="patientCareOpen"
+              aria-haspopup="true"
               aria-controls="patient-care-dropdown"
-              @click="patientCareOpen = !patientCareOpen"
-              @keydown.esc="patientCareOpen = false"
+              @click="togglePatientCareByClick"
             >
               我的就医 <span aria-hidden="true">⌄</span>
             </button>
-            <div v-if="patientCareOpen" id="patient-care-dropdown" class="patient-care-dropdown">
-              <RouterLink
-                v-for="item in patientCareNavigation"
-                :key="item.path"
-                :to="item.path"
-                class="patient-care-link"
-                :class="{ 'is-active': route.path === item.path }"
+            <Transition name="patient-care">
+              <div
+                v-if="patientCareOpen"
+                id="patient-care-dropdown"
+                class="patient-care-dropdown"
+                role="menu"
+                aria-label="我的就医"
               >
-                {{ item.label }}
-              </RouterLink>
-            </div>
+                <RouterLink
+                  v-for="item in patientCareNavigation"
+                  :key="item.path"
+                  :to="item.path"
+                  class="patient-care-link"
+                  :class="{ 'is-active': route.path === item.path || route.path.startsWith(`${item.path}/`) }"
+                  :aria-current="route.path === item.path || route.path.startsWith(`${item.path}/`) ? 'page' : undefined"
+                  role="menuitem"
+                  @click="closePatientCare()"
+                >
+                  {{ item.label }}
+                </RouterLink>
+              </div>
+            </Transition>
           </div>
-          <RouterLink :to="patientProfileNavigation.path" class="patient-nav-link"
+          <RouterLink :to="patientProfileNavigation.path" class="patient-nav-link patient-profile-link"
             :class="{ 'is-active': route.path === patientProfileNavigation.path }">
             {{ patientProfileNavigation.label }}
           </RouterLink>
@@ -312,11 +547,15 @@ onMounted(() => {
           <button
             type="button"
             class="patient-bell"
-            aria-label="打开消息中心"
+            :class="{ 'is-active': route.path === '/patient/notifications' }"
+            :aria-label="patientNotificationStore.total ? `消息，${patientNotificationStore.total} 条未读` : '消息'"
             @click="router.push('/patient/notifications')"
           >
-            <span aria-hidden="true">⌁</span>
-            <b v-if="unreadCount">{{ unreadCount > 99 ? '99+' : unreadCount }}</b>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 9a6 6 0 0 1 12 0c0 7 3 7 3 8H3c0-1 3-1 3-8ZM10 21h4" />
+            </svg>
+            <span class="patient-bell-label">消息</span>
+            <b v-if="patientNotificationStore.total">{{ patientNotificationStore.badgeText }}</b>
           </button>
           <button
             type="button"
@@ -338,7 +577,7 @@ onMounted(() => {
             :aria-expanded="patientMenuOpen"
             aria-controls="patient-mobile-nav"
             :aria-label="patientMenuOpen ? '关闭导航菜单' : '打开导航菜单'"
-            @click="patientMenuOpen ? closePatientMenu() : (patientMenuOpen = true)"
+            @click="togglePatientMobileMenu"
           >
             <span />
             <span />
@@ -361,6 +600,7 @@ onMounted(() => {
             :to="item.path"
             class="patient-mobile-link"
             :class="{ 'is-active': route.path === item.path }"
+            :aria-current="route.path === item.path ? 'page' : undefined"
           >
             <span>{{ item.label }}</span>
             <span aria-hidden="true">→</span>
@@ -426,14 +666,16 @@ onMounted(() => {
 
       <el-scrollbar class="menu-scroll">
         <el-menu
-          :default-active="route.path"
+          ref="staffMenuRef"
+          :default-active="activeStaffMenuPath"
+          :default-openeds="openStaffGroups"
           :collapse="collapsed"
           :collapse-transition="false"
           router
           class="menu"
           @select="staffMenuOpen = false"
         >
-          <el-menu-item v-for="menu in store.menus" :key="menu.path" :index="menu.path">
+          <el-menu-item v-for="menu in dashboardMenus" :key="menu.path" :index="menu.path">
             <span class="menu-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24">
                 <path v-for="path in menuIcon(menu.path)" :key="path" :d="path" />
@@ -449,10 +691,38 @@ onMounted(() => {
               {{ menuBadge(menu.path) }}
             </span>
           </el-menu-item>
-          <el-menu-item v-if="store.user?.roleCode === 'doctor'" index="/doctor/care">
-            <span class="menu-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4h8v4H8zM6 8h12v12H6zM9 13h6M12 10v6" /></svg></span>
-            <template #title>随诊与评价</template>
-          </el-menu-item>
+
+          <el-sub-menu
+            v-for="group in groupedStaffMenus"
+            :key="group.key"
+            :index="group.key"
+            @click.capture="toggleStaffGroupFromClick($event, group.key)"
+          >
+            <template #title>
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path v-for="path in group.icon" :key="path" :d="path" />
+                </svg>
+              </span>
+              <span>{{ group.title }}</span>
+            </template>
+            <el-menu-item v-for="menu in group.menus" :key="menu.path" :index="menu.path">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <path v-for="path in menuIcon(menu.path)" :key="path" :d="path" />
+                </svg>
+              </span>
+              <template #title>{{ menu.title }}</template>
+              <span
+                v-if="menuBadge(menu.path)"
+                class="menu-badge"
+                role="status"
+                :aria-label="menuBadgeLabel(menu.path)"
+              >
+                {{ menuBadge(menu.path) }}
+              </span>
+            </el-menu-item>
+          </el-sub-menu>
         </el-menu>
       </el-scrollbar>
 
@@ -664,7 +934,7 @@ onMounted(() => {
 
 .patient-care-dropdown {
   position: absolute;
-  z-index: 90;
+  z-index: 120;
   top: calc(100% + 8px);
   left: 50%;
   display: grid;
@@ -676,6 +946,26 @@ onMounted(() => {
   border-radius: 12px;
   box-shadow: var(--shadow-lift);
   transform: translateX(-50%);
+}
+
+.patient-care-dropdown::before {
+  position: absolute;
+  top: -10px;
+  right: 0;
+  left: 0;
+  height: 10px;
+  content: "";
+}
+
+.patient-care-enter-active,
+.patient-care-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+
+.patient-care-enter-from,
+.patient-care-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -5px);
 }
 
 .patient-care-link {
@@ -725,12 +1015,45 @@ onMounted(() => {
 
 .patient-bell {
   position: relative;
-  width: 40px;
-  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 10px;
+  color: var(--patient-ink);
   cursor: pointer;
   background: #fff;
   border: 1px solid rgba(11, 61, 145, 0.12);
-  border-radius: 50%;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.patient-bell:hover,
+.patient-bell:focus-visible,
+.patient-bell.is-active {
+  color: var(--patient-teal);
+  background: var(--patient-teal-wash);
+  border-color: var(--patient-teal);
+  outline: none;
+}
+
+.patient-bell svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.patient-bell-label {
+  line-height: 1;
 }
 
 .patient-bell b {
@@ -907,16 +1230,42 @@ onMounted(() => {
 
 @media (max-width: 920px) {
   .patient-header-inner {
+    gap: 10px;
     width: min(100% - 28px, 1320px);
     min-height: 66px;
   }
 
-  .patient-nav,
   .patient-logout {
     display: none;
   }
 
+  .patient-nav {
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: flex-start;
+  }
+
+  .patient-nav > .patient-nav-link:not(.patient-care-trigger),
+  .patient-nav > .patient-profile-link {
+    display: none;
+  }
+
+  .patient-care-trigger {
+    min-height: 42px;
+    padding: 0 9px;
+  }
+
+  .patient-care-dropdown {
+    position: fixed;
+    top: 66px;
+    left: 50%;
+    width: min(260px, calc(100vw - 28px));
+    max-height: calc(100vh - 82px);
+    overflow-y: auto;
+  }
+
   .patient-header-actions {
+    order: 3;
     margin-left: auto;
   }
 
@@ -1014,8 +1363,8 @@ onMounted(() => {
 }
 
 @media (max-width: 520px) {
-  .patient-brand-copy strong {
-    font-size: 14px;
+  .patient-brand-copy {
+    display: none;
   }
 
   .patient-account {
@@ -1032,6 +1381,12 @@ onMounted(() => {
 
   .patient-main {
     padding-top: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .patient-selector {
+    display: none;
   }
 }
 
@@ -1128,6 +1483,33 @@ onMounted(() => {
   background: #e1f0ec;
   box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.08);
   font-weight: 650;
+}
+
+.menu :deep(.el-sub-menu__title) {
+  height: 44px;
+  margin-bottom: 4px;
+  color: var(--ink-secondary);
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 44px;
+}
+
+.menu :deep(.el-sub-menu__title:hover) {
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+}
+
+.menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
+  color: var(--accent);
+  background: #edf5f3;
+  font-weight: 700;
+}
+
+.menu :deep(.el-sub-menu .el-menu-item) {
+  min-width: 0;
+  padding-left: 42px !important;
+  font-size: 13px;
 }
 
 .menu-icon {

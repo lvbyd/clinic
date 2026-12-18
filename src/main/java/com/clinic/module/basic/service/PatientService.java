@@ -5,25 +5,45 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.dto.PatientDTO;
 import com.clinic.module.basic.dto.PatientVO;
 import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.PatientMapper;
+import com.clinic.module.basic.mapper.EmployeeMapper;
+import com.clinic.module.registration.entity.Registration;
+import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.security.LoginUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+
+import java.util.List;
 
 @Service
 public class PatientService {
 
     private final PatientMapper mapper;
+    private final EmployeeMapper employeeMapper;
+    private final RegistrationMapper registrationMapper;
 
-    public PatientService(PatientMapper mapper) {
+    public PatientService(PatientMapper mapper, EmployeeMapper employeeMapper,
+                          RegistrationMapper registrationMapper) {
         this.mapper = mapper;
+        this.employeeMapper = employeeMapper;
+        this.registrationMapper = registrationMapper;
     }
 
-    public IPage<PatientVO> page(long page, long size, String keyword) {
+    public IPage<PatientVO> page(long page, long size, String keyword, LoginUser user) {
         var wrapper = Wrappers.<Patient>lambdaQuery();
+        if (user != null && "doctor".equals(user.getRoleCode())) {
+            List<Long> patientIds = relatedPatientIds(user);
+            if (patientIds.isEmpty()) {
+                wrapper.apply("1 = 0");
+            } else {
+                wrapper.in(Patient::getId, patientIds);
+            }
+        }
         if (StringUtils.hasText(keyword)) {
             wrapper.and(q -> q.like(Patient::getName, keyword)
                     .or().like(Patient::getPhone, keyword)
@@ -33,7 +53,12 @@ public class PatientService {
         return mapper.selectPage(new Page<>(page, size), wrapper).convert(this::toVO);
     }
 
-    public PatientVO get(Long id) {
+    public PatientVO get(Long id, LoginUser user) {
+        if (user != null && "doctor".equals(user.getRoleCode())
+                && !relatedPatientIds(user).contains(id)) {
+            throw new BizException(ErrorCode.FORBIDDEN,
+                    "无权查看该患者档案：仅可查看本人接诊或本科室接诊过的患者");
+        }
         return toVO(require(id));
     }
 
@@ -79,6 +104,25 @@ public class PatientService {
             throw new BizException(ErrorCode.NOT_FOUND, "患者不存在");
         }
         return entity;
+    }
+
+    private List<Long> relatedPatientIds(LoginUser user) {
+        Employee doctor = employeeMapper.selectOne(Wrappers.<Employee>lambdaQuery()
+                .eq(Employee::getUserId, user.getId())
+                .eq(Employee::getEmpType, 1)
+                .last("LIMIT 1"));
+        if (doctor == null) {
+            throw new BizException(ErrorCode.FORBIDDEN, "当前账号未关联医生档案，无权查看患者档案");
+        }
+        var query = Wrappers.<Registration>lambdaQuery();
+        if (doctor.getDeptId() == null) {
+            query.eq(Registration::getDoctorId, doctor.getId());
+        } else {
+            query.and(q -> q.eq(Registration::getDoctorId, doctor.getId())
+                    .or().eq(Registration::getDeptId, doctor.getDeptId()));
+        }
+        return registrationMapper.selectList(query).stream()
+                .map(Registration::getPatientId).distinct().toList();
     }
 
     private void apply(Patient entity, PatientDTO dto) {

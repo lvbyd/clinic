@@ -49,7 +49,7 @@ public class RegistrationController {
     }
 
     @GetMapping("/patients")
-    @PreAuthorize("hasAuthority('reg:add')")
+    @PreAuthorize("hasAnyAuthority('reg:view','reg:add')")
     public Result<List<PatientBriefVO>> searchPatients(@RequestParam String keyword) {
         return Result.ok(service.searchPatients(keyword));
     }
@@ -61,13 +61,13 @@ public class RegistrationController {
     }
 
     @GetMapping("/departments")
-    @PreAuthorize("hasAuthority('reg:add')")
+    @PreAuthorize("hasAnyAuthority('reg:view','reg:add')")
     public Result<List<DeptOptionVO>> departments() {
         return Result.ok(service.departments());
     }
 
     @GetMapping("/schedules")
-    @PreAuthorize("hasAuthority('reg:add')")
+    @PreAuthorize("hasAnyAuthority('reg:view','reg:add')")
     public Result<List<DoctorScheduleVO>> schedules(@RequestParam Long deptId,
                                                     @RequestParam
                                                     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {

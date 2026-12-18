@@ -25,6 +25,9 @@ public record RegistrationVO(
         Integer visitStatus,
         LocalDateTime regTime,
         LocalDateTime cancelTime,
-        String cancelReason
+        String cancelReason,
+        Long followUpOfRegId,
+        String followUpReason,
+        LocalDateTime completedTime
 ) {
 }
