@@ -10,6 +10,7 @@ public final class VisitStatuses {
     public static final int COMPLETED = 4;
     public static final int CANCELLED = 5;
     public static final int REFUNDED = 6;
+    public static final int EXPIRED = 7;
 
     private VisitStatuses() {
     }

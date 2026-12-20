@@ -28,6 +28,8 @@ public record RegistrationVO(
         String cancelReason,
         Long followUpOfRegId,
         String followUpReason,
-        LocalDateTime completedTime
+        LocalDateTime completedTime,
+        LocalDateTime validUntil,
+        Integer rescheduleCount
 ) {
 }

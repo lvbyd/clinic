@@ -3,6 +3,7 @@ package com.clinic.module.patient.service;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
 import com.clinic.module.patient.dto.NotificationUnreadSummaryVO;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,10 +34,13 @@ import java.util.Set;
 public class PatientExperienceService {
     private final JdbcTemplate jdbc;
     private final PatientAccessService access;
+    private final RegistrationLifecycleService registrationLifecycle;
 
-    public PatientExperienceService(JdbcTemplate jdbc, PatientAccessService access) {
+    public PatientExperienceService(JdbcTemplate jdbc, PatientAccessService access,
+                                    RegistrationLifecycleService registrationLifecycle) {
         this.jdbc = jdbc;
         this.access = access;
+        this.registrationLifecycle = registrationLifecycle;
     }
 
     private Long patient(LoginUser user) {
@@ -217,19 +221,24 @@ public class PatientExperienceService {
     // ---------- 到院签到与候诊 ----------
     @Transactional
     public Map<String, Object> checkin(Long registrationId, LoginUser user) {
+        registrationLifecycle.expireDue();
         Long patientId = patient(user);
         Map<String, Object> reg = one("""
                 SELECT r.id,r.patient_id patientId,r.doctor_id doctorId,r.visit_status visitStatus,
-                       r.call_status callStatus,s.work_date workDate
+                       r.call_status callStatus,r.valid_until validUntil,s.work_date workDate
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id
                 WHERE r.id=? AND r.deleted=0
                 """, registrationId);
         if (!Objects.equals(asLong(reg.get("patientId")), patientId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "挂号记录不属于当前就诊人");
         }
-        if (!LocalDate.now().equals(asLocalDate(reg.get("workdate")))
-                && !LocalDate.now().equals(asLocalDate(reg.get("workDate")))) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "仅就诊日当天可以签到");
+        LocalDateTime validUntil = asLocalDateTime(reg.get("validUntil"));
+        if (asInt(reg.get("visitStatus")) == 7
+                || validUntil == null || !validUntil.isAfter(LocalDateTime.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请重新挂号");
+        }
+        if (asInt(reg.get("visitStatus")) != 1) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "当前挂号状态不可签到");
         }
         Integer paid = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM charge
@@ -240,25 +249,25 @@ public class PatientExperienceService {
         }
         boolean missed = asInt(reg.get("callStatus")) == 2;
         Long doctorId = asLong(reg.get("doctorId"));
-        LocalDate workDate = asLocalDate(reg.get("workDate"));
+        LocalDate today = LocalDate.now();
         Integer max = jdbc.queryForObject("""
-                SELECT COALESCE(MAX(r.queue_no),0) FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                WHERE r.doctor_id=? AND s.work_date=? AND r.checkin_time IS NOT NULL
-                """, Integer.class, doctorId, workDate);
+                SELECT COALESCE(MAX(r.queue_no),0) FROM registration r
+                WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.checkin_time IS NOT NULL
+                """, Integer.class, doctorId, today);
         int next = (max == null ? 0 : max) + 1;
         if (missed) {
             Integer waiting = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                    WHERE r.doctor_id=? AND s.work_date=? AND r.checkin_time IS NOT NULL
+                    SELECT COUNT(*) FROM registration r
+                    WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.checkin_time IS NOT NULL
                       AND r.call_status=0 AND r.visit_status IN (1,2)
-                    """, Integer.class, doctorId, workDate);
+                    """, Integer.class, doctorId, today);
             next = Math.min(4, (waiting == null ? 0 : waiting) + 1);
             jdbc.update("""
-                    UPDATE registration r JOIN schedule s ON s.id=r.schedule_id
+                    UPDATE registration r
                     SET r.queue_no=r.queue_no+1
-                    WHERE r.doctor_id=? AND s.work_date=? AND r.queue_no>=? AND r.call_status=0
+                    WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.queue_no>=? AND r.call_status=0
                       AND r.visit_status IN (1,2)
-                    """, doctorId, workDate, next);
+                    """, doctorId, today, next);
         }
         jdbc.update("""
                 UPDATE registration SET checkin_time=NOW(),queue_no=?,call_status=0
@@ -289,16 +298,16 @@ public class PatientExperienceService {
         Integer currentNo = jdbc.queryForObject("""
                 SELECT COALESCE(MAX(queue_no),0) FROM registration
                 WHERE doctor_id=? AND call_status=1 AND checkin_time IS NOT NULL
-                  AND DATE(checkin_time)=?
-                """, Integer.class, reg.get("doctorId"), workDate);
+                  AND DATE(checkin_time)=CURDATE()
+                """, Integer.class, reg.get("doctorId"));
         Integer ahead = 0;
         if (reg.get("queueNo") != null) {
             ahead = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                    WHERE r.doctor_id=? AND s.work_date=? AND r.checkin_time IS NOT NULL
+                    SELECT COUNT(*) FROM registration r
+                    WHERE r.doctor_id=? AND DATE(r.checkin_time)=CURDATE() AND r.checkin_time IS NOT NULL
                       AND r.call_status=0 AND r.visit_status IN (1,2) AND r.queue_no<?
                       AND r.id<>?
-                    """, Integer.class, reg.get("doctorId"), workDate,
+                    """, Integer.class, reg.get("doctorId"),
                     reg.get("queueNo"), registrationId);
         }
         Double average = jdbc.queryForObject("""
@@ -367,7 +376,7 @@ public class PatientExperienceService {
     // ---------- 消息与收藏 ----------
     private static final String NOTIFICATION_CATEGORY_SQL = """
             (CASE
-                WHEN type IN ('VISIT_REMIND','REG_SUCCESS') THEN 'visitReminders'
+                WHEN type IN ('VISIT_REMIND','REG_SUCCESS','REG_RESCHEDULE') THEN 'visitReminders'
                 WHEN type IN ('EXAM_PAY','RX_PAY','RX_PICKUP','REFUND') THEN 'payment'
                 WHEN type = 'EXAM_REPORT' THEN 'report'
                 WHEN type IN ('FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY') THEN 'followUp'
@@ -377,11 +386,15 @@ public class PatientExperienceService {
 
     public Map<String, Object> notifications(LoginUser user, int page, int size,
                                              Boolean unread, String category) {
+        registrationLifecycle.touch();
+        Long selectedPatientId = patient(user);
         int safePage = Math.max(1, page);
         int safeSize = Math.min(50, Math.max(1, size));
-        String where = "user_id=? AND deleted=0" + (Boolean.TRUE.equals(unread) ? " AND is_read=0" : "");
+        String where = "user_id=? AND patient_id=? AND deleted=0"
+                + (Boolean.TRUE.equals(unread) ? " AND is_read=0" : "");
         List<Object> args = new ArrayList<>();
         args.add(user.getId());
+        args.add(selectedPatientId);
         String normalizedCategory = normalizeNotificationCategory(category);
         if (normalizedCategory != null) {
             where += " AND " + NOTIFICATION_CATEGORY_SQL.trim() + "=?";
@@ -406,19 +419,21 @@ public class PatientExperienceService {
     }
 
     public NotificationUnreadSummaryVO notificationSummary(LoginUser user) {
+        registrationLifecycle.touch();
+        Long selectedPatientId = patient(user);
         Map<String, Object> row = jdbc.queryForMap("""
                 SELECT COUNT(*) total,
-                       COALESCE(SUM(CASE WHEN type IN ('VISIT_REMIND','REG_SUCCESS') THEN 1 ELSE 0 END),0) visitReminders,
+                       COALESCE(SUM(CASE WHEN type IN ('VISIT_REMIND','REG_SUCCESS','REG_RESCHEDULE') THEN 1 ELSE 0 END),0) visitReminders,
                        COALESCE(SUM(CASE WHEN type IN ('EXAM_PAY','RX_PAY','RX_PICKUP','REFUND') THEN 1 ELSE 0 END),0) payment,
                        COALESCE(SUM(CASE WHEN type = 'EXAM_REPORT' THEN 1 ELSE 0 END),0) report,
                        COALESCE(SUM(CASE WHEN type IN ('FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY') THEN 1 ELSE 0 END),0) followUp,
                        COALESCE(SUM(CASE WHEN type NOT IN
-                           ('VISIT_REMIND','REG_SUCCESS','EXAM_PAY','RX_PAY','RX_PICKUP','REFUND',
+                           ('VISIT_REMIND','REG_SUCCESS','REG_RESCHEDULE','EXAM_PAY','RX_PAY','RX_PICKUP','REFUND',
                             'EXAM_REPORT','FOLLOW_UP','CONSULT_REPLY','CONSULTATION_REPLY','ONLINE_REPLY')
                            THEN 1 ELSE 0 END),0) systemCount
                 FROM notification
-                WHERE user_id=? AND deleted=0 AND is_read=0
-                """, user.getId());
+                WHERE user_id=? AND patient_id=? AND deleted=0 AND is_read=0
+                """, user.getId(), selectedPatientId);
         return new NotificationUnreadSummaryVO(asLong(row.get("total")),
                 asLong(row.get("visitReminders")), asLong(row.get("payment")),
                 asLong(row.get("report")), asLong(row.get("followUp")),
@@ -426,9 +441,11 @@ public class PatientExperienceService {
     }
 
     public NotificationUnreadSummaryVO read(Long id, LoginUser user) {
+        Long selectedPatientId = patient(user);
         int changed = jdbc.update("""
-                UPDATE notification SET is_read=1 WHERE id=? AND user_id=? AND deleted=0
-                """, id, user.getId());
+                UPDATE notification SET is_read=1
+                WHERE id=? AND user_id=? AND patient_id=? AND deleted=0
+                """, id, user.getId(), selectedPatientId);
         if (changed == 0) {
             throw new BizException(ErrorCode.FORBIDDEN, "消息不存在或不属于当前账号");
         }
@@ -436,7 +453,11 @@ public class PatientExperienceService {
     }
 
     public NotificationUnreadSummaryVO readAll(LoginUser user) {
-        jdbc.update("UPDATE notification SET is_read=1 WHERE user_id=? AND is_read=0 AND deleted=0", user.getId());
+        Long selectedPatientId = patient(user);
+        jdbc.update("""
+                UPDATE notification SET is_read=1
+                WHERE user_id=? AND patient_id=? AND is_read=0 AND deleted=0
+                """, user.getId(), selectedPatientId);
         return notificationSummary(user);
     }
 
@@ -456,12 +477,43 @@ public class PatientExperienceService {
 
     public void publish(Long accountUserId, Long patientId, String type, String title,
                         String content, String link, Long businessId) {
-        if (accountUserId == null) return;
+        Long recipientId = resolveNotificationAccount(accountUserId, patientId);
+        if (recipientId == null) return;
+        String dedupeKey = businessId == null ? null
+                : ("VISIT_REMIND".equals(type)
+                    ? type + ":" + LocalDate.now() + ":" + businessId
+                    : type + ":" + businessId);
         jdbc.update("""
                 INSERT IGNORE INTO notification
-                (user_id,patient_id,type,title,content,link_path,business_id,create_time)
-                VALUES (?,?,?,?,?,?,?,NOW())
-                """, accountUserId, patientId, type, title, content, link, businessId);
+                (user_id,patient_id,type,title,content,link_path,business_id,dedupe_key,create_time)
+                VALUES (?,?,?,?,?,?,?,?,NOW())
+                """, recipientId, patientId, type, title, content, link, businessId, dedupeKey);
+    }
+
+    public void publishReschedule(Long accountUserId, Long patientId, Long registrationId,
+                                  int rescheduleCount, String content) {
+        Long recipientId = resolveNotificationAccount(accountUserId, patientId);
+        if (recipientId == null) return;
+        jdbc.update("""
+                INSERT IGNORE INTO notification
+                (user_id,patient_id,type,title,content,link_path,business_id,dedupe_key,create_time,deleted)
+                VALUES (?,?,'REG_RESCHEDULE','挂号改期成功',?,'/patient/appointments',?,?,NOW(),0)
+                """, recipientId, patientId, content, registrationId,
+                "REG_RESCHEDULE:" + registrationId + ":" + rescheduleCount);
+    }
+
+    private Long resolveNotificationAccount(Long accountUserId, Long patientId) {
+        if (accountUserId != null) return accountUserId;
+        if (patientId == null) return null;
+        List<Long> own = jdbc.query("SELECT user_id FROM patient WHERE id=? AND user_id IS NOT NULL AND deleted=0",
+                (rs, rowNum) -> rs.getLong(1), patientId);
+        if (!own.isEmpty()) return own.get(0);
+        List<Long> managed = jdbc.query("""
+                SELECT account_user_id FROM patient_family
+                WHERE patient_id=? AND deleted=0
+                ORDER BY is_default DESC,update_time DESC,id DESC LIMIT 1
+                """, (rs, rowNum) -> rs.getLong(1), patientId);
+        return managed.isEmpty() ? null : managed.get(0);
     }
 
     public List<Map<String, Object>> favorites(LoginUser user) {
@@ -851,7 +903,7 @@ public class PatientExperienceService {
                     FROM exam_item i WHERE i.id=?
                     """, orderId, item.get("id"));
         }
-        publish(user.getId(), patientId, "SYSTEM", "自助检查单已创建",
+        publish(user.getId(), patientId, "EXAM_PAY", "自助检查单待缴费",
                 "检查单 " + orderNo + " 已创建，请完成缴费。", "/patient/prescriptions", orderId);
         return orderId;
     }
@@ -952,10 +1004,16 @@ public class PatientExperienceService {
 
     public void doctorReply(Long id, Map<String, Object> dto, LoginUser user) {
         Long doctorId = currentDoctor(user);
-        one("SELECT id FROM online_consultation WHERE id=? AND doctor_id=?", id, doctorId);
+        Map<String, Object> consult = one(
+                "SELECT id,patient_id patientId FROM online_consultation WHERE id=? AND doctor_id=?", id, doctorId);
+        String content = required(dto.get("content"), "回复").trim();
         jdbc.update("INSERT INTO consultation_message(consultation_id,sender_type,content) VALUES (?,'医生',?)",
-                id, required(dto.get("content"), "回复").trim());
+                id, content);
+        Long messageId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         jdbc.update("UPDATE online_consultation SET status='已回复',last_message_time=NOW() WHERE id=?", id);
+        publish(null, asLong(consult.get("patientId")), "CONSULT_REPLY", "医生回复了在线复诊",
+                "医生已回复您的在线复诊咨询：" + (content.length() > 120 ? content.substring(0, 120) + "…" : content),
+                "/patient/consultation?consultationId=" + id, messageId);
     }
 
     @Transactional
@@ -1000,8 +1058,9 @@ public class PatientExperienceService {
         String regNo = "CR" + id + System.currentTimeMillis();
         jdbc.update("""
                 INSERT INTO registration(reg_no,patient_id,doctor_id,dept_id,schedule_id,reg_fee,source,visit_status,
-                    active_flag,reg_time,operator_id,create_time,deleted)
-                VALUES (?,?,?,?,?,0,3,2,1,NOW(),?,NOW(),0)
+                    active_flag,reg_time,valid_until,reschedule_count,operator_id,create_time,deleted)
+                VALUES (?,?,?,?,?,0,3,2,1,NOW(),
+                    TIMESTAMP(DATE_ADD(CURDATE(),INTERVAL 6 DAY),'23:59:59'),0,?,NOW(),0)
                 """, regNo, consult.get("patientId"), doctorId, doctor.get("deptId"), scheduleId, user.getId());
         Long regId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         jdbc.update("""

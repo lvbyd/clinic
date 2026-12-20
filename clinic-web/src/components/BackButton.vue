@@ -15,6 +15,12 @@ const router = useRouter()
 const fallbackPath = computed(() => route.meta.parent || '')
 
 function goBack() {
+  const returnTo = typeof route.query.from === 'string' ? route.query.from : ''
+  if (route.meta.restoreQuery && returnTo
+    && (returnTo.startsWith('/clinic/patients/') || returnTo.startsWith('/patient/records'))) {
+    router.push(returnTo)
+    return
+  }
   const historyBack = window.history.state?.back
   if (typeof historyBack === 'string' && historyBack) {
     router.back()

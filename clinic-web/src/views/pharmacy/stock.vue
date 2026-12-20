@@ -1,9 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { pharmacyApi } from '../../api/pharmacy'
 
+const route = useRoute()
 const tableRef = ref()
 const activeRisk = ref('')
 const summary = ref({ lowStock: 0, nearExpiry: 0, expired: 0 })
@@ -166,6 +168,7 @@ onMounted(loadSummary)
     <TablePage
       ref="tableRef"
       :fetch="fetchData"
+      :initial-query="{ warnOnly: route.query.warnOnly === '1' ? true : undefined }"
       :show-status="false"
       keyword-placeholder="药品名称 / 编码"
       :empty-title="emptyTitle"

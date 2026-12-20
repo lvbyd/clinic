@@ -31,6 +31,7 @@ import com.clinic.module.clinic.support.VisitDoctorGuard;
 import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.security.LoginUser;
@@ -76,7 +77,7 @@ public class ClinicService {
     private final AuditLogService auditLogService;
     private final VisitDoctorGuard doctorGuard;
     private final VisitCompletionLogMapper completionLogMapper;
-    private final ReportReminderService reportReminderService;
+    private final RegistrationLifecycleService registrationLifecycle;
 
     public ClinicService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                          RegistrationMapper registrationMapper, PatientMapper patientMapper,
@@ -85,7 +86,7 @@ public class ClinicService {
                          MedicalRecordMapper recordMapper, MedicalRecordService recordService,
                          PatientExperienceService experienceService, AuditLogService auditLogService,
                          VisitDoctorGuard doctorGuard, VisitCompletionLogMapper completionLogMapper,
-                         ReportReminderService reportReminderService) {
+                         RegistrationLifecycleService registrationLifecycle) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.registrationMapper = registrationMapper;
@@ -100,7 +101,7 @@ public class ClinicService {
         this.auditLogService = auditLogService;
         this.doctorGuard = doctorGuard;
         this.completionLogMapper = completionLogMapper;
-        this.reportReminderService = reportReminderService;
+        this.registrationLifecycle = registrationLifecycle;
     }
 
     public IPage<QueueVO> queue(long page, long size, Integer visitStatus, Long deptId,
@@ -153,7 +154,6 @@ public class ClinicService {
     @Transactional
     public VisitVO visit(Long regId, LoginUser user) {
         Registration reg = requireReg(regId);
-        reportReminderService.markReviewedForOwner(reg, user);
         QueueVO queue = toQueueVO(reg, patientMapper.selectById(reg.getPatientId()),
                 employeeMapper.selectById(reg.getDoctorId()),
                 departmentMapper.selectById(reg.getDeptId()),
@@ -182,6 +182,7 @@ public class ClinicService {
 
     @Transactional
     public void start(Long regId, LoginUser user) {
+        registrationLifecycle.expireDue();
         Registration reg = requireReg(regId);
         doctorGuard.requireAssignedDoctor(reg, user);
         if (VisitStatuses.isInProgress(reg.getVisitStatus())) {
@@ -197,6 +198,19 @@ public class ClinicService {
         if (!Integer.valueOf(VisitStatuses.WAITING).equals(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "该挂号当前不是待接诊状态，无法开始接诊");
         }
+        if (RegistrationLifecycleService.isExpired(reg, LocalDateTime.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请重新挂号");
+        }
+        Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
+        LocalDate today = LocalDate.now();
+        if (schedule != null && schedule.getWorkDate() != null
+                && schedule.getWorkDate().isAfter(today) && reg.getCheckinTime() == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "尚未到号源日期且未签到，暂不能提前接诊");
+        }
+        if (schedule != null && schedule.getWorkDate() != null
+                && schedule.getWorkDate().isBefore(today) && reg.getCheckinTime() == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该挂号已爽约，请从“爽约未到”名单补接诊");
+        }
         var update = Wrappers.<Registration>lambdaUpdate()
                 .eq(Registration::getId, regId)
                 .eq(Registration::getVisitStatus, 1)
@@ -207,9 +221,62 @@ public class ClinicService {
         recordService.ensureDraft(regId, user);
     }
 
+    /**
+     * 有效期内爽约患者直接到院时，医生从爽约名单一步完成签到和开始接诊。
+     */
+    @Transactional
+    public void supplementStart(Long regId, LoginUser user) {
+        registrationLifecycle.expireDue();
+        Registration reg = registrationMapper.selectByIdForUpdate(regId);
+        if (reg == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号记录不存在");
+        }
+        doctorGuard.requireAssignedDoctor(reg, user);
+        Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
+        if (schedule == null || schedule.getWorkDate() == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "原挂号号源不存在");
+        }
+        if (Integer.valueOf(VisitStatuses.EXPIRED).equals(reg.getVisitStatus())
+                || RegistrationLifecycleService.isExpired(reg, LocalDateTime.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请引导患者重新挂号");
+        }
+        if (Integer.valueOf(VisitStatuses.IN_PROGRESS).equals(reg.getVisitStatus())
+                && reg.getCheckinTime() != null && schedule.getWorkDate().isBefore(LocalDate.now())) {
+            recordService.ensureDraft(regId, user);
+            return;
+        }
+        if (!Integer.valueOf(VisitStatuses.WAITING).equals(reg.getVisitStatus())
+                || reg.getCheckinTime() != null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该挂号当前不在爽约待处理状态");
+        }
+        if (!schedule.getWorkDate().isBefore(LocalDate.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有原号源日期已过的爽约挂号可补接诊");
+        }
+        int changed = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                .eq(Registration::getId, regId)
+                .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                .isNull(Registration::getCheckinTime)
+                .gt(Registration::getValidUntil, LocalDateTime.now())
+                .set(Registration::getVisitStatus, VisitStatuses.IN_PROGRESS)
+                .set(Registration::getCheckinTime, LocalDateTime.now())
+                .set(Registration::getCallStatus, 0)
+                .set(Registration::getQueueNo, null));
+        if (changed == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变化，请刷新后重试");
+        }
+        recordService.ensureDraft(regId, user);
+        auditLogService.record("CLINIC", "SUPPLEMENT_START", "REGISTRATION", regId,
+                reg.getRegNo(), user.getId(),
+                "医生为爽约患者补接诊；原号源日期：" + schedule.getWorkDate()
+                        + "；挂号号：" + reg.getRegNo(),
+                "状态=爽约未到；未签到",
+                "状态=接诊中；已补签到；原号源日期=" + schedule.getWorkDate());
+    }
+
     @Transactional
     public Long prescribe(PrescriptionDTO dto, LoginUser user) {
-        Registration reg = requireReg(dto.regId());
+        Registration reg = registrationMapper.selectByIdForUpdate(dto.regId());
+        if (reg == null) throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在");
         doctorGuard.requireAssignedDoctor(reg, user);
         if (Integer.valueOf(VisitStatuses.WAITING).equals(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "请先开始接诊再开方");
@@ -272,13 +339,17 @@ public class ClinicService {
         }
         pres.setRecordId(record == null ? null : record.getId());
         pres.setDiagnosis(dto.diagnosis());
-        pres.setAdvice(dto.advice());
+        String effectiveAdvice = StringUtils.hasText(dto.advice())
+                ? dto.advice() : (record == null ? null : record.getAdvice());
+        pres.setAdvice(effectiveAdvice);
         pres.setTotalAmount(total.setScale(2, RoundingMode.HALF_UP));
         pres.setStatus(1);
         presMapper.insert(pres);
         if (record != null) {
             record.setDiagnosis(dto.diagnosis());
-            record.setAdvice(dto.advice());
+            if (StringUtils.hasText(dto.advice())) {
+                record.setAdvice(dto.advice());
+            }
             recordMapper.updateById(record);
         }
 
@@ -303,11 +374,15 @@ public class ClinicService {
         return pres.getId();
     }
 
-    public PrescriptionVO prescription(Long id) {
+    public PrescriptionVO prescription(Long id, LoginUser user) {
         Prescription pres = presMapper.selectById(id);
         if (pres == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "处方不存在");
         }
+        if (user == null || "examiner".equals(user.getRoleCode())) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权查看该处方：检验师仅可查看本科室检查单");
+        }
+        recordService.requirePatientAccess(user, pres.getPatientId());
         return load(List.of(pres)).get(0);
     }
 
@@ -414,7 +489,11 @@ public class ClinicService {
                 schedule == null ? null : schedule.getWorkDate(),
                 schedule == null ? null : schedule.getTimeSlot(),
                 VisitStatuses.canonical(reg.getVisitStatus()), reg.getRegTime(),
-                doctorGuard.isAssignedDoctor(reg, user));
+                doctorGuard.isAssignedDoctor(reg, user),
+                reg.getValidUntil(), reg.getCheckinTime(), reg.getCompletedTime(),
+                reg.getRescheduleCount() == null ? 0 : reg.getRescheduleCount(),
+                RegistrationLifecycleService.remainingDays(reg.getValidUntil(), LocalDate.now()),
+                false, false, false, null, null, 0, 0, "NONE", 0);
     }
 
     private PrescriptionVO toVO(Prescription pres, Patient patient, Employee doctor,
@@ -428,6 +507,6 @@ public class ClinicService {
                 patient == null ? null : patient.getName(),
                 doctor == null ? null : doctor.getName(),
                 pres.getDiagnosis(), pres.getAdvice(), pres.getTotalAmount(),
-                pres.getStatus(), pres.getCreateTime(), itemVOs);
+                pres.getStatus(), pres.getCreateTime(), itemVOs, null, null, null);
     }
 }

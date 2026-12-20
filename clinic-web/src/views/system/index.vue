@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { systemApi } from '../../api/system'
@@ -15,6 +15,14 @@ const permissionDialog = ref(false)
 const permissionSaving = ref(false)
 const permissionRole = ref(null)
 const permissionTreeRef = ref()
+const ADMIN_FORBIDDEN_PERMISSIONS = new Set([
+  'menu:clinic', 'menu:exam', 'menu:dispense', 'menu:stock', 'menu:charge',
+  'clinic:view', 'clinic:prescribe', 'reg:add', 'reg:cancel',
+  'exam:view', 'exam:order', 'exam:execute', 'exam:report',
+  'pharmacy:view', 'pharmacy:dispense', 'stock:view', 'stock:edit', 'dispense:trace',
+  'charge:view', 'charge:add', 'charge:refund', 'payment:view',
+  'record:edit', 'patient:manage', 'patient:self'
+])
 const roleDialog = ref(false)
 const roleTarget = ref(null)
 const roleValue = ref(null)
@@ -53,8 +61,15 @@ const ROLE_TAG_TYPE = {
   doctor: 'primary',
   pharmacist: 'success',
   cashier: 'warning',
+  registrar: 'warning',
   patient: 'info'
 }
+
+const permissionTreeData = computed(() => (permissionList.value || []).map(permission => ({
+  ...permission,
+  disabled: permissionRole.value?.roleCode === 'admin'
+    && ADMIN_FORBIDDEN_PERMISSIONS.has(permission.permCode)
+})))
 
 function fetchUsers(params) {
   return systemApi.userPage(params)
@@ -76,8 +91,14 @@ async function loadRoles() {
 async function openPermissions(role) {
   permissionRole.value = role
   const ids = await systemApi.rolePermissionIds(role.id)
+  const allowedIds = role.roleCode === 'admin'
+    ? ids.filter(id => {
+      const permission = permissionList.value.find(item => item.id === id)
+      return permission && !ADMIN_FORBIDDEN_PERMISSIONS.has(permission.permCode)
+    })
+    : ids
   permissionDialog.value = true
-  setTimeout(() => permissionTreeRef.value?.setCheckedKeys(ids || []), 0)
+  setTimeout(() => permissionTreeRef.value?.setCheckedKeys(allowedIds || []), 0)
 }
 
 async function savePermissions() {
@@ -282,6 +303,15 @@ onMounted(loadRoles)
   </el-tabs>
 
   <el-dialog v-model="pwdDialogVisible" title="修改账号密码" width="440px">
+    <el-alert
+      v-if="pwdTarget && pwdTarget.id !== userStore.user?.id"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="正在重置他人密码"
+      description="该操作会在操作审计中以“高风险：管理员重置他人密码”醒目标记，不会记录密码明文。"
+      style="margin-bottom: 12px"
+    />
     <el-form ref="pwdFormRef" :model="pwdForm" :rules="pwdRules" label-width="90px">
       <el-form-item label="目标账号">
         <span>{{ pwdTarget?.username }}（{{ pwdTarget?.realName || '-' }}）</span>
@@ -312,10 +342,12 @@ onMounted(loadRoles)
 
   <el-dialog v-model="permissionDialog" :title="`配置权限 · ${permissionRole?.roleName || ''}`" width="620px">
     <el-alert v-if="permissionRole?.roleCode === 'admin'" type="warning" :closable="false"
-      title="管理员角色必须保留“系统管理”菜单、查看和编辑权限。" style="margin-bottom:12px" />
+      title="管理员是运营与只读治理角色"
+      description="必须保留系统管理菜单与编辑权限；临床接诊、检查执行、药房发药、收费退费、病历编辑和患者写权限已禁用，不能重新授予。"
+      style="margin-bottom:12px" />
     <el-tree
       ref="permissionTreeRef"
-      :data="permissionList"
+      :data="permissionTreeData"
       node-key="id"
       show-checkbox
       default-expand-all

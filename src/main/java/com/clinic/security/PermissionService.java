@@ -39,6 +39,17 @@ public class PermissionService {
             "hospital:edit", "exam:view", "exam:order", "exam:execute", "exam:report",
             "record:view", "record:edit", "patient:manage");
 
+    /**
+     * 管理员是运营与只读治理角色，不能通过系统管理页重新获得临床、发药、收费或患者写权限。
+     */
+    public static final List<String> ADMIN_FORBIDDEN_PERMISSIONS = List.of(
+            "menu:clinic", "menu:exam", "menu:dispense", "menu:stock", "menu:charge",
+            "clinic:view", "clinic:prescribe", "reg:add", "reg:cancel",
+            "exam:view", "exam:order", "exam:execute", "exam:report",
+            "pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit", "dispense:trace",
+            "charge:view", "charge:add", "charge:refund", "payment:view",
+            "record:edit", "patient:manage", "patient:self");
+
     private static final Map<String, List<String>> LEGACY_PERMISSIONS = Map.of(
             ROLE_ADMIN, List.of("basic:view", "basic:add", "basic:edit", "basic:delete",
                     "schedule:view", "schedule:add", "schedule:edit", "schedule:delete",

@@ -10,6 +10,8 @@ import com.clinic.module.exam.entity.ExamOrder;
 import com.clinic.module.exam.mapper.ExamOrderMapper;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.record.entity.MedicalRecord;
+import com.clinic.module.record.mapper.MedicalRecordMapper;
 import com.clinic.security.LoginUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,13 +28,16 @@ public class ReportReminderService {
     private final ExamOrderMapper examOrderMapper;
     private final PatientMapper patientMapper;
     private final VisitDoctorGuard doctorGuard;
+    private final MedicalRecordMapper recordMapper;
 
     public ReportReminderService(RegistrationMapper registrationMapper, ExamOrderMapper examOrderMapper,
-                                 PatientMapper patientMapper, VisitDoctorGuard doctorGuard) {
+                                 PatientMapper patientMapper, VisitDoctorGuard doctorGuard,
+                                 MedicalRecordMapper recordMapper) {
         this.registrationMapper = registrationMapper;
         this.examOrderMapper = examOrderMapper;
         this.patientMapper = patientMapper;
         this.doctorGuard = doctorGuard;
+        this.recordMapper = recordMapper;
     }
 
     public List<ReportReminderVO> list(LoginUser user) {
@@ -43,8 +48,8 @@ public class ReportReminderService {
         List<Registration> completed = registrationMapper.selectList(Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getDoctorId, doctorId)
                 .eq(Registration::getVisitStatus, VisitStatuses.COMPLETED)
-                .orderByDesc(Registration::getCompletedTime)
-                .last("LIMIT 100"));
+                .isNotNull(Registration::getCompletedTime)
+                .orderByDesc(Registration::getCompletedTime));
         if (completed.isEmpty()) {
             return List.of();
         }
@@ -58,13 +63,26 @@ public class ReportReminderService {
         if (orders.isEmpty()) {
             return List.of();
         }
+        orders = orders.stream().filter(order -> {
+            Registration reg = regs.get(order.getRegId());
+            return reg != null && reg.getCompletedTime() != null && order.getReportedTime() != null
+                    && order.getReportedTime().isAfter(reg.getCompletedTime());
+        }).toList();
+        if (orders.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, MedicalRecord> records = recordMapper.selectList(Wrappers.<MedicalRecord>lambdaQuery()
+                        .in(MedicalRecord::getRegId, orders.stream().map(ExamOrder::getRegId).distinct().toList())
+                        .eq(MedicalRecord::getStatus, 2))
+                .stream().collect(Collectors.toMap(MedicalRecord::getRegId, Function.identity(), (a, b) -> a));
         Map<Long, Patient> patients = patientMapper.selectBatchIds(completed.stream()
                         .map(Registration::getPatientId).distinct().toList()).stream()
                 .collect(Collectors.toMap(Patient::getId, Function.identity()));
         return orders.stream().map(order -> {
             Registration reg = regs.get(order.getRegId());
             Patient patient = patients.get(reg.getPatientId());
-            return new ReportReminderVO(reg.getId(), reg.getRegNo(), reg.getPatientId(),
+            MedicalRecord record = records.get(reg.getId());
+            return new ReportReminderVO(reg.getId(), reg.getRegNo(), record == null ? null : record.getId(), reg.getPatientId(),
                     patient == null ? null : patient.getName(), order.getId(), order.getOrderNo(),
                     order.getReportedTime());
         }).toList();

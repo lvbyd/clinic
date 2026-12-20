@@ -19,6 +19,7 @@ import com.clinic.module.clinic.support.VisitDoctorGuard;
 import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
@@ -70,7 +71,9 @@ public class FollowUpService {
     public FollowUpOptionsVO options(Long originalRegId, LoginUser user) {
         Registration original = requireRegistration(originalRegId);
         doctorGuard.requireAssignedDoctor(original, user);
+        requireArrangeableOriginal(original);
         Registration existing = existingFollowUp(originalRegId);
+        Schedule existingSchedule = existing == null ? null : scheduleMapper.selectById(existing.getScheduleId());
         LocalDate today = LocalDate.now();
         List<Schedule> schedules = scheduleMapper.selectList(Wrappers.<Schedule>lambdaQuery()
                 .eq(Schedule::getDoctorId, original.getDoctorId())
@@ -93,13 +96,18 @@ public class FollowUpService {
         return new FollowUpOptionsVO(original.getId(), original.getRegNo(), original.getDoctorId(),
                 doctor == null ? null : doctor.getName(),
                 department == null ? null : department.getDeptName(), dates, slots,
-                existing == null ? null : existing.getId());
+                existing == null ? null : existing.getId(),
+                existing == null ? null : existing.getRegNo(),
+                existingSchedule == null ? null : existingSchedule.getWorkDate(),
+                existingSchedule == null ? null : existingSchedule.getTimeSlot(),
+                existing == null ? null : existing.getFollowUpReason());
     }
 
     @Transactional
     public FollowUpResultVO arrange(Long originalRegId, ArrangeFollowUpDTO dto, LoginUser user) {
         Registration original = requireRegistration(originalRegId);
         doctorGuard.requireAssignedDoctor(original, user);
+        requireArrangeableOriginal(original);
         Registration existing = existingFollowUp(originalRegId);
         if (existing != null) {
             return toResult(existing, original, true);
@@ -138,6 +146,8 @@ public class FollowUpService {
         created.setFollowUpReason(reason);
         created.setActiveFlag(1);
         created.setRegTime(LocalDateTime.now());
+        created.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+        created.setRescheduleCount(0);
         created.setOperatorId(user.getId());
         registrationMapper.insert(created);
         chargeService.createRegistrationCharge(created);
@@ -179,7 +189,19 @@ public class FollowUpService {
 
     private Registration existingFollowUp(Long originalRegId) {
         return registrationMapper.selectOne(Wrappers.<Registration>lambdaQuery()
-                .eq(Registration::getFollowUpOfRegId, originalRegId).last("LIMIT 1"));
+                .eq(Registration::getFollowUpOfRegId, originalRegId)
+                .in(Registration::getVisitStatus, 1, 2, 4)
+                .eq(Registration::getActiveFlag, 1)
+                .orderByDesc(Registration::getId).last("LIMIT 1"));
+    }
+
+    private void requireArrangeableOriginal(Registration original) {
+        Integer status = original.getVisitStatus();
+        if (!(Integer.valueOf(2).equals(status) || Integer.valueOf(3).equals(status)
+                || Integer.valueOf(8).equals(status) || Integer.valueOf(4).equals(status))) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "只有接诊中或已完成的原挂号可以安排复诊，待接诊、已退号或已退费挂号不可安排");
+        }
     }
 
     private Registration requireRegistration(Long regId) {

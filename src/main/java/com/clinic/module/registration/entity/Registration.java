@@ -40,6 +40,10 @@ public class Registration {
 
     private LocalDateTime completedTime;
 
+    private LocalDateTime validUntil;
+
+    private Integer rescheduleCount;
+
     private Long completedBy;
 
     private Integer activeFlag;
@@ -51,6 +55,14 @@ public class Registration {
     private String cancelReason;
 
     private Long operatorId;
+
+    private LocalDateTime checkinTime;
+
+    private Integer queueNo;
+
+    private Integer callStatus;
+
+    private LocalDateTime callTime;
 
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;

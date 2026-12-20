@@ -15,6 +15,9 @@ public record PrescriptionVO(
         BigDecimal totalAmount,
         Integer status,
         LocalDateTime createTime,
-        List<PrescriptionItemVO> items
+        List<PrescriptionItemVO> items,
+        LocalDateTime paidTime,
+        LocalDateTime dispensedTime,
+        String regNo
 ) {
 }

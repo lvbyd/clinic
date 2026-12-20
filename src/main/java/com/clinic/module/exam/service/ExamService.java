@@ -20,6 +20,7 @@ import com.clinic.module.exam.mapper.ExamOrderMapper;
 import com.clinic.module.payment.service.PaymentService;
 import com.clinic.module.record.entity.MedicalRecord;
 import com.clinic.module.record.mapper.MedicalRecordMapper;
+import com.clinic.module.record.service.MedicalRecordArchiveService;
 import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
@@ -58,13 +59,15 @@ public class ExamService {
     private final EmployeeMapper employeeMapper;
     private final PatientExperienceService experienceService;
     private final VisitDoctorGuard doctorGuard;
+    private final MedicalRecordArchiveService archiveService;
 
     public ExamService(ExamItemMapper itemMapper, ExamOrderMapper orderMapper,
                        ExamOrderItemMapper orderItemMapper, MedicalRecordMapper recordMapper,
                        RegistrationMapper registrationMapper, ChargeMapper chargeMapper,
                        PaymentService paymentService, AuditLogService auditLogService,
                        PatientMapper patientMapper, EmployeeMapper employeeMapper,
-                       PatientExperienceService experienceService, VisitDoctorGuard doctorGuard) {
+                       PatientExperienceService experienceService, VisitDoctorGuard doctorGuard,
+                       MedicalRecordArchiveService archiveService) {
         this.itemMapper = itemMapper; this.orderMapper = orderMapper; this.orderItemMapper = orderItemMapper;
         this.recordMapper = recordMapper; this.registrationMapper = registrationMapper;
         this.chargeMapper = chargeMapper; this.paymentService = paymentService; this.auditLogService = auditLogService;
@@ -72,11 +75,12 @@ public class ExamService {
         this.employeeMapper = employeeMapper;
         this.experienceService = experienceService;
         this.doctorGuard = doctorGuard;
+        this.archiveService = archiveService;
     }
 
     @Transactional
     public ExamOrderVO create(CreateExamOrderDTO dto, LoginUser user) {
-        Registration reg = registrationMapper.selectById(dto.regId());
+        Registration reg = registrationMapper.selectByIdForUpdate(dto.regId());
         if (reg == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在");
         }
@@ -108,7 +112,7 @@ public class ExamService {
             Patient p = patientMapper.selectById(reg.getPatientId());
             if (p != null) experienceService.publish(p.getUserId(), p.getId(), "EXAM_PAY",
                     "检查单待缴费", items.stream().map(ExamItem::getItemName).collect(Collectors.joining("、"))
-                            + "，合计 ¥" + total, "/patient/exams", order.getId());
+                            + "，合计 ¥" + total, "/patient/prescriptions", order.getId());
         } catch (RuntimeException ignored) {
             // 消息写入失败不回滚开单主流程
         }
@@ -198,7 +202,40 @@ public class ExamService {
     }
 
     public List<ExamOrderVO> queue(Integer status) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(status != null, ExamOrder::getStatus, status).orderByAsc(ExamOrder::getOrderedTime)); }
-    public List<ExamOrderVO> byRegistration(Long regId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getRegId, regId).orderByDesc(ExamOrder::getId)); }
+    public List<ExamOrderVO> byRegistration(Long regId, LoginUser user) {
+        Registration registration = registrationMapper.selectById(regId);
+        if (registration == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在");
+        }
+        List<ExamOrderVO> rows = list(Wrappers.<ExamOrder>lambdaQuery()
+                .eq(ExamOrder::getRegId, regId).orderByDesc(ExamOrder::getId));
+        if (user != null && "examiner".equals(user.getRoleCode())) {
+            Employee examiner = employeeMapper.selectOne(Wrappers.<Employee>lambdaQuery()
+                    .eq(Employee::getUserId, user.getId())
+                    .last("LIMIT 1"));
+            if (examiner == null || examiner.getDeptId() == null) {
+                throw new BizException(ErrorCode.FORBIDDEN, "当前检验师账号未关联检查科室");
+            }
+            if (rows.isEmpty()) return List.of();
+            List<Long> ownItemIds = itemMapper.selectList(Wrappers.<ExamItem>lambdaQuery()
+                            .eq(ExamItem::getDeptId, examiner.getDeptId()))
+                    .stream().map(ExamItem::getId).toList();
+            List<ExamOrderVO> visible = rows.stream().map(order -> {
+                List<ExamOrderItem> ownItems = order.items().stream()
+                        .filter(item -> ownItemIds.contains(item.getItemId())).toList();
+                return ownItems.isEmpty() ? null : new ExamOrderVO(order.order(), ownItems,
+                        order.patientName(), order.patientGender(), order.patientAge(),
+                        order.doctorName(), order.fastingRequired());
+            }).filter(java.util.Objects::nonNull).toList();
+            if (visible.isEmpty()) {
+                throw new BizException(ErrorCode.FORBIDDEN,
+                        "无权查看该挂号的检查单：检验师仅可查看本科室检查项目");
+            }
+            return visible;
+        }
+        archiveService.requirePatientAccess(user, registration.getPatientId());
+        return rows;
+    }
     public List<ExamOrderVO> byPatient(Long patientId) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(ExamOrder::getPatientId, patientId).orderByDesc(ExamOrder::getId)); }
     public List<ExamOrderVO> myOrders(LoginUser user) {
         Long selectedId = com.clinic.module.patient.support.PatientContext.get();

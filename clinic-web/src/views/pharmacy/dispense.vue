@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { pharmacyApi } from '../../api/pharmacy'
 import pharmacyPhoto from '../../assets/illustrations/pharmacy.webp'
 import { useStaffBadgesStore } from '../../store/staffBadges'
 
+const route = useRoute()
 const tableRef = ref()
 const drawerVisible = ref(false)
 const detail = ref(null)
@@ -107,6 +109,7 @@ onBeforeUnmount(() => {
   <TablePage
     ref="tableRef"
     :fetch="fetchData"
+    :initial-query="{ status: Number(route.query.status) || undefined }"
     :show-status="false"
     keyword-placeholder="处方号 / 患者姓名"
     empty-title="暂无待发药处方"

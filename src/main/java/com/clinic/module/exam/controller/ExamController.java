@@ -36,8 +36,11 @@ public class ExamController {
         service.recordBatch(id, dto.items(), user);
         return Result.ok();
     }
-    @GetMapping("/registration/{regId}") @PreAuthorize("hasAuthority('exam:view')")
-    public Result<List<ExamOrderVO>> byReg(@PathVariable Long regId){return Result.ok(service.byRegistration(regId));}
+    @GetMapping("/registration/{regId}") @PreAuthorize("hasAnyAuthority('exam:view','record:view','patient:self')")
+    public Result<List<ExamOrderVO>> byReg(@PathVariable Long regId,
+                                           @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.byRegistration(regId, user));
+    }
     @GetMapping("/patient/mine") @PreAuthorize("hasAuthority('patient:self')")
     public Result<List<ExamOrderVO>> mine(@AuthenticationPrincipal LoginUser user){return Result.ok(service.myOrders(user));}
 }

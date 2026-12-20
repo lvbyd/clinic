@@ -21,6 +21,20 @@ public record QueueVO(
         String timeSlot,
         Integer visitStatus,
         LocalDateTime regTime,
-        boolean canManage
+        boolean canManage,
+        LocalDateTime validUntil,
+        LocalDateTime checkinTime,
+        LocalDateTime completedTime,
+        Integer rescheduleCount,
+        Integer remainingDays,
+        boolean feePaid,
+        boolean canStart,
+        boolean canSupplement,
+        Long recordId,
+        String diagnosisSummary,
+        Integer examinationCount,
+        Integer prescriptionCount,
+        String reportStatus,
+        Integer readyReportCount
 ) {
 }

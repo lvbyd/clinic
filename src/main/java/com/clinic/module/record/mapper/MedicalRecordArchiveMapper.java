@@ -42,7 +42,7 @@ public interface MedicalRecordArchiveMapper {
             JOIN patient p ON p.id = m.patient_id AND p.deleted = 0
             LEFT JOIN schedule s ON s.id = r.schedule_id AND s.deleted = 0
             LEFT JOIN department d ON d.id = r.dept_id AND d.deleted = 0
-            LEFT JOIN employee e ON e.id = r.doctor_id AND e.deleted = 0
+            LEFT JOIN employee e ON e.id = m.doctor_id AND e.deleted = 0
             WHERE m.deleted = 0
               AND m.status = 2
               AND r.visit_status = 4

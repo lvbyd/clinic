@@ -11,7 +11,8 @@ const props = defineProps({
   showKeyword: { type: Boolean, default: true },
   showStatus: { type: Boolean, default: true },
   emptyTitle: { type: String, default: '暂无记录' },
-  emptyDescription: { type: String, default: '可调整筛选条件后重试，或先办理当前业务。' }
+  emptyDescription: { type: String, default: '可调整筛选条件后重试，或先办理当前业务。' },
+  initialQuery: { type: Object, default: () => ({}) }
 })
 const emit = defineEmits(['search', 'reset'])
 
@@ -21,7 +22,7 @@ const loadError = ref(false)
 const rows = ref([])
 const total = ref(0)
 const showMore = ref(false)
-const query = reactive({ page: 1, size: 10, keyword: '', status: undefined })
+const query = reactive({ page: 1, size: 10, keyword: '', status: undefined, ...props.initialQuery })
 
 const hasTitleArea = computed(() => Boolean(
   (props.showTitle && props.title) || props.subtitle

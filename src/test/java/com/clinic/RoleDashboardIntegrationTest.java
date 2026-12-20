@@ -4,6 +4,13 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
 import com.clinic.module.dashboard.service.DashboardService;
+import com.clinic.module.audit.entity.OperationAuditLog;
+import com.clinic.module.audit.mapper.OperationAuditLogMapper;
+import com.clinic.module.system.dto.SaveRolePermissionsDTO;
+import com.clinic.module.system.dto.UpdateUserPasswordDTO;
+import com.clinic.module.system.mapper.SysPermissionMapper;
+import com.clinic.module.system.mapper.SysRoleMapper;
+import com.clinic.module.system.service.SystemManageService;
 import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
@@ -12,16 +19,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@Transactional
 class RoleDashboardIntegrationTest {
     @Autowired PermissionService permissionService;
     @Autowired DashboardService dashboardService;
     @Autowired SysUserMapper userMapper;
+    @Autowired SysRoleMapper roleMapper;
+    @Autowired SysPermissionMapper permissionMapper;
+    @Autowired OperationAuditLogMapper auditMapper;
+    @Autowired SystemManageService systemManageService;
 
     @Test
     void administratorHasOperationsOnlyAndNoClinicalOrChargePermissions() {
@@ -69,13 +82,44 @@ class RoleDashboardIntegrationTest {
         assertEquals(ErrorCode.FORBIDDEN, denied.getErrorCode());
     }
 
+    @Test
+    void adminCannotRegrantClinicalPermissionsAndBlockedAttemptIsAudited() {
+        var adminRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "admin").last("LIMIT 1"));
+        List<Long> allIds = permissionMapper.selectList(Wrappers.emptyWrapper()).stream()
+                .map(com.clinic.module.system.entity.SysPermission::getId).toList();
+        assertThrows(BizException.class, () -> systemManageService.saveRolePermissions(
+                adminRole.getId(), new SaveRolePermissionsDTO(allIds), 1L));
+        assertFalse(permissionService.permissionCodesOf("admin").contains("clinic:prescribe"));
+        assertFalse(permissionService.permissionCodesOf("admin").contains("pharmacy:dispense"));
+        assertTrue(auditMapper.selectCount(Wrappers.<OperationAuditLog>lambdaQuery()
+                .eq(OperationAuditLog::getActionCode, "ROLE_PERMISSION_BLOCKED")
+                .eq(OperationAuditLog::getBizId, adminRole.getId())) > 0);
+    }
+
+    @Test
+    void resettingAnotherUsersPasswordIsMarkedHighRiskInAudit() {
+        var doctorRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "doctor").last("LIMIT 1"));
+        SysUser doctor = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRoleId, doctorRole.getId()).last("LIMIT 1"));
+        systemManageService.updatePassword(doctor.getId(), new UpdateUserPasswordDTO("reset123"), 1L);
+        OperationAuditLog log = auditMapper.selectOne(Wrappers.<OperationAuditLog>lambdaQuery()
+                .eq(OperationAuditLog::getActionCode, "USER_PASSWORD_RESET")
+                .eq(OperationAuditLog::getBizId, doctor.getId())
+                .orderByDesc(OperationAuditLog::getId).last("LIMIT 1"));
+        assertNotNull(log);
+        assertTrue(log.getSummary().contains("高风险"));
+        assertFalse(log.getAfterData().contains("reset123"));
+    }
+
     private List<String> keysOf(String role) {
         return switch (role) {
             case "admin" -> List.of("admin-registrations-today", "admin-revenue-today", "admin-exceptions",
                     "admin-departments", "admin-employees", "admin-visit-trend");
             case "doctor" -> List.of("doctor-waiting", "doctor-in-progress", "doctor-report-reminders",
                     "doctor-followups-today", "doctor-schedule");
-            case "examiner" -> List.of("examiner-waiting", "examiner-in-progress",
+            case "examiner" -> List.of("examiner-waiting",
                     "examiner-reported-today", "examiner-overdue");
             case "pharmacist" -> List.of("pharmacist-dispense-pending", "pharmacist-stock-alerts",
                     "pharmacist-dispensed-today");

@@ -42,6 +42,7 @@ import com.clinic.module.registration.dto.RegistrationDTO;
 import com.clinic.module.registration.dto.RegistrationVO;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.registration.service.RegistrationService;
 import com.clinic.module.schedule.dto.DoctorScheduleVO;
 import com.clinic.module.schedule.entity.Schedule;
@@ -59,6 +60,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -88,6 +90,7 @@ public class PatientPortalService {
     private final AuditLogService auditLogService;
     private final ExamOrderMapper examOrderMapper;
     private final PatientExperienceService experienceService;
+    private final RegistrationLifecycleService registrationLifecycle;
 
     public PatientPortalService(PatientMapper patientMapper, RegistrationMapper registrationMapper,
                                 PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
@@ -99,7 +102,8 @@ public class PatientPortalService {
                                 SysUserMapper userMapper,
                                 PasswordEncoder passwordEncoder, AuditLogService auditLogService,
                                 ExamOrderMapper examOrderMapper,
-                                PatientExperienceService experienceService) {
+                                PatientExperienceService experienceService,
+                                RegistrationLifecycleService registrationLifecycle) {
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.presMapper = presMapper;
@@ -118,6 +122,7 @@ public class PatientPortalService {
         this.auditLogService = auditLogService;
         this.examOrderMapper = examOrderMapper;
         this.experienceService = experienceService;
+        this.registrationLifecycle = registrationLifecycle;
     }
 
     public PatientProfileVO profile(LoginUser user) {
@@ -200,6 +205,7 @@ public class PatientPortalService {
     }
 
     public PortalSummaryVO summary(LoginUser user) {
+        registrationLifecycle.touch();
         Patient patient = currentPatient(user);
         long waiting = registrationMapper.selectCount(Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getPatientId, patient.getId())
@@ -267,6 +273,7 @@ public class PatientPortalService {
 
     public IPage<PatientRegistrationVO> registrations(long page, long size, Integer visitStatus,
                                                       LoginUser user) {
+        registrationLifecycle.touch();
         Patient patient = currentPatient(user);
         var wrapper = Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getPatientId, patient.getId());
@@ -295,6 +302,7 @@ public class PatientPortalService {
 
     @Transactional
     public void cancel(Long regId, String reason, LoginUser user) {
+        registrationLifecycle.expireDue();
         Patient patient = currentPatient(user);
         Registration reg = registrationMapper.selectById(regId);
         if (reg == null || !patient.getId().equals(reg.getPatientId())) {
@@ -305,6 +313,25 @@ public class PatientPortalService {
         }
         registrationService.cancel(regId,
                 StringUtils.hasText(reason) ? reason : "患者自助退号", user.getId());
+    }
+
+    @Transactional
+    public PatientRegistrationVO reschedule(Long regId, Long scheduleId, LoginUser user) {
+        Patient patient = currentPatient(user);
+        Registration updated = registrationService.reschedule(
+                regId, patient.getId(), scheduleId, user.getId());
+        Schedule schedule = scheduleMapper.selectById(updated.getScheduleId());
+        Employee doctor = employeeMapper.selectById(updated.getDoctorId());
+        Department dept = departmentMapper.selectById(updated.getDeptId());
+        String validDate = updated.getValidUntil().getMonthValue() + " 月 "
+                + updated.getValidUntil().getDayOfMonth() + " 日";
+        String content = "挂号已改至 " + schedule.getWorkDate() + " " + schedule.getTimeSlot()
+                + "，科室：" + (dept == null ? "原科室" : dept.getDeptName())
+                + "，医生：" + (doctor == null ? "原医生" : doctor.getName())
+                + "；有效期至 " + validDate + "。";
+        experienceService.publishReschedule(user.getId(), patient.getId(), updated.getId(),
+                updated.getRescheduleCount() == null ? 0 : updated.getRescheduleCount(), content);
+        return toRegistrationVO(updated, doctor, dept, schedule);
     }
 
     public IPage<PatientPrescriptionVO> prescriptions(long page, long size, Integer status,
@@ -541,12 +568,29 @@ public class PatientPortalService {
 
     private PatientRegistrationVO toRegistrationVO(Registration reg, Employee doctor,
                                                    Department dept, Schedule schedule) {
+        LocalDate today = LocalDate.now();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate workDate = schedule == null ? null : schedule.getWorkDate();
+        LocalDateTime validUntil = reg.getValidUntil();
+        boolean checkedIn = reg.getCheckinTime() != null;
+        Integer status = VisitStatuses.canonical(reg.getVisitStatus());
+        boolean expired = Integer.valueOf(VisitStatuses.EXPIRED).equals(status);
+        boolean noShow = Integer.valueOf(VisitStatuses.WAITING).equals(status)
+                && workDate != null && workDate.isBefore(today) && !checkedIn
+                && validUntil != null && validUntil.isAfter(now);
+        int reschedules = reg.getRescheduleCount() == null ? 0 : reg.getRescheduleCount();
         return new PatientRegistrationVO(reg.getId(), reg.getRegNo(),
                 dept == null ? null : dept.getDeptName(),
                 doctor == null ? null : doctor.getName(),
-                schedule == null ? null : schedule.getWorkDate(),
+                reg.getDeptId(),
+                reg.getDoctorId(),
+                workDate,
                 schedule == null ? null : schedule.getTimeSlot(),
-                reg.getRegFee(), VisitStatuses.canonical(reg.getVisitStatus()), reg.getRegTime(),
-                reg.getSource(), reg.getFollowUpOfRegId(), reg.getFollowUpReason());
+                reg.getRegFee(), status, reg.getRegTime(),
+                reg.getSource(), reg.getFollowUpOfRegId(), reg.getFollowUpReason(),
+                reg.getCompletedTime(), validUntil, reschedules,
+                RegistrationLifecycleService.remainingDays(validUntil, today),
+                checkedIn, chargeService.isRegistrationFeePaid(reg.getId(), reg.getRegFee()),
+                expired, noShow, noShow && reschedules < 2);
     }
 }

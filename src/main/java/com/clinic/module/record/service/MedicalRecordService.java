@@ -78,7 +78,7 @@ public class MedicalRecordService {
 
     @Transactional
     public MedicalRecordVO saveDraft(MedicalRecordDTO dto, LoginUser user) {
-        Registration reg = requireReg(dto.regId());
+        Registration reg = requireRegForUpdate(dto.regId());
         doctorGuard.requireAssignedDoctor(reg, user);
         if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "只有正在接诊的挂号可以保存病历");
@@ -99,7 +99,7 @@ public class MedicalRecordService {
 
     @Transactional
     public VisitCompletionVO complete(Long regId, CompleteVisitDTO dto, LoginUser user) {
-        Registration reg = requireReg(regId);
+        Registration reg = requireRegForUpdate(regId);
         doctorGuard.requireAssignedDoctor(reg, user);
         if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "当前挂号不在接诊中，不能完成就诊");
@@ -167,6 +167,10 @@ public class MedicalRecordService {
         return toVO(byReg(regId));
     }
 
+    public void requirePatientAccess(LoginUser user, Long patientId) {
+        archiveService.requirePatientAccess(user, patientId);
+    }
+
     public List<MedicalRecordVO> recentForPatient(Long patientId, LoginUser user) {
         archiveService.requirePatientAccess(user, patientId);
         return mapper.selectList(Wrappers.<MedicalRecord>lambdaQuery().eq(MedicalRecord::getPatientId, patientId)
@@ -190,6 +194,11 @@ public class MedicalRecordService {
         if (r.getPatientId() == null) { Registration reg = requireReg(d.regId()); r.setPatientId(reg.getPatientId()); r.setDoctorId(reg.getDoctorId()); }
     }
     private Registration requireReg(Long id) { Registration r = registrationMapper.selectById(id); if (r == null) throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在"); return r; }
+    private Registration requireRegForUpdate(Long id) {
+        Registration r = registrationMapper.selectByIdForUpdate(id);
+        if (r == null) throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在");
+        return r;
+    }
     private CompletionCheckVO checkCompletion(Registration reg) {
         MedicalRecord record = byReg(reg.getId());
         boolean diagnosisMissing = record == null || record.getDiagnosis() == null || record.getDiagnosis().isBlank();

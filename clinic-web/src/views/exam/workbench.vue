@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { examApi } from '../../api/exam'
@@ -8,9 +9,11 @@ import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const tableRef = ref(), dialog = ref(false), current = ref(null), loading = ref(false)
 const forms = reactive({}), now = ref(new Date()), staffBadges = useStaffBadgesStore()
-const activeTab = ref('waiting'), allRows = ref([])
+const route = useRoute()
+const initialTab = ['waiting', 'pending', 'reports'].includes(route.query.tab) ? route.query.tab : 'waiting'
+const activeTab = ref(initialTab), allRows = ref([])
 const pendingRows = computed(() => allRows.value.filter(row => row.order.status === 1))
-const waitingRows = computed(() => allRows.value.filter(row => row.order.status === 2).sort((a, b) => {
+const waitingRows = computed(() => allRows.value.filter(row => [2, 3].includes(row.order.status)).sort((a, b) => {
   const left = `${a.order.appointDate || '9999-12-31'} ${a.order.appointSlot || '99:99'}`
   const right = `${b.order.appointDate || '9999-12-31'} ${b.order.appointSlot || '99:99'}`
   return left.localeCompare(right) || String(a.order.orderedTime).localeCompare(String(b.order.orderedTime))

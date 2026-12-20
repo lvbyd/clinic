@@ -12,6 +12,7 @@ import com.clinic.module.clinic.dto.QueueVO;
 import com.clinic.module.clinic.dto.ReportReminderVO;
 import com.clinic.module.clinic.dto.VisitVO;
 import com.clinic.module.clinic.service.ClinicService;
+import com.clinic.module.clinic.service.ClinicQueueService;
 import com.clinic.module.clinic.service.FollowUpService;
 import com.clinic.module.clinic.service.MyScheduleService;
 import com.clinic.module.clinic.service.ReportReminderService;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/clinic")
@@ -41,13 +43,16 @@ public class ClinicController {
     private final MyScheduleService scheduleService;
     private final FollowUpService followUpService;
     private final ReportReminderService reportReminderService;
+    private final ClinicQueueService queueService;
 
     public ClinicController(ClinicService service, MyScheduleService scheduleService,
-                            FollowUpService followUpService, ReportReminderService reportReminderService) {
+                            FollowUpService followUpService, ReportReminderService reportReminderService,
+                            ClinicQueueService queueService) {
         this.service = service;
         this.scheduleService = scheduleService;
         this.followUpService = followUpService;
         this.reportReminderService = reportReminderService;
+        this.queueService = queueService;
     }
 
     @GetMapping("/queue")
@@ -55,11 +60,24 @@ public class ClinicController {
     public Result<IPage<QueueVO>> queue(@RequestParam(defaultValue = "1") long page,
                                         @RequestParam(defaultValue = "10") long size,
                                         @RequestParam(required = false) Integer visitStatus,
+                                        @RequestParam(required = false) String keyword,
                                         @RequestParam(required = false) Long deptId,
+                                        @RequestParam(required = false) String tab,
                                         @RequestParam(required = false)
                                         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                         @AuthenticationPrincipal LoginUser user) {
+        if (user != null && "doctor".equals(user.getRoleCode())) {
+            return Result.ok(queueService.page(page, size, tab, keyword, deptId, user));
+        }
         return Result.ok(service.queue(page, size, visitStatus, deptId, date, user));
+    }
+
+    @GetMapping("/queue-summary")
+    @PreAuthorize("hasAuthority('clinic:view')")
+    public Result<Map<String, Long>> queueSummary(@RequestParam(required = false) String keyword,
+                                                  @RequestParam(required = false) Long deptId,
+                                                  @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(queueService.summary(keyword, deptId, user));
     }
 
     @GetMapping("/visit/{regId}")
@@ -72,6 +90,14 @@ public class ClinicController {
     @PreAuthorize("hasAuthority('clinic:prescribe')")
     public Result<Void> start(@PathVariable Long regId, @AuthenticationPrincipal LoginUser user) {
         service.start(regId, user);
+        return Result.ok();
+    }
+
+    @PostMapping("/visit/{regId}/supplement-start")
+    @PreAuthorize("hasAuthority('clinic:prescribe')")
+    public Result<Void> supplementStart(@PathVariable Long regId,
+                                        @AuthenticationPrincipal LoginUser user) {
+        service.supplementStart(regId, user);
         return Result.ok();
     }
 
@@ -115,9 +141,10 @@ public class ClinicController {
     }
 
     @GetMapping("/prescription/{id}")
-    @PreAuthorize("hasAuthority('clinic:view')")
-    public Result<PrescriptionVO> prescription(@PathVariable Long id) {
-        return Result.ok(service.prescription(id));
+    @PreAuthorize("hasAnyAuthority('clinic:view','record:view','patient:self')")
+    public Result<PrescriptionVO> prescription(@PathVariable Long id,
+                                               @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.prescription(id, user));
     }
 
     @GetMapping("/medicines")

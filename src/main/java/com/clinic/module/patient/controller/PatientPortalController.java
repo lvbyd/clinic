@@ -110,6 +110,13 @@ public class PatientPortalController {
         return Result.ok();
     }
 
+    @PostMapping("/registrations/{id}/reschedule")
+    public Result<PatientRegistrationVO> reschedule(@PathVariable Long id,
+                                                    @RequestParam Long scheduleId,
+                                                    @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.reschedule(id, scheduleId, user));
+    }
+
     @GetMapping("/prescriptions")
     public Result<IPage<PatientPrescriptionVO>> prescriptions(@RequestParam(defaultValue = "1") long page,
                                                               @RequestParam(defaultValue = "10") long size,

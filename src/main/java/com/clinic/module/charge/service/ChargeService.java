@@ -182,6 +182,18 @@ public class ChargeService {
                 .in(Charge::getPayStatus, 1, 2)) > 0;
     }
 
+    public boolean isRegistrationFeePaid(Long regId, BigDecimal fee) {
+        if (fee == null || fee.signum() <= 0) {
+            return true;
+        }
+        return chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getRegId, regId)
+                .isNull(Charge::getPresId)
+                .isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO)
+                .eq(Charge::getPayStatus, 2)) > 0;
+    }
+
     @Transactional
     public Long collectRegistration(Long chargeId, Integer payType, LoginUser user, int channel) {
         Charge charge = chargeMapper.selectById(chargeId);

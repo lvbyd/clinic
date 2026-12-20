@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.dto.PatientDTO;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
@@ -53,11 +54,15 @@ public class RegistrationService {
     private final ScheduleService scheduleService;
     private final PatientService patientService;
     private final ChargeService chargeService;
+    private final RegistrationLifecycleService lifecycleService;
+    private final AuditLogService auditLogService;
 
     public RegistrationService(RegistrationMapper mapper, PatientMapper patientMapper,
                                EmployeeMapper employeeMapper, DepartmentMapper departmentMapper,
                                ScheduleMapper scheduleMapper, ScheduleService scheduleService,
-                               PatientService patientService, ChargeService chargeService) {
+                               PatientService patientService, ChargeService chargeService,
+                               RegistrationLifecycleService lifecycleService,
+                               AuditLogService auditLogService) {
         this.mapper = mapper;
         this.patientMapper = patientMapper;
         this.employeeMapper = employeeMapper;
@@ -66,6 +71,8 @@ public class RegistrationService {
         this.scheduleService = scheduleService;
         this.patientService = patientService;
         this.chargeService = chargeService;
+        this.lifecycleService = lifecycleService;
+        this.auditLogService = auditLogService;
     }
 
     public IPage<RegistrationVO> page(long page, long size, String keyword, Integer visitStatus, LocalDate date) {
@@ -148,6 +155,8 @@ public class RegistrationService {
         entity.setVisitStatus(1);
         entity.setActiveFlag(1);
         entity.setRegTime(LocalDateTime.now());
+        entity.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+        entity.setRescheduleCount(0);
         entity.setOperatorId(operatorId);
         mapper.insert(entity);
         chargeService.createRegistrationCharge(entity);
@@ -157,6 +166,7 @@ public class RegistrationService {
 
     @Transactional
     public void cancel(Long id, String reason, Long operatorId) {
+        lifecycleService.expireDue();
         Registration entity = require(id);
         if (entity.getVisitStatus() != 1) {
             throw new BizException(ErrorCode.BIZ_ERROR, "只有待接诊的挂号可以退号");
@@ -174,6 +184,93 @@ public class RegistrationService {
         }
         scheduleService.release(entity.getScheduleId());
         chargeService.cancelRegistrationCharge(id, reason, operatorId);
+    }
+
+    /**
+     * 患者在本挂号仍在有效期内时，将已爽约的原挂号改到同科室未来号源。
+     * 原号源与新号源均在事务内用状态条件和乐观锁处理，任一步失败都会整体回滚。
+     */
+    @Transactional
+    public Registration reschedule(Long id, Long patientId, Long scheduleId, Long operatorId) {
+        Registration original = mapper.selectByIdForUpdate(id);
+        if (original == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号记录不存在");
+        }
+        if (!original.getPatientId().equals(patientId)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "该挂号不属于当前就诊人");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        Schedule oldSchedule = scheduleMapper.selectById(original.getScheduleId());
+        if (oldSchedule == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "原挂号号源不存在，无法改期");
+        }
+        if (Integer.valueOf(VisitStatuses.EXPIRED).equals(original.getVisitStatus())
+                || RegistrationLifecycleService.isExpired(original, now)) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请重新挂号");
+        }
+        if (!Integer.valueOf(VisitStatuses.WAITING).equals(original.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有待就诊的爽约挂号可以改期");
+        }
+        if (original.getCheckinTime() != null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "已签到挂号不能改期");
+        }
+        if (oldSchedule.getWorkDate() == null || !oldSchedule.getWorkDate().isBefore(now.toLocalDate())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有原号源日期已过的爽约挂号可以改期");
+        }
+        int reschedules = original.getRescheduleCount() == null ? 0 : original.getRescheduleCount();
+        if (reschedules >= 2) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "每个挂号最多改期 2 次，已达上限");
+        }
+        Schedule selected = scheduleId == null ? null : scheduleMapper.selectById(scheduleId);
+        if (selected == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "改期号源不存在");
+        }
+        if (!original.getDeptId().equals(selected.getDeptId())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "改期只能选择原科室的未来号源");
+        }
+        if (selected.getWorkDate() == null || !selected.getWorkDate().isAfter(now.toLocalDate())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "请选择明天及以后的未来号源");
+        }
+        long duplicate = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
+                .eq(Registration::getPatientId, patientId)
+                .eq(Registration::getScheduleId, selected.getId())
+                .eq(Registration::getActiveFlag, 1)
+                .ne(Registration::getId, id));
+        if (duplicate > 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "当前就诊人已占用该号源，请选择其他时段");
+        }
+
+        scheduleService.release(original.getScheduleId());
+        SlotInfo slot = scheduleService.occupy(selected.getId());
+        LocalDateTime validUntil = RegistrationLifecycleService.validUntil(slot.workDate());
+        int updated = mapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                .eq(Registration::getId, id)
+                .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                .eq(Registration::getScheduleId, original.getScheduleId())
+                .eq(Registration::getRescheduleCount, reschedules)
+                .gt(Registration::getValidUntil, now)
+                .set(Registration::getDoctorId, slot.doctorId())
+                .set(Registration::getDeptId, slot.deptId())
+                .set(Registration::getScheduleId, slot.scheduleId())
+                .set(Registration::getValidUntil, validUntil)
+                .set(Registration::getRescheduleCount, reschedules + 1)
+                .set(Registration::getCheckinTime, null)
+                .set(Registration::getQueueNo, null)
+                .set(Registration::getCallStatus, 0)
+                .set(Registration::getCallTime, null)
+                .set(Registration::getOperatorId, operatorId));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变化，请刷新后重试");
+        }
+        auditLogService.record("REGISTRATION", "RESCHEDULE", "REGISTRATION", id,
+                original.getRegNo(), operatorId,
+                "患者改期；原号源：" + oldSchedule.getWorkDate() + " " + oldSchedule.getTimeSlot()
+                        + "；新号源：" + slot.workDate() + " " + slot.timeSlot(),
+                "医生ID=" + original.getDoctorId() + "；号源ID=" + original.getScheduleId()
+                        + "；有效期至=" + original.getValidUntil() + "；已改期=" + reschedules + "次",
+                "医生ID=" + slot.doctorId() + "；号源ID=" + slot.scheduleId()
+                        + "；有效期至=" + validUntil + "；已改期=" + (reschedules + 1) + "次");
+        return mapper.selectById(id);
     }
 
     public List<PatientBriefVO> searchPatients(String keyword) {
@@ -259,6 +356,7 @@ public class RegistrationService {
                 schedule == null ? null : schedule.getTimeSlot(), entity.getRegFee(),
                 entity.getSource(), VisitStatuses.canonical(entity.getVisitStatus()), entity.getRegTime(),
                 entity.getCancelTime(), entity.getCancelReason(),
-                entity.getFollowUpOfRegId(), entity.getFollowUpReason(), entity.getCompletedTime());
+                entity.getFollowUpOfRegId(), entity.getFollowUpReason(), entity.getCompletedTime(),
+                entity.getValidUntil(), entity.getRescheduleCount());
     }
 }

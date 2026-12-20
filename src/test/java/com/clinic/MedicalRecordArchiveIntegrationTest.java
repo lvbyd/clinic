@@ -74,7 +74,9 @@ class MedicalRecordArchiveIntegrationTest {
         assertEquals(3, firstPage.getTotal());
         assertEquals(2, firstPage.getRecords().size());
         assertEquals(1, secondPage.getRecords().size());
-        assertEquals(0, archiveService.page(owner, null, null, null, 99, 2).getRecords().size());
+        var clamped = archiveService.page(owner, null, null, null, 99, 2);
+        assertEquals(2, clamped.getCurrent());
+        assertEquals(1, clamped.getRecords().size());
 
         var filtered = archiveService.page(owner, null,
                 current.schedule.getWorkDate().getYear(), "糖尿病", 1, 9);

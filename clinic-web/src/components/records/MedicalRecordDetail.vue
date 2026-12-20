@@ -157,7 +157,9 @@ function frequencyText(value) {
           <header>
             <div>
               <strong>{{ exam.order.orderNo }}</strong>
-              <small>{{ exam.order.orderedTime }}</small>
+              <small>开单 {{ exam.order.orderedTime }}</small>
+              <small v-if="exam.order.paidTime">缴费 {{ exam.order.paidTime }}</small>
+              <small v-if="exam.order.reportedTime">报告 {{ exam.order.reportedTime }}</small>
             </div>
             <div class="document-status">
               <span>检查费 ¥{{ Number(exam.order.totalAmount || 0).toFixed(2) }}</span>
@@ -169,6 +171,7 @@ function frequencyText(value) {
           <div class="exam-items">
             <div v-for="item in exam.items" :key="item.id">
               <strong>{{ item.itemName }}</strong>
+              <small v-if="item.referenceRange" class="reference-range">参考范围：{{ item.referenceRange }}</small>
               <template v-if="item.resultValue">
                 <span class="result-value">{{ item.resultValue }} {{ item.resultUnit || item.unit }}</span>
                 <em :class="{ abnormal: item.abnormalFlag }">{{ item.abnormalFlag ? '异常结果' : '结果已出' }}</em>
@@ -191,7 +194,9 @@ function frequencyText(value) {
           <header>
             <div>
               <strong>{{ pres.presNo }}</strong>
-              <small>{{ pres.createTime }}</small>
+              <small>开具 {{ pres.createTime }}</small>
+              <small v-if="pres.paidTime">缴费 {{ pres.paidTime }}</small>
+              <small v-if="pres.dispensedTime">发药 {{ pres.dispensedTime }}</small>
             </div>
             <div class="document-status">
               <span>药费 ¥{{ Number(pres.totalAmount || 0).toFixed(2) }}</span>
@@ -502,6 +507,11 @@ h1 {
 .pending-result {
   color: #758397;
   font-size: 13px;
+}
+
+.reference-range {
+  flex-basis: 100%;
+  color: #718096 !important;
 }
 
 .exam-items p {

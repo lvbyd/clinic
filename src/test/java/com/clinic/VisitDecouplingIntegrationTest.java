@@ -30,6 +30,7 @@ import com.clinic.module.patient.service.PatientPortalService;
 import com.clinic.module.record.dto.MedicalRecordDTO;
 import com.clinic.module.record.mapper.MedicalRecordMapper;
 import com.clinic.module.record.service.MedicalRecordService;
+import com.clinic.module.record.service.MedicalRecordArchiveService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.schedule.entity.Schedule;
@@ -60,6 +61,7 @@ class VisitDecouplingIntegrationTest {
     @Autowired ExamOrderMapper examOrderMapper;
     @Autowired PrescriptionMapper prescriptionMapper;
     @Autowired MedicalRecordMapper recordMapper;
+    @Autowired MedicalRecordArchiveService archiveService;
     @Autowired VisitCompletionLogMapper completionLogMapper;
     @Autowired OperationAuditLogMapper auditMapper;
     @Autowired ExamService examService;
@@ -138,6 +140,11 @@ class VisitDecouplingIntegrationTest {
         LoginUser cashier = user(2L, "cashier", "cashier");
         examService.pay(exam.order().getId(), 2, "m16-pay-" + exam.order().getId(), cashier);
         LoginUser examiner = user(3L, "examiner", "examiner");
+        try {
+            Thread.sleep(1100);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
         examService.recordBatch(exam.order().getId(), exam.items().stream()
                 .map(item -> new RecordExamItemDTO(item.getItemId(), "正常", item.getUnit(), null, "未见异常"))
                 .toList(), examiner);
@@ -146,6 +153,10 @@ class VisitDecouplingIntegrationTest {
         assertTrue(reminderService.list(doctor).stream()
                 .anyMatch(row -> row.examOrderId().equals(exam.order().getId())));
         clinicService.visit(visit.regId(), doctor);
+        assertTrue(reminderService.list(doctor).stream()
+                .anyMatch(row -> row.examOrderId().equals(exam.order().getId())));
+        Long recordId = recordService.current(visit.regId(), doctor).id();
+        archiveService.detail(recordId, doctor);
         assertFalse(reminderService.list(doctor).stream()
                 .anyMatch(row -> row.examOrderId().equals(exam.order().getId())));
         assertEquals(4, registrationMapper.selectById(visit.regId()).getVisitStatus());
@@ -179,6 +190,94 @@ class VisitDecouplingIntegrationTest {
         assertEquals(1, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM notification WHERE type='FOLLOW_UP' AND business_id=?",
                 Integer.class, created.getId()));
+    }
+
+    @Test
+    void cancelledFollowUpReleasesUniqueSlotAndInvalidOriginalIsRejected() {
+        Visit visit = visit(1L, 4);
+        LoginUser doctor = doctorOf(visit.registration());
+        Schedule firstSchedule = schedule(visit.registration().getDoctorId(), 6, 4);
+        Schedule secondSchedule = schedule(visit.registration().getDoctorId(), 8, 4);
+        var first = followUpService.arrange(visit.regId(),
+                new ArrangeFollowUpDTO(firstSchedule.getId(), "首次复诊"), doctor);
+        registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                .eq(Registration::getId, first.regId())
+                .set(Registration::getVisitStatus, 5)
+                .set(Registration::getActiveFlag, null));
+
+        var replacement = followUpService.arrange(visit.regId(),
+                new ArrangeFollowUpDTO(secondSchedule.getId(), "退号后重新安排"), doctor);
+        assertNotEquals(first.regId(), replacement.regId());
+        assertFalse(replacement.alreadyExisted());
+        assertEquals("退号后重新安排", registrationMapper.selectById(replacement.regId()).getFollowUpReason());
+
+        Visit waiting = visit(1L, 1);
+        assertThrows(BizException.class, () -> followUpService.arrange(waiting.regId(),
+                new ArrangeFollowUpDTO(secondSchedule.getId(), "待接诊不可安排"),
+                doctorOf(waiting.registration())));
+    }
+
+    @Test
+    void prescriptionAndExamLookupsEnforcePatientDoctorExaminerAndAdminBoundaries() {
+        Visit ownVisit = visit(1L, 2);
+        LoginUser doctor = doctorOf(ownVisit.registration());
+        Long prescriptionId = clinicService.prescribe(prescription(ownVisit.regId(), 1), doctor);
+        var createdExam = examService.create(examDto(ownVisit.regId()), doctor);
+        Patient ownerPatient = patientMapper.selectById(1L);
+        LoginUser owner = user(ownerPatient.getUserId(), "owner", "patient");
+        LoginUser otherPatient = user(998_877L, "other-patient", "patient");
+        Employee unrelatedEmployee = new Employee();
+        unrelatedEmployee.setEmpNo("TEST-DOC-" + System.nanoTime());
+        unrelatedEmployee.setName("无关科室医生");
+        unrelatedEmployee.setEmpType(1);
+        unrelatedEmployee.setDeptId(999_999L);
+        unrelatedEmployee.setUserId(998_855L);
+        unrelatedEmployee.setStatus(1);
+        employeeMapper.insert(unrelatedEmployee);
+        LoginUser unrelatedDoctor = user(998_855L, "other-doctor", "doctor");
+        LoginUser admin = user(1L, "admin", "admin");
+        Employee sameDeptExaminer = new Employee();
+        sameDeptExaminer.setEmpNo("TEST-EX-OK-" + System.nanoTime());
+        sameDeptExaminer.setName("本科室检验师");
+        sameDeptExaminer.setEmpType(4);
+        sameDeptExaminer.setDeptId(examItemMapper.selectById(createdExam.items().get(0).getItemId()).getDeptId());
+        sameDeptExaminer.setUserId(998_844L);
+        sameDeptExaminer.setStatus(1);
+        employeeMapper.insert(sameDeptExaminer);
+        LoginUser examiner = user(998_844L, "examiner", "examiner");
+        assertNotNull(clinicService.prescription(prescriptionId, owner));
+        assertNotNull(clinicService.prescription(prescriptionId, doctor));
+        assertNotNull(clinicService.prescription(prescriptionId, admin));
+        assertThrows(BizException.class, () -> clinicService.prescription(prescriptionId, otherPatient));
+        assertThrows(BizException.class, () -> clinicService.prescription(prescriptionId, unrelatedDoctor));
+        assertThrows(BizException.class, () -> clinicService.prescription(prescriptionId, examiner));
+
+        assertTrue(examService.byRegistration(ownVisit.regId(), owner).stream()
+                .anyMatch(row -> row.order().getId().equals(createdExam.order().getId())));
+        assertTrue(examService.byRegistration(ownVisit.regId(), doctor).stream()
+                .anyMatch(row -> row.order().getId().equals(createdExam.order().getId())));
+        assertTrue(examService.byRegistration(ownVisit.regId(), admin).stream()
+                .anyMatch(row -> row.order().getId().equals(createdExam.order().getId())));
+        assertTrue(examService.byRegistration(ownVisit.regId(), examiner).stream()
+                .anyMatch(row -> row.order().getId().equals(createdExam.order().getId())));
+        assertThrows(BizException.class, () -> examService.byRegistration(ownVisit.regId(), otherPatient));
+        assertThrows(BizException.class, () -> examService.byRegistration(ownVisit.regId(), unrelatedDoctor));
+
+        Employee otherDeptExaminer = new Employee();
+        otherDeptExaminer.setEmpNo("TEST-EX-" + System.nanoTime());
+        otherDeptExaminer.setName("其他科室检验师");
+        otherDeptExaminer.setEmpType(1);
+        otherDeptExaminer.setDeptId(1L);
+        otherDeptExaminer.setUserId(998_866L);
+        otherDeptExaminer.setStatus(1);
+        employeeMapper.insert(otherDeptExaminer);
+        assertThrows(BizException.class, () -> examService.byRegistration(ownVisit.regId(),
+                user(998_866L, "other-examiner", "examiner")));
+
+        Visit otherVisit = visit(2L, 2);
+        LoginUser otherDoctor = doctorOf(otherVisit.registration());
+        Long otherPrescription = clinicService.prescribe(prescription(otherVisit.regId(), 1), otherDoctor);
+        assertThrows(BizException.class, () -> clinicService.prescription(otherPrescription, owner));
     }
 
     @Test
@@ -218,7 +317,7 @@ class VisitDecouplingIntegrationTest {
             var detail = clinicService.visit(visit.regId(), doctor);
             assertEquals(2, detail.registration().visitStatus());
             assertTrue(detail.prescriptions().stream().anyMatch(row -> row.id().equals(prescriptionId)));
-            assertTrue(examService.byRegistration(visit.regId()).stream()
+            assertTrue(examService.byRegistration(visit.regId(), doctor).stream()
                     .anyMatch(row -> row.order().getId().equals(exam.order().getId())));
             assertEquals(1, detail.medicalRecord().status());
         }

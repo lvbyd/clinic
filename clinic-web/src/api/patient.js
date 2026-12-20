@@ -13,6 +13,8 @@ export const patientApi = {
   registrations: (params) => request.get('/patient/registrations', { params }),
   cancel: (id, reason) =>
     request.put(`/patient/registrations/${id}/cancel`, null, { params: { reason } }),
+  reschedule: (id, scheduleId) =>
+    request.post(`/patient/registrations/${id}/reschedule`, null, { params: { scheduleId } }),
   prescriptions: (params) => request.get('/patient/prescriptions', { params }),
   pendingCharges: () => request.get('/patient/pending-charges'),
   pendingRegistrationCharges: () => request.get('/patient/registration-charges'),

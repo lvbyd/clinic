@@ -9,6 +9,8 @@ public record PatientRegistrationVO(
         String regNo,
         String deptName,
         String doctorName,
+        Long deptId,
+        Long doctorId,
         LocalDate workDate,
         String timeSlot,
         BigDecimal regFee,
@@ -16,6 +18,15 @@ public record PatientRegistrationVO(
         LocalDateTime regTime,
         Integer source,
         Long followUpOfRegId,
-        String followUpReason
+        String followUpReason,
+        LocalDateTime completedTime,
+        LocalDateTime validUntil,
+        Integer rescheduleCount,
+        Integer remainingDays,
+        boolean checkedIn,
+        boolean feePaid,
+        boolean expired,
+        boolean noShow,
+        boolean canReschedule
 ) {
 }

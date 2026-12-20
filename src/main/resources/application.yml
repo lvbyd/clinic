@@ -41,7 +41,7 @@ ai:
   enabled: ${AI_ENABLED:true}
   base-url: ${AI_BASE_URL:https://api.deepseek.com}
   api-key: ${AI_API_KEY:}
-  model: ${AI_MODEL:deepseek-chat}
+  model: ${AI_MODEL:deepseek-flash}
   timeout-seconds: 60
   max-history-messages: 20
 

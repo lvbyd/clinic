@@ -100,6 +100,13 @@ UPDATE registration
 SET completed_time = COALESCE(completed_time, update_time, reg_time)
 WHERE visit_status = 4 AND completed_time IS NULL;
 
+UPDATE exam_order e
+JOIN registration r ON r.id = e.reg_id
+SET e.doctor_reviewed_time = COALESCE(e.doctor_reviewed_time, r.completed_time, e.reported_time),
+    e.doctor_reviewed_by = COALESCE(e.doctor_reviewed_by, r.doctor_id)
+WHERE r.visit_status = 4 AND e.status = 4 AND e.deleted = 0
+  AND e.reported_time <= COALESCE(r.completed_time, e.reported_time);
+
 ALTER TABLE registration
     MODIFY COLUMN source TINYINT NOT NULL DEFAULT 1
         COMMENT '1现场 2线上 7医生复诊安排',

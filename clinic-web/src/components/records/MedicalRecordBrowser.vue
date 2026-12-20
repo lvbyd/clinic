@@ -28,7 +28,8 @@ const stateKey = computed(() => {
   const patientKey = props.patientId || Number(localStorage.getItem('clinic_selected_patient')) || 'self'
   return `clinic:record-list:${props.mode}:${patientKey}`
 })
-const yearOptions = Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - index)
+const currentYear = new Date().getFullYear()
+const yearOptions = Array.from({ length: currentYear - 1989 }, (_, index) => currentYear + 1 - index)
 const hasFilters = computed(() => Boolean(filters.year || filters.keyword.trim()))
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 
@@ -63,6 +64,7 @@ async function load() {
     })
     rows.value = result?.records || []
     total.value = Number(result?.total || 0)
+    if (result?.current) filters.page = Number(result.current)
   } catch (requestError) {
     rows.value = []
     total.value = 0
@@ -111,9 +113,10 @@ function openRecord(record) {
     keyword: filters.keyword,
     page: filters.page
   }))
-  router.push(props.mode === 'doctor'
-    ? `/clinic/records/${record.id}`
-    : `/patient/records/${record.id}`)
+  router.push({
+    path: props.mode === 'doctor' ? `/clinic/records/${record.id}` : `/patient/records/${record.id}`,
+    query: { from: route.fullPath }
+  })
 }
 
 onMounted(async () => {
@@ -142,7 +145,7 @@ onMounted(async () => {
         <h1>{{ title }}</h1>
         <p>{{ description }}</p>
       </div>
-      <span v-if="!loading && !error" class="record-count">共 {{ total }} 次就诊记录</span>
+      <span v-if="!loading && !error" class="record-count">共 {{ total }} 份已完成病历</span>
     </header>
 
     <section class="record-filters" aria-label="病历筛选">

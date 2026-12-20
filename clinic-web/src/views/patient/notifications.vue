@@ -31,6 +31,7 @@ const CATEGORIES = [
 
 const TYPE_LABELS = {
   REG_SUCCESS: '挂号成功',
+  REG_RESCHEDULE: '挂号改期',
   FOLLOW_UP: '医生复诊安排',
   VISIT_REMIND: '就诊提醒',
   EXAM_PAY: '检查待缴费',
@@ -46,6 +47,7 @@ const TYPE_LABELS = {
 
 const TYPE_LINKS = {
   REG_SUCCESS: '/patient/appointments',
+  REG_RESCHEDULE: '/patient/appointments',
   FOLLOW_UP: '/patient/appointments',
   VISIT_REMIND: '/patient/appointments',
   EXAM_PAY: '/patient/prescriptions',

@@ -33,6 +33,7 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
   const userStore = useUserStore()
   const parts = reactive({
     waiting: null,
+    noShow: null,
     pendingCharge: null,
     pendingRefunds: null,
     dispense: null,
@@ -81,18 +82,9 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
 
     if (userStore.hasPerm('clinic:view')) {
       run('候诊队列', async () => {
-        const now = new Date()
-        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-        const summary = await clinicApi.scheduleSummary(
-          { startDate: today, endDate: today }, { silent: true }
-        )
-        parts.waiting = Number(summary?.[0]?.pendingCount || 0)
-        if (withOldest) {
-          const day = await clinicApi.scheduleDay({ date: today }, { silent: true })
-          oldestRecords.waiting = day?.groups?.flatMap(group => group.patients || [])
-            .filter(patient => patient.visitStatus === 1)
-            .sort((a, b) => timeOf(a.regTime) - timeOf(b.regTime))[0] || null
-        }
+        const summary = await clinicApi.queueSummary({}, { silent: true })
+        parts.waiting = Number(summary?.pending || 0)
+        parts.noShow = Number(summary?.noShow || 0)
       })
     }
 

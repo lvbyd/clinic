@@ -18,6 +18,7 @@ import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
 import com.clinic.module.clinic.support.VisitDoctorGuard;
+import com.clinic.module.clinic.service.ReportReminderService;
 import com.clinic.module.exam.dto.ExamOrderVO;
 import com.clinic.module.exam.entity.ExamOrder;
 import com.clinic.module.exam.entity.ExamOrderItem;
@@ -35,10 +36,14 @@ import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.security.LoginUser;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.Period;
+import java.sql.Timestamp;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +66,8 @@ public class MedicalRecordArchiveService {
     private final ExamOrderItemMapper examOrderItemMapper;
     private final PrescriptionMapper prescriptionMapper;
     private final PrescriptionItemMapper prescriptionItemMapper;
+    private final ReportReminderService reportReminderService;
+    private final JdbcTemplate jdbc;
 
     public MedicalRecordArchiveService(MedicalRecordArchiveMapper archiveMapper,
                                        MedicalRecordMapper recordMapper,
@@ -74,7 +81,9 @@ public class MedicalRecordArchiveService {
                                        ExamOrderMapper examOrderMapper,
                                        ExamOrderItemMapper examOrderItemMapper,
                                        PrescriptionMapper prescriptionMapper,
-                                       PrescriptionItemMapper prescriptionItemMapper) {
+                                       PrescriptionItemMapper prescriptionItemMapper,
+                                       ReportReminderService reportReminderService,
+                                       JdbcTemplate jdbc) {
         this.archiveMapper = archiveMapper;
         this.recordMapper = recordMapper;
         this.registrationMapper = registrationMapper;
@@ -88,6 +97,8 @@ public class MedicalRecordArchiveService {
         this.examOrderItemMapper = examOrderItemMapper;
         this.prescriptionMapper = prescriptionMapper;
         this.prescriptionItemMapper = prescriptionItemMapper;
+        this.reportReminderService = reportReminderService;
+        this.jdbc = jdbc;
     }
 
     public IPage<MedicalRecordSummaryVO> page(LoginUser user, Long requestedPatientId,
@@ -102,6 +113,11 @@ public class MedicalRecordArchiveService {
         String normalizedKeyword = StringUtils.hasText(keyword) ? keyword.trim() : null;
         IPage<MedicalRecordSummaryVO> result = archiveMapper.selectArchivePage(
                 new Page<>(safePage, safeSize), patientId, year, normalizedKeyword);
+        long lastPage = Math.max(1, (result.getTotal() + safeSize - 1) / safeSize);
+        if (result.getRecords().isEmpty() && safePage > lastPage) {
+            result = archiveMapper.selectArchivePage(new Page<>(lastPage, safeSize),
+                    patientId, year, normalizedKeyword);
+        }
         result.getRecords().forEach(row -> {
             row.setHasExamReport(Boolean.TRUE.equals(row.getHasExamReport()));
             row.setHasPrescription(Boolean.TRUE.equals(row.getHasPrescription()));
@@ -110,6 +126,7 @@ public class MedicalRecordArchiveService {
         return result;
     }
 
+    @Transactional
     public MedicalRecordDetailVO detail(Long recordId, LoginUser user) {
         MedicalRecord record = recordId == null ? null : recordMapper.selectById(recordId);
         if (record == null) {
@@ -134,12 +151,16 @@ public class MedicalRecordArchiveService {
             visitDate = record.getSignedTime().toLocalDate();
         }
         Integer age = patient == null || patient.getBirthday() == null ? null
-                : Period.between(patient.getBirthday(), LocalDate.now()).getYears();
+                : Period.between(patient.getBirthday(), visitDate == null ? LocalDate.now() : visitDate).getYears();
 
         List<ExamOrderVO> exams = examOrders(registration, patient, doctor, age);
         List<PrescriptionVO> prescriptions = prescriptions(registration, patient, doctor);
         boolean canArrange = user != null && "doctor".equals(user.getRoleCode())
                 && doctorGuard.isAssignedDoctor(registration, user);
+        if (canArrange) {
+            // 详情页实际展示报告时才写已看；若写库失败，事务回滚并向页面返回错误，不静默清提醒。
+            reportReminderService.markReviewedForOwner(registration, user);
+        }
         return new MedicalRecordDetailVO(record.getId(), record.getRegId(), registration.getRegNo(),
                 record.getPatientId(), patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(), age,
@@ -244,6 +265,19 @@ public class MedicalRecordArchiveService {
                                 item.getMedicineName(), item.getSpec(), item.getQuantity(),
                                 item.getUnitPrice(), item.getDosage(), item.getFrequency(),
                                 item.getDays(), item.getSubtotal()))
-                        .toList())).toList();
+                        .toList(), firstDateTime("""
+                                SELECT pay_time FROM charge
+                                WHERE pres_id=? AND deleted=0 AND pay_status IN (2,3)
+                                ORDER BY id DESC LIMIT 1
+                                """, pres.getId()), firstDateTime("""
+                                SELECT MAX(d.dispensed_time) FROM dispense_detail d
+                                JOIN prescription_item pi ON pi.id=d.prescription_item_id
+                                WHERE pi.pres_id=? AND d.deleted=0 AND d.dispensed_time IS NOT NULL
+                                """, pres.getId()), registration.getRegNo())).toList();
+    }
+
+    private LocalDateTime firstDateTime(String sql, Long id) {
+        Timestamp value = jdbc.query(sql, rs -> rs.next() ? rs.getTimestamp(1) : null, id);
+        return value == null ? null : value.toLocalDateTime();
     }
 }

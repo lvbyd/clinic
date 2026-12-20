@@ -4,6 +4,7 @@ import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
 import com.clinic.module.clinic.dto.ReportReminderVO;
 import com.clinic.module.clinic.service.ReportReminderService;
+import com.clinic.module.clinic.service.ClinicQueueService;
 import com.clinic.module.dashboard.dto.DashboardBreakdownVO;
 import com.clinic.module.dashboard.dto.DashboardCardVO;
 import com.clinic.module.dashboard.dto.DashboardItemVO;
@@ -29,10 +30,9 @@ public class DashboardService {
     private static final Map<String, List<String>> ROLE_CARDS = Map.of(
             "admin", List.of("admin-registrations-today", "admin-revenue-today", "admin-exceptions",
                     "admin-departments", "admin-employees", "admin-visit-trend"),
-            "doctor", List.of("doctor-waiting", "doctor-in-progress", "doctor-report-reminders",
+            "doctor", List.of("doctor-waiting", "doctor-in-progress", "doctor-no-show", "doctor-report-reminders",
                     "doctor-followups-today", "doctor-schedule"),
-            "examiner", List.of("examiner-waiting", "examiner-in-progress",
-                    "examiner-reported-today", "examiner-overdue"),
+            "examiner", List.of("examiner-waiting", "examiner-reported-today", "examiner-overdue"),
             "pharmacist", List.of("pharmacist-dispense-pending", "pharmacist-stock-alerts",
                     "pharmacist-dispensed-today"),
             "cashier", List.of("cashier-pending-exam", "cashier-pending-prescription",
@@ -45,13 +45,16 @@ public class DashboardService {
     private final ReportService reportService;
     private final ReportReminderService reminderService;
     private final PharmacyService pharmacyService;
+    private final ClinicQueueService clinicQueueService;
 
     public DashboardService(JdbcTemplate jdbc, ReportService reportService,
-                            ReportReminderService reminderService, PharmacyService pharmacyService) {
+                            ReportReminderService reminderService, PharmacyService pharmacyService,
+                            ClinicQueueService clinicQueueService) {
         this.jdbc = jdbc;
         this.reportService = reportService;
         this.reminderService = reminderService;
         this.pharmacyService = pharmacyService;
+        this.clinicQueueService = clinicQueueService;
     }
 
     public DashboardCardVO card(LoginUser user, String key) {
@@ -75,13 +78,13 @@ public class DashboardService {
             case "admin-departments" -> adminDepartments();
             case "admin-employees" -> adminEmployees();
             case "admin-visit-trend" -> adminVisitTrend();
-            case "doctor-waiting" -> doctorRegistration(user, "doctor-waiting", "待接诊人数", 1, "当前没有待接诊患者");
-            case "doctor-in-progress" -> doctorRegistration(user, "doctor-in-progress", "接诊中", 2, "当前没有接诊中的患者");
+            case "doctor-waiting" -> doctorQueue(user, "doctor-waiting", "待接诊人数", "pending", "当前没有待接诊患者");
+            case "doctor-in-progress" -> doctorQueue(user, "doctor-in-progress", "接诊中", "in_progress", "当前没有接诊中的患者");
+            case "doctor-no-show" -> doctorQueue(user, "doctor-no-show", "爽约未到", "no_show", "当前没有有效期内未到的患者");
             case "doctor-report-reminders" -> doctorReportReminders(user);
             case "doctor-followups-today" -> doctorFollowUpsToday(user);
             case "doctor-schedule" -> doctorSchedule(user);
-            case "examiner-waiting" -> examinerOrder("examiner-waiting", "待检查", 2, "当前没有待检查单");
-            case "examiner-in-progress" -> examinerOrder("examiner-in-progress", "检查中", 3, "当前没有检查中的项目");
+            case "examiner-waiting" -> examinerWaiting();
             case "examiner-reported-today" -> examinerReportedToday();
             case "examiner-overdue" -> examinerOverdue();
             case "pharmacist-dispense-pending" -> pharmacistDispensePending();
@@ -113,7 +116,7 @@ public class DashboardService {
                                 "CONCAT(d.dept_name,' · ',e.name,' · ',s.time_slot) metaText, " +
                                 "CASE r.visit_status WHEN 1 THEN '待接诊' WHEN 2 THEN '接诊中' WHEN 4 THEN '已完成' " +
                                 "WHEN 5 THEN '已退号' WHEN 6 THEN '已退费' ELSE '处理中' END statusText " +
-                                base + " ORDER BY r.reg_time DESC LIMIT 300"));
+                                base + " ORDER BY r.reg_time DESC"));
     }
 
     private DashboardResult adminRevenueToday() {
@@ -127,7 +130,7 @@ public class DashboardService {
                        '已支付' statusText
                 FROM charge c LEFT JOIN patient p ON p.id=c.patient_id
                 WHERE c.deleted=0 AND c.pay_status=2 AND DATE(c.pay_time)=CURDATE()
-                ORDER BY c.pay_time DESC LIMIT 300
+                ORDER BY c.pay_time DESC
                 """);
         return new DashboardResult(card("admin-revenue-today", "今日营收", "¥" + amount.setScale(2),
                         "元", amount.signum() == 0 ? "今日暂无已收款项" : "点击查看今日收款明细",
@@ -151,10 +154,10 @@ public class DashboardService {
                       AND (s.remain_num<0 OR s.remain_num>s.total_num OR s.remain_num <>
                           GREATEST(s.total_num-(SELECT COUNT(*) FROM registration r
                               WHERE r.schedule_id=s.id AND r.active_flag=1 AND r.deleted=0),0))
-                    ORDER BY s.work_date DESC LIMIT 200
+                    ORDER BY s.work_date DESC
                     """));
         }
-        var stockPage = pharmacyService.stockPage(1, 200, null, true, null);
+        var stockPage = pharmacyService.stockPage(1, 10_000, null, true, null);
         long stockWarnings = stockPage.getTotal();
         for (MedicineStockVO stock : stockPage.getRecords()) {
             String warning = stock.warn() && stock.nearExpiryCount() > 0 ? "低库存 / 近效期"
@@ -174,7 +177,7 @@ public class DashboardService {
                     FROM operation_audit_log
                     WHERE deleted=0 AND create_time>=DATE_SUB(NOW(),INTERVAL 7 DAY)
                       AND (module_code='ALERT' OR action_code LIKE '%ALERT%' OR action_code LIKE '%ANOMALY%')
-                    ORDER BY create_time DESC LIMIT 200
+                    ORDER BY create_time DESC
                     """));
         }
         List<DashboardBreakdownVO> breakdown = List.of(
@@ -226,6 +229,31 @@ public class DashboardService {
                 "/dashboard/details/admin-visit-trend", sum == 0, List.of(), trend,
                 List.of("周期：近 7 天", "口径：挂号就诊日期"));
         return new DashboardResult(card, items);
+    }
+
+    private DashboardResult doctorQueue(LoginUser user, String key, String title,
+                                        String tab, String emptyText) {
+        Map<String, Long> counts = clinicQueueService.summary(null, null, user);
+        String countKey = switch (tab) {
+            case "in_progress" -> "inProgress";
+            case "no_show" -> "noShow";
+            default -> "pending";
+        };
+        long count = counts.getOrDefault(countKey, 0L);
+        List<DashboardItemVO> items = clinicQueueService
+                .page(1, 10, tab, null, null, user).getRecords().stream()
+                .map(row -> new DashboardItemVO(
+                        row.patientName() == null ? "姓名待确认" : row.patientName(),
+                        row.regNo(),
+                        (row.workDate() == null ? "日期待确认" : row.workDate()) + " "
+                                + (row.timeSlot() == null ? "" : row.timeSlot()),
+                        "no_show".equals(tab) ? "爽约未到"
+                                : "pending".equals(tab) ? "待接诊" : "接诊中"))
+                .toList();
+        return countResult(key, title, count, "人", count == 0 ? emptyText : "点击直达对应队列页签",
+                count == 0 ? "success" : "warning",
+                List.of("医生：本人", "no_show".equals(tab) ? "仅统计有效期内爽约未到" : "与医生队列页签同口径"),
+                List.of(), items);
     }
 
     private DashboardResult doctorRegistration(LoginUser user, String key, String title,
@@ -309,6 +337,20 @@ public class DashboardService {
                 count == 0 ? "success" : "warning", List.of("状态：" + title), List.of(), items);
     }
 
+    private DashboardResult examinerWaiting() {
+        String where = " WHERE e.deleted=0 AND e.status IN (2,3) ";
+        long count = count("SELECT COUNT(*) FROM exam_order e" + where);
+        List<DashboardItemVO> items = items("""
+                SELECT e.order_no primaryText,COALESCE(p.name,'姓名待确认') secondaryText,
+                       CONCAT('¥',FORMAT(e.total_amount,2),' · ',DATE_FORMAT(e.ordered_time,'%m-%d %H:%i')) metaText,
+                       CASE e.status WHEN 2 THEN '待检查' ELSE '检查中' END statusText
+                FROM exam_order e LEFT JOIN patient p ON p.id=e.patient_id
+                """ + where + " ORDER BY e.ordered_time");
+        return countResult("examiner-waiting", "待检查", count, "张",
+                count == 0 ? "当前没有待检查或检查中的单据" : "点击进入检查工作台",
+                count == 0 ? "success" : "warning", List.of("状态：待检查 / 检查中"), List.of(), items);
+    }
+
     private DashboardResult examinerReportedToday() {
         String where = " WHERE e.deleted=0 AND e.status=4 AND DATE(e.reported_time)=CURDATE() ";
         long count = count("SELECT COUNT(*) FROM exam_order e" + where);
@@ -356,15 +398,20 @@ public class DashboardService {
     }
 
     private DashboardResult pharmacistStockAlerts() {
-        var page = pharmacyService.stockPage(1, 200, null, true, null);
-        Map<String, Object> summary = pharmacyService.stockSummary();
+        var page = pharmacyService.stockPage(1, 10_000, null, true, null);
+        long expired = page.getRecords().stream().filter(stock -> stock.expiredCount() > 0).count();
+        long near = page.getRecords().stream()
+                .filter(stock -> stock.expiredCount() == 0 && stock.nearExpiryCount() > 0).count();
+        long low = page.getRecords().stream()
+                .filter(stock -> stock.expiredCount() == 0 && stock.nearExpiryCount() == 0 && stock.warn()).count();
         List<DashboardBreakdownVO> breakdown = List.of(
-                new DashboardBreakdownVO("低库存", number(summary.get("lowStock")), "库存低于预警值"),
-                new DashboardBreakdownVO("近效期", number(summary.get("nearExpiry")), "临近有效期批次"),
-                new DashboardBreakdownVO("已过期", number(summary.get("expired")), "存在过期批次"));
+                new DashboardBreakdownVO("低库存", low, "未同时命中近效期或过期"),
+                new DashboardBreakdownVO("近效期", near, "未同时命中已过期批次"),
+                new DashboardBreakdownVO("已过期", expired, "每张药品按最高风险归入一类"));
         List<DashboardItemVO> items = page.getRecords().stream().map(stock -> new DashboardItemVO(
                 stock.medName(), stock.spec(), "库存 " + stock.stockTotal() + " · 批次数 " + stock.batchCount(),
-                stock.warn() ? "低库存" : stock.expiredCount() > 0 ? "已过期" : "近效期")).toList();
+                stock.expiredCount() > 0 ? "已过期" : stock.nearExpiryCount() > 0 ? "近效期"
+                        : stock.warn() ? "低库存" : "正常")).toList();
         return new DashboardResult(card("pharmacist-stock-alerts", "库存预警", String.valueOf(page.getTotal()),
                 "种", page.getTotal() == 0 ? "当前库存充足，无预警药品" : "点击查看低库存与近效期批次",
                 page.getTotal() == 0 ? "success" : "danger", page.getTotal() == 0,
@@ -516,7 +563,33 @@ public class DashboardService {
                                  List<DashboardBreakdownVO> breakdown, List<ChartPointVO> trend,
                                  List<String> filters) {
         return new DashboardCardVO(key, title, value, unit, subtitle, tone,
-                "/dashboard/details/" + key, empty, breakdown, trend, filters);
+                pathFor(key), empty, breakdown, trend, filters);
+    }
+
+    private String pathFor(String key) {
+        return switch (key) {
+            case "admin-registrations-today" -> "/registration";
+            case "admin-revenue-today", "admin-visit-trend" -> "/report";
+            case "admin-departments" -> "/basic/department";
+            case "admin-employees" -> "/basic/employee";
+            case "doctor-waiting" -> "/clinic/queue?tab=pending";
+            case "doctor-in-progress" -> "/clinic/queue?tab=in_progress";
+            case "doctor-no-show" -> "/clinic/queue?tab=no_show";
+            case "doctor-report-reminders" -> "/clinic/queue?tab=completed";
+            case "doctor-followups-today" -> "/clinic/queue?view=schedule&source=followup&date=" + LocalDate.now();
+            case "doctor-schedule" -> "/schedule";
+            case "examiner-waiting" -> "/exam/workbench?tab=waiting";
+            case "examiner-reported-today" -> "/exam/workbench?tab=reports";
+            case "examiner-overdue" -> "/dashboard/details/examiner-overdue";
+            case "pharmacist-dispense-pending" -> "/pharmacy/dispense?status=2";
+            case "pharmacist-stock-alerts" -> "/pharmacy/stock?warnOnly=1";
+            case "cashier-pending-exam" -> "/charge?tab=pending&kind=exam";
+            case "cashier-pending-prescription" -> "/charge?tab=pending&kind=prescription";
+            case "cashier-collected-today" -> "/charge?tab=records&date=" + LocalDate.now();
+            case "cashier-refunds-pending" -> "/charge?tab=refunds";
+            case "registrar-checkin-pending" -> "/registration?date=" + LocalDate.now() + "&visitStatus=1";
+            default -> "/dashboard/details/" + key;
+        };
     }
 
     private long doctorId(LoginUser user) {

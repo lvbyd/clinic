@@ -1,11 +1,13 @@
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrationApi } from '../../api/registration'
 import { useUserStore } from '../../store/user'
 import { disablePastDate, isSlotExpired } from '../../utils/schedule'
 
-const date = ref(today())
+const route = useRoute()
+const date = ref(typeof route.query.date === 'string' && route.query.date ? route.query.date : today())
 const store = useUserStore()
 const canRegister = computed(() => store.hasPerm('reg:add'))
 const departments = ref([])

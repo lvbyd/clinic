@@ -47,6 +47,8 @@ public class AiClient {
         payload.put("stream", true);
         payload.put("stream_options", Map.of("include_usage", true));
         payload.put("temperature", 0.2);
+        payload.put("max_tokens", 2048);
+        payload.put("thinking", Map.of("type", "disabled"));
         if (tools != null && !tools.isEmpty()) {
             payload.put("tools", tools);
             payload.put("tool_choice", "auto");

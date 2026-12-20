@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
@@ -15,6 +15,13 @@ const queueInfo = ref(null)
 const evaluationOpen = ref(false)
 const evaluation = reactive({ registrationId: null, score: 5, tags: [], content: '' })
 const followUps = ref([])
+const rescheduleOpen = ref(false)
+const rescheduleRow = ref(null)
+const rescheduleDate = ref('')
+const rescheduleSchedules = ref([])
+const rescheduleLoading = ref(false)
+const rescheduleSubmitting = ref(false)
+const selectedScheduleId = ref(null)
 let queueTimer
 
 const STATUS = {
@@ -24,8 +31,12 @@ const STATUS = {
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' }
-  ,8: { text: '接诊中', type: 'primary' }
+  ,8: { text: '接诊中', type: 'primary' },
+  7: { text: '已过期', type: 'info' }
 }
+
+const rescheduleDoctors = computed(() => [...rescheduleSchedules.value].sort((left, right) =>
+  Number(right.doctorId === rescheduleRow.value?.doctorId) - Number(left.doctorId === rescheduleRow.value?.doctorId)))
 
 function fetchData(params) {
   return patientApi.registrations({
@@ -62,6 +73,80 @@ function rebook(row) {
     }
   })
 }
+
+function dateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function disablePastOrToday(value) {
+  return dateKey(value) <= dateKey(new Date())
+}
+
+function displayStatus(row) {
+  if (row.visitStatus === 1 && row.checkedIn) return '已签到'
+  if (row.visitStatus === 1) return '待就诊'
+  if (row.visitStatus === 4) return '已完成'
+  if (row.visitStatus === 5) return '已退号'
+  if (row.visitStatus === 7) return '已过期'
+  return STATUS[row.visitStatus]?.text || '状态待确认'
+}
+
+function validityText(row) {
+  if (!row.validUntil) return '有效期待确认'
+  const date = String(row.validUntil).slice(0, 10)
+  return `有效期至 ${Number(date.slice(5, 7))} 月 ${Number(date.slice(8, 10))} 日`
+}
+
+async function loadRescheduleSchedules() {
+  if (!rescheduleRow.value?.deptId || !rescheduleDate.value) return
+  rescheduleLoading.value = true
+  selectedScheduleId.value = null
+  try {
+    rescheduleSchedules.value = (await patientApi.schedules({
+      deptId: rescheduleRow.value.deptId,
+      date: rescheduleDate.value
+    })) || []
+    const originalDoctor = rescheduleDoctors.value.find(doctor => doctor.doctorId === rescheduleRow.value.doctorId)
+    const doctor = originalDoctor?.slots?.some(slot => slot.status === 1 && slot.remainNum > 0)
+      ? originalDoctor
+      : rescheduleDoctors.value.find(item => item.slots?.some(slot => slot.status === 1 && slot.remainNum > 0))
+    selectedScheduleId.value = doctor?.slots?.find(slot => slot.status === 1 && slot.remainNum > 0)?.id || null
+  } catch {
+    rescheduleSchedules.value = []
+  } finally {
+    rescheduleLoading.value = false
+  }
+}
+
+function openReschedule(row) {
+  rescheduleRow.value = row
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  rescheduleDate.value = dateKey(tomorrow)
+  rescheduleOpen.value = true
+  loadRescheduleSchedules()
+}
+
+async function confirmReschedule() {
+  if (!selectedScheduleId.value) {
+    ElMessage.warning('请选择一个未来号源时段')
+    return
+  }
+  rescheduleSubmitting.value = true
+  try {
+    const updated = await patientApi.reschedule(rescheduleRow.value.regId, selectedScheduleId.value)
+    ElMessage.success(`改期成功，新的有效期至 ${validityText(updated).replace('有效期至 ', '')}`)
+    rescheduleOpen.value = false
+    tableRef.value?.load()
+    await loadFollowUps()
+  } finally {
+    rescheduleSubmitting.value = false
+  }
+}
+
+watch(rescheduleDate, () => {
+  if (rescheduleOpen.value) loadRescheduleSchedules()
+})
 
 async function openQueue(row) {
   queueRegistration.value = row
@@ -126,7 +211,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
   <div class="patient-appointments">
     <PatientPageIntro
       title="我的挂号"
-      description="查看候诊状态、就诊时间与历史记录。待接诊的挂号可以在这里申请退号。"
+      description="挂号自号源日起 7 个自然日内有效。有效期内可任一天到院签到；爽约后还可选择新的时间改期。"
     >
       <el-button @click="router.push('/patient/prescriptions')">查看缴费取药</el-button>
     </PatientPageIntro>
@@ -167,12 +252,19 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
           <el-option label="已完成" :value="4" />
           <el-option label="已退号" :value="5" />
           <el-option label="已退费" :value="6" />
+          <el-option label="已过期" :value="7" />
         </el-select>
       </el-form-item>
     </template>
 
     <template #default="{ rows, loading }">
-      <el-table v-loading="loading" :data="rows" border stripe>
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        :row-class-name="({ row }) => row.visitStatus === 7 ? 'expired-row' : ''"
+        border
+        stripe
+      >
         <el-table-column prop="regNo" label="挂号单号" width="180" />
         <el-table-column label="来源" width="155">
           <template #default="{ row }">
@@ -186,23 +278,36 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-table-column label="就诊时间" width="190">
           <template #default="{ row }">{{ row.workDate }} {{ row.timeSlot }}</template>
         </el-table-column>
+        <el-table-column label="有效期" width="155">
+          <template #default="{ row }">
+            <div class="validity-cell" :class="{ expired: row.visitStatus === 7 }">
+              <strong>{{ validityText(row) }}</strong>
+              <small v-if="row.remainingDays === 0 && row.visitStatus !== 7">今天到期</small>
+              <small v-else-if="row.remainingDays != null && row.visitStatus !== 7">还剩 {{ row.remainingDays }} 天</small>
+            </div>
+          </template>
+        </el-table-column>
         <el-table-column label="挂号费" width="100">
           <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="100">
           <template #default="{ row }">
             <el-tag :type="STATUS[row.visitStatus]?.type" size="small">
-              {{ STATUS[row.visitStatus]?.text }}
+              {{ displayStatus(row) }}
             </el-tag>
+            <small v-if="row.noShow" class="no-show-note">爽约 · 有效期内</small>
           </template>
         </el-table-column>
         <el-table-column prop="regTime" label="挂号时间" width="170" />
-        <el-table-column label="操作" width="285" fixed="right">
+        <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="[1, 2].includes(row.visitStatus)" type="primary" @click="openQueue(row)">
-              候诊
+            <el-button v-if="row.visitStatus === 1" type="primary" @click="openQueue(row)">
+              {{ row.checkedIn ? '候诊' : '签到 / 候诊' }}
             </el-button>
-            <el-button v-if="row.visitStatus === 1" type="danger" plain @click="cancel(row)">
+            <el-button v-if="row.canReschedule" type="primary" plain @click="openReschedule(row)">
+              重新选择时间
+            </el-button>
+            <el-button v-if="row.visitStatus === 1 && !row.checkedIn" type="danger" plain @click="cancel(row)">
               退号
             </el-button>
             <el-button
@@ -224,7 +329,10 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
             <el-button v-if="row.visitStatus === 4" type="primary" plain @click="openEvaluation(row)">
               评价
             </el-button>
-            <span v-if="[2, 5].includes(row.visitStatus)" class="muted">—</span>
+            <el-button v-if="row.visitStatus === 7" type="primary" @click="rebook(row)">
+              重新挂号
+            </el-button>
+            <span v-if="[2, 5, 6].includes(row.visitStatus)" class="muted">—</span>
           </template>
         </el-table-column>
       </el-table>
@@ -246,6 +354,67 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
       <p class="poll-tip">候诊信息每 30 秒自动更新；网络异常时会静默重试。</p>
     </el-dialog>
 
+    <el-dialog v-model="rescheduleOpen" title="重新选择就诊时间" width="min(760px, 96vw)">
+      <div v-if="rescheduleRow" class="reschedule-context">
+        <div>
+          <strong>当前就诊人</strong>
+          <span>原挂号 {{ rescheduleRow.regNo }}</span>
+        </div>
+        <p>
+          原号源 {{ rescheduleRow.workDate }} {{ rescheduleRow.timeSlot }} ·
+          {{ rescheduleRow.deptName }} · {{ rescheduleRow.doctorName }}。
+          可更换同科室其他医生；改期后按新号源日期重新计算 7 天有效期。
+        </p>
+        <small>最多可改期 2 次，本次为第 {{ Number(rescheduleRow.rescheduleCount || 0) + 1 }} 次。</small>
+      </div>
+
+      <el-form label-position="top">
+        <el-form-item label="新的就诊日期" required>
+          <el-date-picker
+            v-model="rescheduleDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            :disabled-date="disablePastOrToday"
+            :clearable="false"
+            style="width: 190px"
+          />
+        </el-form-item>
+      </el-form>
+
+      <div v-loading="rescheduleLoading" class="reschedule-slots">
+        <div v-for="doctor in rescheduleDoctors" :key="doctor.doctorId" class="reschedule-doctor">
+          <div class="reschedule-doctor-name">
+            <strong>{{ doctor.doctorName }}</strong>
+            <el-tag v-if="doctor.doctorId === rescheduleRow?.doctorId" size="small" type="success">原医生</el-tag>
+            <span>{{ doctor.title || '医师' }}</span>
+          </div>
+          <div class="reschedule-slot-list">
+            <button
+              v-for="slot in doctor.slots"
+              :key="slot.id"
+              type="button"
+              :disabled="slot.status !== 1 || Number(slot.remainNum) <= 0"
+              :class="{ selected: selectedScheduleId === slot.id }"
+              @click="selectedScheduleId = slot.id"
+            >
+              <strong>{{ slot.timeSlot }}</strong>
+              <span>余 {{ slot.remainNum }} 号</span>
+            </button>
+          </div>
+        </div>
+        <el-empty
+          v-if="!rescheduleLoading && !rescheduleDoctors.length"
+          :image-size="60"
+          description="该日期同科室暂无可选号源，请更换日期"
+        />
+      </div>
+      <template #footer>
+        <el-button @click="rescheduleOpen = false">取消</el-button>
+        <el-button type="primary" :loading="rescheduleSubmitting" :disabled="!selectedScheduleId"
+          @click="confirmReschedule">确认改期</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="evaluationOpen" title="评价本次就诊" width="min(560px,94vw)">
       <el-form label-position="top">
         <el-form-item label="总体满意度"><el-rate v-model="evaluation.score" /></el-form-item>
@@ -265,6 +434,26 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
 .muted {
   color: #909399;
 }
+.validity-cell { display: flex; flex-direction: column; gap: 3px; color: #304d70; }
+.validity-cell strong { font-size: 13px; }
+.validity-cell small { color: #66819f; }
+.validity-cell.expired { color: #8a94a2; }
+.no-show-note { display: block; margin-top: 4px; color: #a35a19; font-size: 11px; }
+.patient-appointments :deep(.expired-row) { color: #8a94a2; background: #f3f5f8 !important; }
+.patient-appointments :deep(.expired-row .cell) { opacity: .72; }
+.reschedule-context { margin-bottom: 16px; padding: 14px 16px; color: #36536f; background: #f0f6fd; border: 1px solid #cfe0f4; border-radius: 12px; }
+.reschedule-context > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.reschedule-context p { margin: 8px 0 5px; line-height: 1.65; }
+.reschedule-context small { color: #667c93; }
+.reschedule-slots { display: grid; min-height: 120px; gap: 12px; }
+.reschedule-doctor { padding: 12px; background: #f8fafc; border: 1px solid #dfe7f1; border-radius: 11px; }
+.reschedule-doctor-name { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.reschedule-doctor-name span { color: #718096; font-size: 12px; }
+.reschedule-slot-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.reschedule-slot-list button { display: flex; min-width: 132px; flex-direction: column; align-items: flex-start; gap: 3px; padding: 10px 12px; color: #244f80; text-align: left; background: #fff; border: 1px solid #c8d8ea; border-radius: 9px; cursor: pointer; font: inherit; }
+.reschedule-slot-list button span { color: #6a7f94; font-size: 12px; }
+.reschedule-slot-list button.selected { color: #175fbd; background: #eaf3ff; border-color: #2676d8; box-shadow: 0 0 0 1px #2676d8 inset; }
+.reschedule-slot-list button:disabled { color: #98a2ae; background: #f0f2f5; cursor: not-allowed; }
 .follow-reason { display: block; margin-top: 4px; color: #8e4a25; line-height: 1.35; white-space: normal; }
 .follow-up-notices { display: grid; gap: 10px; margin-bottom: 14px; padding: 15px; background: #eef8f5; border: 1px solid #b9ddd4; border-radius: 14px; }
 .follow-up-heading, .follow-up-notices article > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }

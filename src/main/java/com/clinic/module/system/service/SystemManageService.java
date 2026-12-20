@@ -130,7 +130,7 @@ public class SystemManageService {
                 .stream().map(SysRolePermission::getPermissionId).toList();
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BizException.class)
     public void saveRolePermissions(Long roleId, SaveRolePermissionsDTO dto, Long operatorId) {
         SysRole role = roleMapper.selectById(roleId);
         if (role == null) throw new BizException(ErrorCode.NOT_FOUND, "角色不存在");
@@ -143,6 +143,17 @@ public class SystemManageService {
             if (!codes.containsAll(required)) {
                 throw new BizException(ErrorCode.BIZ_ERROR,
                         "管理员角色至少必须保留系统管理菜单、查看和编辑权限");
+            }
+            List<String> forbidden = codes.stream()
+                    .filter(PermissionService.ADMIN_FORBIDDEN_PERMISSIONS::contains).toList();
+            if (!forbidden.isEmpty()) {
+                auditLogService.record("SYSTEM", "ROLE_PERMISSION_BLOCKED", "SYS_ROLE", roleId,
+                        role.getRoleCode(), operatorId,
+                        "【权限拦截】禁止管理员重新授予临床、检查、药房、收费或患者写权限",
+                        "当前权限：" + String.join(",", permissionService.permissionCodesOf(role.getRoleCode())),
+                        "被拒绝权限：" + String.join(",", forbidden));
+                throw new BizException(ErrorCode.BIZ_ERROR,
+                        "管理员角色不能授予临床、检查、药房、收费或患者写权限：" + String.join("、", forbidden));
             }
         }
         List<String> before = permissionService.permissionCodesOf(role.getRoleCode());
@@ -190,16 +201,19 @@ public class SystemManageService {
         }
         user.setPassword(passwordEncoder.encode(dto.newPassword()));
         userMapper.updateById(user);
+        boolean resettingAnotherAccount = !Objects.equals(user.getId(), operatorId);
         auditLogService.record(
                 "SYSTEM",
-                "USER_PASSWORD_UPDATE",
+                resettingAnotherAccount ? "USER_PASSWORD_RESET" : "USER_PASSWORD_UPDATE",
                 "SYS_USER",
                 user.getId(),
                 user.getUsername(),
                 operatorId,
-                "管理员修改账号密码：" + user.getUsername() + "（" + safeName(user) + "）",
-                "密码已设置",
-                "密码已更新"
+                resettingAnotherAccount
+                        ? "【高风险】管理员重置他人密码：" + user.getUsername() + "（" + safeName(user) + "）"
+                        : "用户修改当前账号密码：" + user.getUsername(),
+                "密码哈希已设置",
+                resettingAnotherAccount ? "密码哈希已由管理员重置" : "密码哈希已更新"
         );
     }
 

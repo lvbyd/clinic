@@ -15,13 +15,13 @@ const ROLE_CARDS = {
   doctor: [
     ['doctor-waiting', '待接诊人数'],
     ['doctor-in-progress', '接诊中'],
+    ['doctor-no-show', '爽约未到'],
     ['doctor-report-reminders', '报告已出待查看'],
     ['doctor-followups-today', '今日复诊安排'],
     ['doctor-schedule', '我的排班']
   ],
   examiner: [
     ['examiner-waiting', '待检查'],
-    ['examiner-in-progress', '检查中'],
     ['examiner-reported-today', '今日已出报告'],
     ['examiner-overdue', '超时未出报告']
   ],

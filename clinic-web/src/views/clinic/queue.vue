@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import TablePage from '../../components/TablePage.vue'
+import DoctorQueuePanel from '../../components/DoctorQueuePanel.vue'
 import FollowUpDialog from '../../components/FollowUpDialog.vue'
 import { clinicApi } from '../../api/clinic'
 import { departmentApi } from '../../api/basic'
@@ -9,12 +10,14 @@ import { useUserStore } from '../../store/user'
 import { useStaffBadgesStore } from '../../store/staffBadges'
 
 const router = useRouter()
+const route = useRoute()
 const store = useUserStore()
 const staffBadges = useStaffBadgesStore()
 const depts = ref([])
 const now = ref(new Date())
-const activeTab = ref('today')
-const selectedDate = ref(localDateKey(new Date()))
+const activeTab = ref(route.query.view === 'schedule' ? 'schedule' : 'today')
+const selectedDate = ref(typeof route.query.date === 'string' && route.query.date
+  ? route.query.date : localDateKey(new Date()))
 const selectedDoctorId = ref(null)
 const adminDoctors = ref([])
 const weekSummary = ref([])
@@ -23,9 +26,15 @@ const scheduleLoading = ref(false)
 const detailVisible = ref(false)
 const selectedPatient = ref(null)
 const reportReminders = ref([])
+const reportReminderLoading = ref(false)
+const reportReminderError = ref('')
 const followUpVisible = ref(false)
 const followUpRegId = ref(null)
-const scheduleFilters = reactive({ visitStatus: '', keyword: '' })
+const scheduleFilters = reactive({
+  visitStatus: ['pending', 'completed'].includes(route.query.visitStatus) ? route.query.visitStatus : '',
+  keyword: '',
+  source: route.query.source === 'followup' ? 'followup' : ''
+})
 let clockTimer
 
 const STATUS = {
@@ -78,7 +87,9 @@ const filteredGroups = computed(() => {
           : patient.visitStatus === 4
       )
       const nameOk = !keyword || (patient.patientName || '').toLowerCase().includes(keyword)
-      return statusOk && nameOk
+      const sourceOk = !scheduleFilters.source
+        || (scheduleFilters.source === 'followup' && patient.source === 7)
+      return statusOk && nameOk && sourceOk
     })
   })).filter(group => group.patients.length)
 })
@@ -183,7 +194,24 @@ function openFollowUp(regId) {
 
 async function loadReportReminders() {
   if (!store.hasPerm('clinic:view')) return
-  reportReminders.value = await clinicApi.reportReminders({ silent: true }).catch(() => [])
+  reportReminderLoading.value = true
+  try {
+    reportReminders.value = await clinicApi.reportReminders({ silent: true })
+    reportReminderError.value = ''
+  } catch (error) {
+    // 保留上次成功结果，不能把接口失败当成“没有提醒”。
+    reportReminderError.value = error?.message || '报告提醒读取失败，请重试'
+  } finally {
+    reportReminderLoading.value = false
+  }
+}
+
+function openReportReminder(item) {
+  if (!item.recordId) {
+    reportReminderError.value = '该提醒缺少病历信息，请重新加载提醒后再试'
+    return
+  }
+  router.push(`/clinic/records/${item.recordId}`)
 }
 
 onMounted(async () => {
@@ -200,6 +228,9 @@ onMounted(async () => {
   if (store.user?.roleCode === 'admin' && store.hasPerm('clinic:view')) {
     adminDoctors.value = await clinicApi.scheduleDoctors().catch(() => [])
   }
+  if (activeTab.value === 'schedule') {
+    await Promise.all([loadWeek(), loadDay()])
+  }
 })
 
 onBeforeUnmount(() => {
@@ -209,13 +240,20 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="queue-page">
-    <section v-if="reportReminders.length" class="report-reminders" aria-label="报告已出待查看">
+    <section v-if="reportReminders.length || reportReminderError" class="report-reminders" aria-label="报告已出待查看">
       <div class="reminder-title">
         <strong>报告已出待查看</strong>
-        <span>{{ reportReminders.length }} 份报告在原就诊完成后出具</span>
+        <span v-if="reportReminderError">提醒读取失败，已保留上次结果</span>
+        <span v-else>{{ reportReminders.length }} 份报告在原就诊完成后出具</span>
+        <button v-if="reportReminderError" type="button" class="reminder-retry" :disabled="reportReminderLoading"
+          @click="loadReportReminders">{{ reportReminderLoading ? '重试中…' : '重试' }}</button>
+      </div>
+      <div v-if="reportReminderError" class="reminder-error" role="alert">
+        <strong>报告提醒加载失败</strong>
+        <span>{{ reportReminderError }}</span>
       </div>
       <button v-for="item in reportReminders" :key="`${item.regId}-${item.examOrderId}`" type="button"
-        class="report-reminder" @click="openVisit(item)">
+        class="report-reminder" @click="openReportReminder(item)">
         <span><strong>{{ item.patientName || '患者' }}</strong> · 报告 {{ item.examOrderNo }}</span>
         <small>原挂号 {{ item.regNo }} · {{ item.reportedTime }} · 点击查看病历与报告</small>
       </button>
@@ -230,9 +268,12 @@ onBeforeUnmount(() => {
         @click="router.push('/basic/patient')">相关患者档案</el-button>
     </div>
 
+  <DoctorQueuePanel v-if="activeTab === 'today' && store.user?.roleCode === 'doctor'" />
+
   <TablePage
-    v-if="activeTab === 'today'"
+    v-else-if="activeTab === 'today'"
     :fetch="fetchData"
+    :initial-query="{ visitStatus: Number(route.query.visitStatus) || undefined }"
     :show-status="false"
     keyword-placeholder="患者姓名 / 挂号号"
     empty-title="暂无待接诊患者"
@@ -520,6 +561,9 @@ onBeforeUnmount(() => {
 }
 
 .report-reminder:hover { background: #fff; border-color: #c9954c; }
+.reminder-retry { align-self: flex-start; min-height: 30px; padding: 0 10px; color: #8e4a25; cursor: pointer; background: #fff; border: 1px solid #d6aa64; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 700; }
+.reminder-error { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 12px; color: #9d2e25; background: #fff; border: 1px solid #e7b9b2; border-radius: 9px; }
+.reminder-error span { color: #7a5a56; font-size: 12px; }
 .drawer-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 
 .queue-tabs {

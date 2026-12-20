@@ -11,6 +11,10 @@ public record FollowUpOptionsVO(
         String deptName,
         List<LocalDate> dates,
         List<FollowUpSlotVO> slots,
-        Long existingFollowUpRegId
+        Long existingFollowUpRegId,
+        String existingFollowUpRegNo,
+        LocalDate existingWorkDate,
+        String existingTimeSlot,
+        String existingReason
 ) {
 }

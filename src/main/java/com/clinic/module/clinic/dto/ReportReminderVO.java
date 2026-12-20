@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 public record ReportReminderVO(
         Long regId,
         String regNo,
+        Long recordId,
         Long patientId,
         String patientName,
         Long examOrderId,

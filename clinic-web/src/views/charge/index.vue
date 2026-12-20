@@ -52,7 +52,7 @@ async function fetchPending(params) {
     examApi.pendingForCharge({ keyword: params.keyword }),
     chargeApi.pendingRegistrations({ keyword: params.keyword })
   ])
-  const registrations = (registrationRows || []).map(row => ({
+  let registrations = (registrationRows || []).map(row => ({
     chargeKind: 'registration',
     chargeId: row.chargeId,
     presNo: row.chargeNo,
@@ -67,7 +67,7 @@ async function fetchPending(params) {
     totalAmount: row.totalAmount,
     createTime: row.createTime
   }))
-  const exams = (examRows || []).map(row => ({
+  let exams = (examRows || []).map(row => ({
     chargeKind: 'exam',
     examOrderId: row.order.id,
     presNo: row.order.orderNo,
@@ -82,10 +82,14 @@ async function fetchPending(params) {
     totalAmount: row.order.totalAmount,
     createTime: row.order.orderedTime
   }))
-  const records = [...registrations, ...exams, ...(prescriptionPage?.records || [])]
+  const prescriptions = params.kind === 'exam' ? [] : (prescriptionPage?.records || [])
+  if (params.kind === 'exam') registrations = []
+  else if (params.kind === 'prescription') exams = []
+  const records = params.kind === 'exam' ? exams : params.kind === 'prescription'
+    ? prescriptions : [...registrations, ...exams, ...prescriptions]
   return {
     ...prescriptionPage,
-    total: Number(prescriptionPage?.total || 0) + exams.length + registrations.length,
+    total: records.length,
     records
   }
 }
@@ -240,6 +244,7 @@ onBeforeUnmount(() => {
           v-if="activeTab === 'pending'"
           ref="pendingRef"
           :fetch="fetchPending"
+          :initial-query="{ kind: route.query.kind }"
           :show-status="false"
           keyword-placeholder="处方号 / 患者姓名"
           empty-title="暂无待收费处方"
@@ -297,6 +302,7 @@ onBeforeUnmount(() => {
           v-if="activeTab === 'records'"
           ref="recordRef"
           :fetch="fetchRecords"
+          :initial-query="{ date: route.query.date }"
           :show-status="false"
           keyword-placeholder="收费单号"
           empty-title="暂无收费记录"

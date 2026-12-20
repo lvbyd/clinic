@@ -97,7 +97,7 @@ watch(() => props.modelValue, (visible) => {
         :closable="false"
         show-icon
         title="本次就诊已经安排过复诊"
-        description="系统不会再占用号源，也不会生成第二条复诊挂号。"
+        :description="`已有安排：${options.existingWorkDate || '待确认'} ${options.existingTimeSlot || ''}，挂号 ${options.existingFollowUpRegNo || ''}${options.existingReason ? `；原因：${options.existingReason}` : ''}。系统不会再占用号源或生成第二条复诊挂号。`"
       />
 
       <template v-else>

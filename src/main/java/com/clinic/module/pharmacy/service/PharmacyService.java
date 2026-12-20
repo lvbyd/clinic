@@ -372,14 +372,13 @@ public class PharmacyService {
                     .or().like(Medicine::getGenericName, keyword)
                     .or().like(Medicine::getMedCode, keyword));
         }
-        if (Boolean.TRUE.equals(warnOnly)) {
-            wrapper.apply("stock_total <= warn_stock");
-        }
         wrapper.orderByAsc(Medicine::getMedCode);
 
-        if (StringUtils.hasText(risk)) {
+        if (Boolean.TRUE.equals(warnOnly) || StringUtils.hasText(risk)) {
             List<MedicineStockVO> filtered = toStockVOs(medicineMapper.selectList(wrapper)).stream()
-                    .filter(item -> switch (risk) {
+                    .filter(item -> !Boolean.TRUE.equals(warnOnly)
+                            || item.warn() || item.nearExpiryCount() > 0 || item.expiredCount() > 0)
+                    .filter(item -> !StringUtils.hasText(risk) || switch (risk) {
                         case "near" -> item.nearExpiryCount() > 0;
                         case "expired" -> item.expiredCount() > 0;
                         default -> true;

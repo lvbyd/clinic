@@ -12,7 +12,7 @@ $migrations = @(
     "m8_operations_schema.sql", "m9_refund_review_schema.sql",
     "m10_hospital_content_schema.sql", "m11_schema.sql", "m12_seed_enrich.sql",
     "m13_huayitong.sql", "m14_fix.sql", "m15_ai.sql", "m16_visit_decoupling.sql",
-    "m19_role_permissions.sql"
+    "m19_role_permissions.sql", "m20_review_fixes.sql", "m21_appointment_validity.sql"
 )
 
 foreach ($file in $migrations) {

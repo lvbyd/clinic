@@ -29,6 +29,22 @@ const visitStatus = computed(() => [3, 8].includes(reg.value?.visitStatus) ? 2 :
 const inProgress = computed(() => visitStatus.value === 2)
 const canManage = computed(() => Boolean(detail.value?.canManage))
 const editable = computed(() => canManage.value && inProgress.value)
+const canArrangeFollowUp = computed(() => canManage.value && [2, 3, 4, 8].includes(reg.value?.visitStatus))
+const canStartVisit = computed(() => {
+  if (!canManage.value || visitStatus.value !== 1 || !reg.value) return false
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  return reg.value.workDate <= today || Boolean(reg.value.checkinTime)
+})
+const startHint = computed(() => {
+  if (canStartVisit.value || visitStatus.value !== 1 || !reg.value) return ''
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  if (reg.value.workDate > today) {
+    return '尚未到号源日期且患者未签到，暂不能提前接诊。'
+  }
+  return '该挂号已爽约，请返回“爽约未到”页签补接诊。'
+})
 
 const recordForm = reactive({
   chiefComplaint: '', presentIllness: '', pastHistory: '', physicalExam: '',
@@ -68,7 +84,8 @@ const prescriptionTotal = computed(() => rows.value.reduce((sum, row) => sum + s
 const STATUS = {
   1: { text: '待接诊', type: 'warning' }, 2: { text: '接诊中', type: 'primary' },
   4: { text: '已完成', type: 'success' }, 5: { text: '已退号', type: 'info' },
-  6: { text: '已退费', type: 'info' }
+  6: { text: '已退费', type: 'info' },
+  7: { text: '已过期', type: 'info' }
 }
 const EXAM_STATUS = { 1: '待缴费', 2: '待检查', 3: '检查中', 4: '已出报告', 5: '已取消', 6: '已退费' }
 const PRESCRIPTION_STATUS = { 1: '待缴费', 2: '已缴费', 3: '已发药', 4: '已退药' }
@@ -136,6 +153,7 @@ async function orderExams() {
   }
   examSubmitting.value = true
   try {
+    await saveMedicalRecord(true)
     await examApi.create({ regId, recordId: detail.value?.medicalRecord?.id, itemIds: selectedExams.value })
     ElMessage.success('检查单已开具，患者可独立缴费；不影响继续开药和追加检查')
     selectedExams.value = []
@@ -207,6 +225,7 @@ async function submitPrescription() {
   if (!confirmed) return
   submitting.value = true
   try {
+    await saveMedicalRecord(true)
     await clinicApi.prescribe({
       regId, diagnosis: diagnosis.value.trim(), advice: advice.value.trim(),
       items: rows.value.map(row => ({
@@ -321,7 +340,7 @@ onMounted(async () => {
         </div>
         <div class="head-actions">
           <el-button plain @click="openPatientRecords">历次病历</el-button>
-          <el-button v-if="canManage" type="primary" plain @click="followUpVisible = true">安排复诊</el-button>
+          <el-button v-if="canArrangeFollowUp" type="primary" plain @click="followUpVisible = true">安排复诊</el-button>
           <span>{{ reg.deptName }} · {{ reg.doctorName }} · {{ reg.workDate }} {{ reg.timeSlot }}</span>
         </div>
       </div>
@@ -338,8 +357,8 @@ onMounted(async () => {
         title="当前为只读查看。只有该挂号的接诊医生本人可以编辑病历、开检查、开处方、完成就诊或安排复诊。" />
 
       <el-card v-if="visitStatus === 1" shadow="never">
-        <el-empty description="该患者尚未开始接诊" :image-size="80">
-          <el-button v-if="canManage" type="primary" :loading="starting" @click="startVisit">开始接诊</el-button>
+        <el-empty :description="startHint || '该患者尚未开始接诊'" :image-size="80">
+          <el-button v-if="canStartVisit" type="primary" :loading="starting" @click="startVisit">开始接诊</el-button>
         </el-empty>
       </el-card>
 

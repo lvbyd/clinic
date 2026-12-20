@@ -31,6 +31,8 @@ services:
       - ./sql/m15_ai.sql:/docker-entrypoint-initdb.d/15_m15.sql:ro
       - ./sql/m16_visit_decoupling.sql:/docker-entrypoint-initdb.d/16_m16.sql:ro
       - ./sql/m19_role_permissions.sql:/docker-entrypoint-initdb.d/19_m19.sql:ro
+      - ./sql/m20_review_fixes.sql:/docker-entrypoint-initdb.d/20_m20.sql:ro
+      - ./sql/m21_appointment_validity.sql:/docker-entrypoint-initdb.d/21_m21.sql:ro
 
 volumes:
   clinic-mysql-data:

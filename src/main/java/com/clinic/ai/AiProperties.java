@@ -12,7 +12,7 @@ public class AiProperties {
     private boolean enabled = true;
     private String baseUrl = "";
     private String apiKey = "";
-    private String model = "";
+    private String model = "deepseek-flash";
     private int timeoutSeconds = 60;
     private int maxHistoryMessages = 20;
 
