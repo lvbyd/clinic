@@ -11,6 +11,7 @@ public final class VisitStatuses {
     public static final int CANCELLED = 5;
     public static final int REFUNDED = 6;
     public static final int EXPIRED = 7;
+    public static final int PAYMENT_TIMED_OUT = 9;
 
     private VisitStatuses() {
     }

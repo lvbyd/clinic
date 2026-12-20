@@ -33,6 +33,7 @@ import com.clinic.module.record.service.MedicalRecordService;
 import com.clinic.module.record.service.MedicalRecordArchiveService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.security.LoginUser;
@@ -349,8 +350,17 @@ class VisitDecouplingIntegrationTest {
         reg.setVisitStatus(status);
         reg.setActiveFlag(1);
         reg.setRegTime(LocalDateTime.now());
+        if (status != 1) {
+            reg.setValidUntil(RegistrationLifecycleService.validUntil(schedule.getWorkDate()));
+        }
         registrationMapper.insert(reg);
         chargeService.createRegistrationCharge(reg);
+        if (status != 1) {
+            jdbc.update("""
+                    UPDATE charge SET pay_status=2,pay_time=NOW()
+                    WHERE reg_id=? AND pres_id IS NULL AND exam_order_id IS NULL
+                    """, reg.getId());
+        }
         return new Visit(reg);
     }
 

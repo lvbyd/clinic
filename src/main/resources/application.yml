@@ -36,6 +36,9 @@ clinic:
   jwt:
     secret: clinic-m1-jwt-secret-key-change-me-32bytes-min
     expire-hours: 12
+  registration:
+    # 正价挂号从创建起保留号源；超过该时限仍未缴费则进入状态 9 并释放号源。
+    payment-timeout-minutes: ${CLINIC_REGISTRATION_PAYMENT_MINUTES:30}
 
 ai:
   enabled: ${AI_ENABLED:true}

@@ -51,12 +51,14 @@ public class FollowUpService {
     private final PatientExperienceService experienceService;
     private final AuditLogService auditLogService;
     private final VisitDoctorGuard doctorGuard;
+    private final RegistrationLifecycleService registrationLifecycle;
 
     public FollowUpService(RegistrationMapper registrationMapper, ScheduleMapper scheduleMapper,
                            ScheduleService scheduleService, EmployeeMapper employeeMapper,
                            DepartmentMapper departmentMapper, PatientMapper patientMapper,
                            ChargeService chargeService, PatientExperienceService experienceService,
-                           AuditLogService auditLogService, VisitDoctorGuard doctorGuard) {
+                           AuditLogService auditLogService, VisitDoctorGuard doctorGuard,
+                           RegistrationLifecycleService registrationLifecycle) {
         this.registrationMapper = registrationMapper;
         this.scheduleMapper = scheduleMapper;
         this.scheduleService = scheduleService;
@@ -67,6 +69,7 @@ public class FollowUpService {
         this.experienceService = experienceService;
         this.auditLogService = auditLogService;
         this.doctorGuard = doctorGuard;
+        this.registrationLifecycle = registrationLifecycle;
     }
 
     public FollowUpOptionsVO options(Long originalRegId, LoginUser user) {
@@ -147,8 +150,15 @@ public class FollowUpService {
         String reason = StringUtils.hasText(dto.reason()) ? dto.reason().trim() : null;
         created.setFollowUpReason(reason);
         created.setActiveFlag(1);
-        created.setRegTime(LocalDateTime.now());
-        created.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+        LocalDateTime regTime = LocalDateTime.now();
+        created.setRegTime(regTime);
+        if (slot.regFee() == null || slot.regFee().signum() <= 0) {
+            created.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+            created.setPaymentDeadline(null);
+        } else {
+            created.setValidUntil(null);
+            created.setPaymentDeadline(registrationLifecycle.paymentDeadline(regTime));
+        }
         created.setRescheduleCount(0);
         created.setOperatorId(user.getId());
         try {
@@ -162,10 +172,13 @@ public class FollowUpService {
         Patient patient = patientMapper.selectById(original.getPatientId());
         Employee doctor = employeeMapper.selectById(original.getDoctorId());
         if (patient != null) {
+            String paymentNotice = created.getValidUntil() == null
+                    ? "。请在 " + registrationLifecycle.paymentTimeoutMinutes()
+                            + " 分钟内完成缴费，超时自动取消" : "。挂号已生效";
             String notice = "医生已为您安排复诊：" + (doctor == null ? "" : doctor.getName() + "，")
                     + slot.workDate() + " " + slot.timeSlot()
                     + (reason == null ? "" : "；复诊原因：" + reason)
-                    + "。原挂号 " + original.getRegNo();
+                    + paymentNotice + "。原挂号 " + original.getRegNo();
             try {
                 experienceService.publish(patient.getUserId(), patient.getId(), "FOLLOW_UP",
                         "医生已安排复诊", notice, "/patient/appointments", created.getId());

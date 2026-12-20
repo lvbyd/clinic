@@ -20,6 +20,9 @@ import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
+import com.clinic.module.schedule.entity.Schedule;
+import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
 import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.exam.entity.ExamOrder;
@@ -30,7 +33,9 @@ import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.LoginUser;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
@@ -62,6 +67,9 @@ public class ChargeService {
     private final PaymentService paymentService;
     private final PatientExperienceService experienceService;
     private final ExamOrderMapper examOrderMapper;
+    private final RegistrationLifecycleService registrationLifecycle;
+    private final TransactionTemplate transactionTemplate;
+    private final ScheduleMapper scheduleMapper;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
@@ -69,7 +77,10 @@ public class ChargeService {
                          PharmacyService pharmacyService,
                                  AuditLogService auditLogService, PaymentService paymentService,
                                  PatientExperienceService experienceService,
-                                 ExamOrderMapper examOrderMapper) {
+                                 ExamOrderMapper examOrderMapper,
+                                 RegistrationLifecycleService registrationLifecycle,
+                                 PlatformTransactionManager transactionManager,
+                                 ScheduleMapper scheduleMapper) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
         this.patientMapper = patientMapper;
@@ -81,6 +92,9 @@ public class ChargeService {
         this.paymentService = paymentService;
         this.experienceService = experienceService;
         this.examOrderMapper = examOrderMapper;
+        this.registrationLifecycle = registrationLifecycle;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.scheduleMapper = scheduleMapper;
     }
 
     public IPage<PendingChargeVO> pending(long page, long size, String keyword) {
@@ -143,6 +157,7 @@ public class ChargeService {
     }
 
     public List<RegistrationChargeVO> pendingRegistrationCharges(String keyword, Long patientId) {
+        registrationLifecycle.expirePaymentDue();
         var wrapper = Wrappers.<Charge>lambdaQuery()
                 .eq(Charge::getPayStatus, 1)
                 .eq(patientId != null, Charge::getPatientId, patientId)
@@ -170,7 +185,8 @@ public class ChargeService {
                     charge.getPatientId(), patient == null ? null : patient.getName(),
                     patient == null ? null : patient.getGender(),
                     patient == null ? null : patient.getPhone(),
-                    charge.getRegFee(), charge.getAmount(), charge.getCreateTime());
+                    charge.getRegFee(), charge.getAmount(), charge.getCreateTime(),
+                    reg == null ? null : reg.getPaymentDeadline());
         }).filter(row -> normalized == null
                 || contains(row.chargeNo(), normalized)
                 || contains(row.regNo(), normalized)
@@ -199,8 +215,16 @@ public class ChargeService {
                 .eq(Charge::getPayStatus, 2)) > 0;
     }
 
-    @Transactional
     public Long collectRegistration(Long chargeId, Integer payType, LoginUser user, int channel) {
+        // 先让已超时记录在独立事务中进入状态 9；即使随后缴费被拒，取消和释放也不会回滚。
+        registrationLifecycle.expirePaymentDue();
+        Long result = transactionTemplate.execute(status ->
+                collectRegistrationInTransaction(chargeId, payType, user, channel));
+        return result;
+    }
+
+    private Long collectRegistrationInTransaction(Long chargeId, Integer payType,
+                                                  LoginUser user, int channel) {
         Charge charge = chargeMapper.selectById(chargeId);
         if (charge == null || !isRegistrationCharge(charge)) {
             throw new BizException(ErrorCode.NOT_FOUND, "挂号费收费单不存在");
@@ -208,8 +232,46 @@ public class ChargeService {
         if (charge.getPayStatus() == 2) {
             return charge.getId();
         }
+        if (charge.getPayStatus() == 4) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+        }
         if (charge.getPayStatus() != 1) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号费收费单当前不可缴费");
+        }
+        Registration registration = registrationMapper.selectByIdForUpdate(charge.getRegId());
+        if (registration == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号记录不存在");
+        }
+        if (Integer.valueOf(com.clinic.module.clinic.support.VisitStatuses.PAYMENT_TIMED_OUT)
+                .equals(registration.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+        }
+        if (!Integer.valueOf(com.clinic.module.clinic.support.VisitStatuses.WAITING)
+                .equals(registration.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号当前状态不可缴费，请重新挂号");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (registration.getValidUntil() == null) {
+            if (registration.getPaymentDeadline() == null
+                    || !registration.getPaymentDeadline().isAfter(now)) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+            }
+            Schedule schedule = scheduleMapper.selectById(registration.getScheduleId());
+            if (schedule == null || schedule.getWorkDate() == null) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号号源不存在，无法激活有效期");
+            }
+            // 有效期只在支付成功事务内首次生效。
+            LocalDateTime validUntil = RegistrationLifecycleService.validUntil(schedule.getWorkDate());
+            int activated = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                    .eq(Registration::getId, registration.getId())
+                    .eq(Registration::getVisitStatus, 1)
+                    .isNull(Registration::getValidUntil)
+                    .gt(Registration::getPaymentDeadline, now)
+                    .set(Registration::getValidUntil, validUntil));
+            if (activated == 0) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态或缴费时限已变化，请刷新后重试");
+            }
+            registration.setValidUntil(validUntil);
         }
         int updated = chargeMapper.update(null, Wrappers.<Charge>lambdaUpdate()
                 .eq(Charge::getId, chargeId)
@@ -218,7 +280,7 @@ public class ChargeService {
                 .set(Charge::getPayType, payType)
                 .set(Charge::getChannel, channel)
                 .set(Charge::getCashierId, user == null ? null : user.getId())
-                .set(Charge::getPayTime, LocalDateTime.now()));
+                .set(Charge::getPayTime, now));
         if (updated == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号费已缴费或状态已变化，请刷新后重试");
         }
@@ -227,7 +289,9 @@ public class ChargeService {
         auditLogService.record("CHARGE", "COLLECT", "CHARGE", charge.getId(),
                 charge.getChargeNo(), user == null ? null : user.getId(),
                 channel == 2 ? "患者自助缴纳挂号费" : "窗口收取挂号费",
-                "挂号费：待缴费", "挂号费：已缴费；金额：" + charge.getAmount());
+                "挂号费：待缴费；有效期未生效",
+                "挂号费：已缴费；金额：" + charge.getAmount()
+                        + "；有效期至：" + registration.getValidUntil());
         return charge.getId();
     }
 
@@ -400,6 +464,11 @@ public class ChargeService {
         if (charge.getPayStatus() != 2) {
             throw new BizException(ErrorCode.BIZ_ERROR, "该收费单未支付，不可退费");
         }
+        Long operatorId = user == null ? null : user.getId();
+        if (operatorId != null && operatorId.equals(charge.getCashierId())) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "退费审核人与原收费操作人不能是同一账号，请由另一名挂号收费员办理");
+        }
         Prescription pres = charge.getPresId() == null ? null
                 : presMapper.selectById(charge.getPresId());
         if (pres != null && pres.getStatus() == 4) {
@@ -407,7 +476,6 @@ public class ChargeService {
         }
 
         String normalizedReason = StringUtils.hasText(reason) ? reason.trim() : "未填写原因";
-        Long operatorId = user == null ? null : user.getId();
         boolean returned = false;
         DrugReturnResultVO returnResult = null;
         if (pres != null && pres.getStatus() == 3) {
@@ -474,6 +542,7 @@ public class ChargeService {
     }
 
     public Map<String, Object> today() {
+        registrationLifecycle.expirePaymentDue();
         LocalDateTime start = LocalDate.now().atStartOfDay();
         long count = chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
                 .eq(Charge::getPayStatus, 2)

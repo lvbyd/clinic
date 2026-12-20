@@ -27,6 +27,8 @@ public record PatientRegistrationVO(
         boolean feePaid,
         boolean expired,
         boolean noShow,
-        boolean canReschedule
+        boolean canReschedule,
+        LocalDateTime paymentDeadline,
+        boolean paymentPending
 ) {
 }

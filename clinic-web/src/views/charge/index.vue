@@ -35,7 +35,7 @@ const today = ref({
 })
 
 const PAY_TYPES = { 1: '现金', 2: '微信', 3: '支付宝', 4: '医保' }
-const PAY_STATUS = { 1: '未支付', 2: '已支付', 3: '已退款' }
+const PAY_STATUS = { 1: '未支付', 2: '已支付', 3: '已退款', 4: '已关闭' }
 const REVIEW_STATUS = { 1: '待审核', 2: '已通过', 3: '已拒绝' }
 const PRES_STATUS = { 1: '未缴费', 2: '待取药', 3: '已取药', 4: '已退费' }
 
@@ -331,6 +331,7 @@ onBeforeUnmount(() => {
               <el-select v-model="query.payStatus" placeholder="全部状态" clearable style="width: 120px">
                 <el-option label="已支付" :value="2" />
                 <el-option label="已退款" :value="3" />
+                <el-option label="已关闭" :value="4" />
               </el-select>
             </el-form-item>
           </template>
@@ -360,7 +361,7 @@ onBeforeUnmount(() => {
                 <template #default="{ row }">
                   <span>{{ row.payTime || '—' }}</span>
                   <small v-if="row.payStatus === 3">{{ row.refundTime }} · {{ row.refundReason || '未填写原因' }}</small>
-                  <small v-else>{{ row.cashierName || '收费员待确认' }}</small>
+                  <small v-else>{{ row.cashierName || '挂号收费员待确认' }}</small>
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="164" fixed="right" align="right">

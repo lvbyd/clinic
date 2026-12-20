@@ -18,7 +18,7 @@ Spring Boot 3 + MyBatis-Plus + MySQL + Vue 3 + Element Plus。
 docker compose up -d mysql
 ```
 
-Compose 会按顺序挂载 `sql/m1_schema.sql` 至 `sql/m20_review_fixes.sql`，再执行 `sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql` 与 `sql/m24_merge_registrar_cashier.sql`。若已经存在 `clinic` 数据库和卷，需要手工按同一顺序执行尚未应用的增量迁移。
+Compose 会按顺序挂载 `sql/m1_schema.sql` 至 `sql/m20_review_fixes.sql`，再执行 `sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql` 与 `sql/m25_payment_policy_and_accounts.sql`。若已经存在 `clinic` 数据库和卷，需要手工按同一顺序执行尚未应用的增量迁移。
 
 迁移执行遇到错误时，`start-clinic.ps1` 会立即停止后续脚本和应用启动。终端会明确显示失败的 `sql/文件名`，其上方的 MySQL 报错会指出出错行；修复该 SQL 后从失败文件重新执行即可，前面已成功执行的脚本可安全重跑。
 
@@ -28,7 +28,7 @@ Compose 会按顺序挂载 `sql/m1_schema.sql` 至 `sql/m20_review_fixes.sql`，
 .\start-clinic.ps1 -MysqlUser root -MysqlPassword 123456
 ```
 
-脚本会依次执行 `m1`–`m16`、`m19`、`m20`、`m21`、`m22`、`m23`、`m24`，Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。也可分开运行：
+脚本会依次执行 `m1`–`m16`、`m19`、`m20`、`m21`、`m22`、`m23`、`m24`、`m25`，Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。也可分开运行：
 
 ```powershell
 .\mvnw.cmd -DskipTests package
@@ -47,13 +47,18 @@ npm run dev
 | 管理员 | `admin` |
 | 医生 | `doctor` |
 | 药师 | `pharmacist` |
-| 收费员（收费与挂号合并） | `cashier` |
+| 挂号收费员（收费与挂号合并） | `cashier` |
+| 第二挂号收费员（退费复核） | `cashier2` |
 | 检验检查医生 | `examiner` |
 | 原患者主演示账号 | `13900000001` |
 | 编号医生账号 | `doctor1` 至 `doctor22` |
-| 扩充患者账号 | `patient1` 至 `patient10` |
+| 扩充患者账号 | `13900000002` 至 `13900000010`（用户名即登录手机号） |
 
-现场挂号、退号、待签到和收费/退费已经合并到 `cashier`。独立 `registrar` 角色与演示账号已下线，不再提供第二个挂号员登录入口；历史挂号员用户会保留密码并迁移为收费员。
+现场挂号、退号、待签到和收费/退费已经合并到 `cashier`。独立 `registrar` 角色与演示账号已下线，不再提供第二个挂号员登录入口；历史挂号员用户会保留密码并迁移为挂号收费员。
+
+正价挂号创建后只保留 **30 分钟缴费时限**，未缴时 `valid_until` 为空，不进入医生有效排队、不计爽约、不发爽约提醒，也不能改期。缴费成功后才激活“号源日 + 6 天 23:59:59”；超时进入独立的“超时已取消”状态并释放号源。0 元挂号即时生效；医生安排的正价复诊同样走 30 分钟缴费时限。时限可用 `CLINIC_REGISTRATION_PAYMENT_MINUTES` 调整。
+
+同一收费单要求四眼退费：原收费操作人不能审核自己的收费单，由另一名挂号收费员（演示可用 `cashier2`）办理。
 
 主演示账号 `doctor` 保留并绑定 D001 王建国。原 `doc04`–`doc12` 已原号改为 `doctor4`–`doctor12`，绑定和密码不变；m12 也改为直接生成 `doctorN`，因此重复启动不会重新产生旧账号。扩展示意账号密码均为 `123456`，数据库只保存复用的 BCrypt 哈希。
 
@@ -85,14 +90,14 @@ npm run dev
 
 编号说明：既有 `doc04`–`doc12` 按用户要求保留数字 4–12，所以全表不能在不改旧号的前提下按科室重新连续排序。新账号按临床科室 `sort_no`、科室内职称从高到低选取代表医生，并占用当时最小可用号码，因此新账号顺序为 `doctor1`–`doctor3`、`doctor13`–`doctor22`；最终编号账号连续为 `doctor1`–`doctor22`。每个临床科室至少有 1 个可登录编号或主医生账号。
 
-扩充患者档案为 `patient1` 张桂兰、`patient2` 周建华、`patient3` 王晓梅、`patient4` 李志强、`patient5` 陈雨桐、`patient6` 赵子轩、`patient7` 林可欣、`patient8` 黄国平、`patient9` 刘秀英、`patient10` 马俊。账号用户名是 `patientN` 而非手机号；登录接口只要求用户名非空，没有手机号格式限制。`patient1`、`patient2`、`patient8` 预置历史完成就诊、归档病历和已出报告，其余 7 个无业务数据；3 人填写了过敏史。
+扩充患者账号最终为 `13900000001`–`13900000010`：原 `13900000001` 保留原账号和数据；`13900000002` 张桂兰、`13900000003` 周建华、`13900000004` 王晓梅、`13900000005` 李志强、`13900000006` 陈雨桐、`13900000007` 赵婉清（儿童家长）、`13900000008` 林可欣、`13900000009` 黄国平、`13900000010` 刘秀英。迁移会把旧 `patientN` 登录名改为对应手机号并保留绑定档案、过敏史和历史数据；系统不再有 `patientN` 用户名。`13900000002`、`13900000003`、`13900000009` 预置历史完成就诊、归档病历和已出报告，其余 6 个新增账号无业务数据。
 
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`。
+- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
-- `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目和未来 7 天轮转排班。
+- `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
 - `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊、健康档案和适老服务所需数据。
 - `m14_fix.sql` 可重复执行，为旧库中尚未关联员工档案的演示账号补齐绑定，不覆盖已有关系。
 - `m16_visit_decoupling.sql` 可重复执行，解除“每挂号一张处方”的唯一约束，增加复诊来源、报告查看和完成就诊留痕，并将历史就诊状态 `3/8` 映射为 `2（接诊中）`。
@@ -100,8 +105,9 @@ npm run dev
 - `m20_review_fixes.sql` 可重复执行，是消息幂等结构的归属迁移：它创建 `notification.dedupe_key` 和 `uk_notification_dedupe`，并升级复诊有效唯一约束；同时回填历史报告已看时间。
 - `m21_appointment_validity.sql` 必须晚于 `m16 → m19 → m20`。它增加有效期与改期次数、释放过期号源、关停未缴收费单，并为存量已缴过期挂号补退款流水和对账记录。爽约提醒使用固定键 `NO_SHOW_REMIND:<挂号ID>`，但列和唯一索引由 m20 创建，不能把 m21 当成独立初始化脚本。
 - `m22_p2_integrity.sql` 必须晚于 m20/m21：重建包含旧状态 `3/8` 的复诊防重生成列，保留首条关联并解除历史重复关联，同时回填旧通知缺失的 `patient_id`。
-- `m23_seed_departments_doctors.sql` 必须晚于 m22，可重复执行：按现有 8 个临床科室扩充到 20 个、医技 3 个排到 21–23；按 `emp_no` 新增 D013–D041 共 29 名医生，最终 41 名；按 username 幂等创建编号医生和患者账号，不重置已有密码、不覆盖已绑定关系，并为新医生预置未来 14 天错峰排班及 3 名患者的历史就诊数据。
-- `m24_merge_registrar_cashier.sql` 必须晚于 m23，可重复执行：把挂号、退号、签到与收费退费全部并入 `cashier`，原挂号员用户保留密码并转为收费员，软删除独立挂号员演示账号，最后删除 `registrar` 角色。
+- `m23_seed_departments_doctors.sql` 必须晚于 m22，可重复执行：按现有 8 个临床科室扩充到 20 个、医技 3 个排到 21–23；按 `emp_no` 只补缺新增 D013–D041 共 29 名医生，最终 41 名；按 username 幂等创建编号医生和患者账号，不重置已有密码、不覆盖已绑定关系或人工调整、不复活软删除科室医生，并为新医生预置未来 14 天错峰排班及 3 名患者的历史就诊数据。重跑还会清理未被挂号引用的未来孤儿排班。
+- `m24_merge_registrar_cashier.sql` 必须晚于 m23，可重复执行：把挂号、退号、签到与收费退费全部并入 `cashier`，原挂号员用户保留密码并转为挂号收费员，软删除独立挂号员演示账号，最后删除 `registrar` 角色。
+- `m25_payment_policy_and_accounts.sql` 必须晚于 m24：增加未缴挂号 `payment_deadline`，取消超时未缴并释放号源；把患者登录名收敛为 `13900000001`–`13900000010`；一次性清理新医生膨胀的未来排班并对齐历史过敏快照；增加 `cashier2` 用于四眼退费并统一角色名为“挂号收费员”。
 
 ### 迁移缺失后果
 

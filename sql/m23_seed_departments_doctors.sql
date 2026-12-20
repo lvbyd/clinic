@@ -6,6 +6,17 @@ SET NAMES utf8mb4;
 -- 保留全部既有科室、医生、账号和业务引用；只新增，或把 m12 旧账号 doc04–doc12 原号改名。
 -- 密码统一复用现有演示账号的 BCrypt 哈希（明文 123456），不写明文，不重置已存在账号的密码。
 
+-- 旧版本重复执行 m23 时会把已有种子重新启用或覆盖。这里用一次迁移标记收敛：
+-- 新库首次执行仍会调整原科室排序；已执行过（或已有任何 m23 新增科室/医生）的库不再
+-- 改写既有科室，后续软删除和人工调整由管理端数据优先。
+SET @m23_seed_applied=(
+  EXISTS(SELECT 1 FROM operation_audit_log
+         WHERE deleted=0 AND module_code='SYSTEM' AND action_code='M23_SEED_APPLIED'
+           AND biz_no='m23')
+  OR EXISTS(SELECT 1 FROM department WHERE dept_code='XXG')
+  OR EXISTS(SELECT 1 FROM employee WHERE emp_no='D013')
+);
+
 -- 1. 科室：原 8 个临床科室保留，新增 12 个临床科室排 9–20，医技科室顺延为 21–23。
 UPDATE department
 SET sort_no=CASE dept_code
@@ -13,9 +24,10 @@ SET sort_no=CASE dept_code
         WHEN 'FK' THEN 5 WHEN 'ZYK' THEN 6 WHEN 'KQ' THEN 7 WHEN 'KFK' THEN 8
     END,
     can_reg=1,status=1,deleted=0
-WHERE dept_code IN ('QK','NK','WK','EK','FK','ZYK','KQ','KFK');
+WHERE @m23_seed_applied=0
+  AND dept_code IN ('QK','NK','WK','EK','FK','ZYK','KQ','KFK');
 
-INSERT INTO department(dept_code,dept_name,location,phone,can_reg,sort_no,status,deleted,create_time,update_time,create_by)
+INSERT IGNORE INTO department(dept_code,dept_name,location,phone,can_reg,sort_no,status,deleted,create_time,update_time,create_by)
 VALUES
 ('XXG','心血管内科','门诊楼2层205','0571-88001012',1,9,1,0,NOW(),NOW(),'m23'),
 ('HXK','呼吸内科','门诊楼2层206','0571-88001013',1,10,1,0,NOW(),NOW(),'m23'),
@@ -28,18 +40,17 @@ VALUES
 ('EBHK','耳鼻喉科','门诊楼3层306','0571-88001020',1,17,1,0,NOW(),NOW(),'m23'),
 ('MNWK','泌尿外科','门诊楼3层307','0571-88001021',1,18,1,0,NOW(),NOW(),'m23'),
 ('XLK','心理科','门诊楼4层401','0571-88001022',1,19,1,0,NOW(),NOW(),'m23'),
-('YFBJK','预防保健科','门诊楼4层402','0571-88001023',1,20,1,0,NOW(),NOW(),'m23')
-ON DUPLICATE KEY UPDATE dept_name=VALUES(dept_name),location=VALUES(location),phone=VALUES(phone),
-    can_reg=1,sort_no=VALUES(sort_no),status=1,deleted=0,update_time=NOW();
+('YFBJK','预防保健科','门诊楼4层402','0571-88001023',1,20,1,0,NOW(),NOW(),'m23');
 
 UPDATE department
 SET sort_no=CASE dept_code WHEN 'YF' THEN 21 WHEN 'JYK' THEN 22 WHEN 'YXK' THEN 23 END,
     can_reg=0,status=1,deleted=0,update_time=NOW()
-WHERE dept_code IN ('YF','JYK','YXK');
+WHERE @m23_seed_applied=0
+  AND dept_code IN ('YF','JYK','YXK');
 
 -- 2. 医生：既有 12 名完全保留；新增 D013–D041 共 29 名，最终 41 名医生。
 -- 儿科、妇科、中医科、口腔科、康复科各补 1 名；12 个新临床科室各补高级+初中级 2 名。
-INSERT INTO employee(emp_no,name,gender,title,emp_type,dept_id,specialty,phone,status,deleted,create_time,update_time,create_by)
+INSERT IGNORE INTO employee(emp_no,name,gender,title,emp_type,dept_id,specialty,phone,status,deleted,create_time,update_time,create_by)
 SELECT x.emp_no,x.name,x.gender,x.title,1,d.id,x.specialty,x.phone,1,0,NOW(),NOW(),'m23'
 FROM (
     SELECT 'D013' emp_no,'何志明' name,1 gender,'副主任医师' title,'EK' dept,
@@ -73,25 +84,24 @@ FROM (
     SELECT 'D040','林蕙',2,'主任医师','YFBJK','慢病筛查、成人疫苗与老年综合评估','13800000128' UNION ALL
     SELECT 'D041','邓凯文',1,'主治医师','YFBJK','健康体检解读、儿童免疫接种与体重管理','13800000129'
 ) x
-JOIN department d ON d.dept_code=x.dept
-ON DUPLICATE KEY UPDATE name=VALUES(name),gender=VALUES(gender),title=VALUES(title),emp_type=1,
-    dept_id=VALUES(dept_id),specialty=VALUES(specialty),phone=VALUES(phone),status=1,deleted=0,update_time=NOW();
+JOIN department d ON d.dept_code=x.dept;
 
 -- 3. 旧账号原号改名，不改密码、不改 user_id；m12 已改为不再重建旧前缀。
-UPDATE sys_user SET username='doctor4',update_time=NOW() WHERE username='doc04';
-UPDATE sys_user SET username='doctor5',update_time=NOW() WHERE username='doc05';
-UPDATE sys_user SET username='doctor6',update_time=NOW() WHERE username='doc06';
-UPDATE sys_user SET username='doctor7',update_time=NOW() WHERE username='doc07';
-UPDATE sys_user SET username='doctor8',update_time=NOW() WHERE username='doc08';
-UPDATE sys_user SET username='doctor9',update_time=NOW() WHERE username='doc09';
-UPDATE sys_user SET username='doctor10',update_time=NOW() WHERE username='doc10';
-UPDATE sys_user SET username='doctor11',update_time=NOW() WHERE username='doc11';
-UPDATE sys_user SET username='doctor12',update_time=NOW() WHERE username='doc12';
+UPDATE sys_user SET username='doctor4',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc04';
+UPDATE sys_user SET username='doctor5',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc05';
+UPDATE sys_user SET username='doctor6',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc06';
+UPDATE sys_user SET username='doctor7',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc07';
+UPDATE sys_user SET username='doctor8',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc08';
+UPDATE sys_user SET username='doctor9',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc09';
+UPDATE sys_user SET username='doctor10',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc10';
+UPDATE sys_user SET username='doctor11',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc11';
+UPDATE sys_user SET username='doctor12',update_time=NOW() WHERE @m23_seed_applied=0 AND username='doc12';
 
 UPDATE employee e
 JOIN sys_user u ON u.username=CONCAT('doctor',CAST(RIGHT(e.emp_no,2) AS UNSIGNED))
 SET e.user_id=u.id, e.update_time=NOW()
-WHERE e.emp_no BETWEEN 'D004' AND 'D012' AND e.user_id IS NULL;
+WHERE @m23_seed_applied=0
+  AND e.emp_no BETWEEN 'D004' AND 'D012' AND e.user_id IS NULL;
 
 -- 4. 新编号账号：给每个临床科室至少 1 名可登录医生。
 -- 旧账号固定占用 4–12；新账号在未占用号码中按科室 sort_no 依次取 1、2、3、13…22。
@@ -117,9 +127,31 @@ UPDATE employee e
 JOIN m23_doctor_account_seed s ON s.emp_no COLLATE utf8mb4_bin=e.emp_no COLLATE utf8mb4_bin
 JOIN sys_user u ON u.username COLLATE utf8mb4_bin=s.username COLLATE utf8mb4_bin
 SET e.user_id=u.id,e.update_time=NOW()
-WHERE e.user_id IS NULL AND e.deleted=0;
+WHERE @m23_seed_applied=0
+  AND e.user_id IS NULL AND e.deleted=0;
 
--- 5. patient1–patient10：账号名不是手机号也可登录，登录服务只校验非空用户名。
+-- 5. 患者演示账号最终使用 13900000002–13900000010；13900000001 保留既有原账号。
+-- 若旧版本 m23 已创建 patient1–patient9，先原号改名再做 INSERT IGNORE，
+-- 防止新版本先创建手机号账号、把旧绑定和历史留在 patientN 上形成重复账号。
+UPDATE sys_user u SET u.username='13900000002',u.update_time=NOW()
+WHERE u.username='patient1' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000002') x);
+UPDATE sys_user u SET u.username='13900000003',u.update_time=NOW()
+WHERE u.username='patient2' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000003') x);
+UPDATE sys_user u SET u.username='13900000004',u.update_time=NOW()
+WHERE u.username='patient3' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000004') x);
+UPDATE sys_user u SET u.username='13900000005',u.update_time=NOW()
+WHERE u.username='patient4' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000005') x);
+UPDATE sys_user u SET u.username='13900000006',u.update_time=NOW()
+WHERE u.username='patient5' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000006') x);
+UPDATE sys_user u SET u.username='13900000007',u.update_time=NOW()
+WHERE u.username='patient6' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000007') x);
+UPDATE sys_user u SET u.username='13900000008',u.update_time=NOW()
+WHERE u.username='patient7' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000008') x);
+UPDATE sys_user u SET u.username='13900000009',u.update_time=NOW()
+WHERE u.username='patient8' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000009') x);
+UPDATE sys_user u SET u.username='13900000010',u.update_time=NOW()
+WHERE u.username='patient9' AND NOT EXISTS (SELECT 1 FROM (SELECT id FROM sys_user WHERE username='13900000010') x);
+
 DROP TEMPORARY TABLE IF EXISTS m23_patient_seed;
 CREATE TEMPORARY TABLE m23_patient_seed(
     username VARCHAR(64) COLLATE utf8mb4_bin PRIMARY KEY,
@@ -131,16 +163,15 @@ CREATE TEMPORARY TABLE m23_patient_seed(
     allergy_history VARCHAR(255) COLLATE utf8mb4_bin
 );
 INSERT INTO m23_patient_seed VALUES
-('patient1','张桂兰',2,DATE_SUB(CURDATE(),INTERVAL 78 YEAR),'13900000101','杭州市上城区清吟街 18 号','青霉素过敏'),
-('patient2','周建华',1,DATE_SUB(CURDATE(),INTERVAL 66 YEAR),'13900000102','杭州市拱墅区湖墅南路 76 号','磺胺类药物过敏'),
-('patient3','王晓梅',2,DATE_SUB(CURDATE(),INTERVAL 45 YEAR),'13900000103','杭州市西湖区文二路 42 号',NULL),
-('patient4','李志强',1,DATE_SUB(CURDATE(),INTERVAL 38 YEAR),'13900000104','杭州市滨江区江南大道 91 号',NULL),
-('patient5','陈雨桐',2,DATE_SUB(CURDATE(),INTERVAL 34 YEAR),'13900000105','杭州市余杭区文一西路 120 号',NULL),
-('patient6','赵子轩',1,DATE_SUB(CURDATE(),INTERVAL 9 YEAR),'13900000106','杭州市上城区凤起路 36 号',NULL),
-('patient7','林可欣',2,DATE_SUB(CURDATE(),INTERVAL 27 YEAR),'13900000107','杭州市西湖区古墩路 55 号',NULL),
-('patient8','黄国平',1,DATE_SUB(CURDATE(),INTERVAL 56 YEAR),'13900000108','杭州市拱墅区莫干山路 88 号','青霉素过敏'),
-('patient9','刘秀英',2,DATE_SUB(CURDATE(),INTERVAL 63 YEAR),'13900000109','杭州市上城区江城路 29 号',NULL),
-('patient10','马俊',1,DATE_SUB(CURDATE(),INTERVAL 41 YEAR),'13900000110','杭州市滨江区春晓路 16 号',NULL);
+('13900000002','张桂兰',2,DATE_SUB(CURDATE(),INTERVAL 78 YEAR),'13900000101','杭州市上城区清吟街 18 号','青霉素过敏'),
+('13900000003','周建华',1,DATE_SUB(CURDATE(),INTERVAL 66 YEAR),'13900000102','杭州市拱墅区湖墅南路 76 号','磺胺类药物过敏'),
+('13900000004','王晓梅',2,DATE_SUB(CURDATE(),INTERVAL 45 YEAR),'13900000103','杭州市西湖区文二路 42 号',NULL),
+('13900000005','李志强',1,DATE_SUB(CURDATE(),INTERVAL 38 YEAR),'13900000104','杭州市滨江区江南大道 91 号',NULL),
+('13900000006','陈雨桐',2,DATE_SUB(CURDATE(),INTERVAL 34 YEAR),'13900000105','杭州市余杭区文一西路 120 号',NULL),
+('13900000007','赵婉清',2,DATE_SUB(CURDATE(),INTERVAL 34 YEAR),'13900000106','杭州市上城区凤起路 36 号',NULL),
+('13900000008','林可欣',2,DATE_SUB(CURDATE(),INTERVAL 27 YEAR),'13900000107','杭州市西湖区古墩路 55 号',NULL),
+('13900000009','黄国平',1,DATE_SUB(CURDATE(),INTERVAL 56 YEAR),'13900000108','杭州市拱墅区莫干山路 88 号','青霉素过敏'),
+('13900000010','刘秀英',2,DATE_SUB(CURDATE(),INTERVAL 63 YEAR),'13900000109','杭州市上城区江城路 29 号',NULL);
 
 INSERT IGNORE INTO sys_user(username,password,real_name,phone,role_id,status,create_time,update_time,create_by,deleted)
 SELECT s.username,'$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
@@ -159,7 +190,8 @@ JOIN m23_patient_seed s ON s.phone COLLATE utf8mb4_bin=p.phone COLLATE utf8mb4_b
 JOIN sys_user u ON u.username COLLATE utf8mb4_bin=s.username COLLATE utf8mb4_bin
 JOIN sys_role r ON r.id=u.role_id AND r.role_code='patient'
 SET p.user_id=u.id,p.update_time=NOW()
-WHERE p.user_id IS NULL AND p.deleted=0;
+WHERE @m23_seed_applied=0
+  AND p.user_id IS NULL AND p.deleted=0;
 
 INSERT IGNORE INTO patient_family(account_user_id,patient_id,relation,is_default,deleted)
 SELECT u.id,p.id,'本人',1,0
@@ -168,7 +200,7 @@ JOIN patient p ON p.phone COLLATE utf8mb4_bin=s.phone COLLATE utf8mb4_bin AND p.
 JOIN sys_user u ON u.username COLLATE utf8mb4_bin=s.username COLLATE utf8mb4_bin AND u.deleted=0;
 
 -- 6. 新医生未来 14 天预置号源：每天至少 1 个时段，29 人按 6 个时段轮转分散。
--- ScheduleRenewalJob 会读取这些时段作为每位新医生的模板并继续自动续期。
+-- 后续由 ScheduleRenewalJob 按相同绝对日期公式每人每天补 1 个时段，不把历史多时段当模板。
 INSERT IGNORE INTO schedule(doctor_id,dept_id,work_date,time_slot,total_num,remain_num,reg_fee,version,status,create_time,deleted)
 SELECT e.id,e.dept_id,DATE_ADD(CURDATE(),INTERVAL days.n DAY),slots.slot,
        CASE WHEN e.title IN ('主任医师','副主任医师') THEN 12 ELSE 10 END,
@@ -187,10 +219,25 @@ JOIN (
     SELECT 0 idx,'08:00-09:00' slot UNION ALL SELECT 1,'09:00-10:00'
     UNION ALL SELECT 2,'10:00-11:00' UNION ALL SELECT 3,'14:00-15:00'
     UNION ALL SELECT 4,'15:00-16:00' UNION ALL SELECT 5,'16:00-17:00'
-) slots ON slots.idx=MOD(CAST(RIGHT(e.emp_no,2) AS UNSIGNED)+days.n,6)
-WHERE e.emp_type=1 AND e.status=1 AND e.deleted=0 AND e.emp_no BETWEEN 'D013' AND 'D041';
+) slots ON slots.idx=MOD(
+    TO_DAYS(DATE_ADD(CURDATE(),INTERVAL days.n DAY))+CAST(RIGHT(e.emp_no,2) AS UNSIGNED),6)
+WHERE @m23_seed_applied=0
+  AND e.emp_type=1 AND e.status=1 AND e.deleted=0 AND e.emp_no BETWEEN 'D013' AND 'D041';
 
--- 7. patient1、patient2、patient8 各预置 1 次已完成历史就诊、病历和已出报告，其余账号无业务数据。
+-- 医生/科室被停用或删除后，重跑脚本不能为它们继续生成排班；同步清理尚未被挂号
+-- 引用的未来孤儿号源。已有挂号引用的排班保留，避免破坏业务凭据。
+DELETE s
+FROM schedule s
+LEFT JOIN employee e
+  ON e.id=s.doctor_id AND e.emp_type=1 AND e.status=1 AND e.deleted=0
+LEFT JOIN department d
+  ON d.id=s.dept_id AND d.status=1 AND d.deleted=0
+WHERE s.deleted=0 AND s.work_date>=CURDATE()
+  AND (e.id IS NULL OR d.id IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM registration r WHERE r.schedule_id=s.id);
+
+-- 7. 13900000002（原patient1）、13900000003（原patient2）、13900000009（原patient8）
+-- 各预置 1 次已完成历史就诊、病历和已出报告，其余新增手机号账号无业务数据。
 SET @p1=(SELECT id FROM patient WHERE phone='13900000101' AND deleted=0 ORDER BY id LIMIT 1);
 SET @p2=(SELECT id FROM patient WHERE phone='13900000102' AND deleted=0 ORDER BY id LIMIT 1);
 SET @p8=(SELECT id FROM patient WHERE phone='13900000108' AND deleted=0 ORDER BY id LIMIT 1);
@@ -333,3 +380,17 @@ WHERE eo.order_no='DEMO-P8-EXAM-01'
 
 DROP TEMPORARY TABLE IF EXISTS m23_doctor_account_seed;
 DROP TEMPORARY TABLE IF EXISTS m23_patient_seed;
+
+INSERT INTO operation_audit_log
+(module_code,action_code,biz_type,biz_id,biz_no,operator_id,operator_name,
+ summary,before_data,after_data,create_time,deleted)
+SELECT 'SYSTEM','M23_SEED_APPLIED','MIGRATION',NULL,'m23',NULL,'系统',
+       '科室、医生与演示账号扩充迁移完成','未记录迁移标记',
+       '后续重跑只补缺，不覆盖人工调整或复活已删种子',NOW(),0
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM operation_audit_log a
+    WHERE a.deleted=0 AND a.module_code='SYSTEM'
+      AND a.action_code='M23_SEED_APPLIED' AND a.biz_no='m23'
+);
+SET @m23_seed_applied=NULL;

@@ -43,6 +43,10 @@ public class ScheduleService {
     private static final BigDecimal FEE_CHIEF = new BigDecimal("20.00");
     private static final BigDecimal FEE_ASSOCIATE = new BigDecimal("15.00");
     private static final BigDecimal FEE_DEFAULT = new BigDecimal("10.00");
+    private static final List<String> DEMO_SLOT_SEQUENCE = List.of(
+            "08:00-09:00", "09:00-10:00", "10:00-11:00",
+            "14:00-15:00", "15:00-16:00", "16:00-17:00");
+    private static final int MYSQL_TO_DAYS_EPOCH_OFFSET_MOD = 2;
 
     private final ScheduleMapper mapper;
     private final EmployeeMapper employeeMapper;
@@ -357,6 +361,35 @@ public class ScheduleService {
         int created = 0;
         int skipped = 0;
         for (Employee doctor : doctors) {
+            if (isRotatingSeedDoctor(doctor)) {
+                for (LocalDate date = today; !date.isAfter(end); date = date.plusDays(1)) {
+                    String timeSlot = rotatedSeedSlot(doctor, date);
+                    if (exists(doctor.getId(), date, timeSlot, null)) {
+                        skipped++;
+                        continue;
+                    }
+                    int total = doctor.getTitle() != null
+                            && ("主任医师".equals(doctor.getTitle()) || "副主任医师".equals(doctor.getTitle()))
+                            ? 12 : 10;
+                    Schedule entity = new Schedule();
+                    entity.setDoctorId(doctor.getId());
+                    entity.setDeptId(doctor.getDeptId());
+                    entity.setWorkDate(date);
+                    entity.setTimeSlot(timeSlot);
+                    entity.setTotalNum(total);
+                    entity.setRemainNum(total);
+                    entity.setRegFee(feeOf(null, doctor));
+                    entity.setVersion(0);
+                    entity.setStatus(1);
+                    try {
+                        mapper.insert(entity);
+                        created++;
+                    } catch (DuplicateKeyException concurrentInsert) {
+                        skipped++;
+                    }
+                }
+                continue;
+            }
             List<Schedule> history = mapper.selectList(Wrappers.<Schedule>lambdaQuery()
                     .eq(Schedule::getDoctorId, doctor.getId())
                     .orderByDesc(Schedule::getId));
@@ -403,6 +436,30 @@ public class ScheduleService {
         result.put("startDate", today);
         result.put("endDate", end);
         return result;
+    }
+
+    /**
+     * D013–D041 的种子规则是“每个日期恰好 1 个轮转时段”。续期必须使用同一
+     * 绝对日期公式，不能把历史里出现过的所有时段都当成每日模板。
+     */
+    private boolean isRotatingSeedDoctor(Employee doctor) {
+        if (doctor == null || doctor.getEmpNo() == null
+                || doctor.getEmpNo().length() != 4 || doctor.getEmpNo().charAt(0) != 'D') {
+            return false;
+        }
+        try {
+            int number = Integer.parseInt(doctor.getEmpNo().substring(1));
+            return number >= 13 && number <= 41;
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
+    private String rotatedSeedSlot(Employee doctor, LocalDate date) {
+        int empNumber = Integer.parseInt(doctor.getEmpNo().substring(1));
+        int index = Math.floorMod((int) date.toEpochDay()
+                + MYSQL_TO_DAYS_EPOCH_OFFSET_MOD + empNumber, DEMO_SLOT_SEQUENCE.size());
+        return DEMO_SLOT_SEQUENCE.get(index);
     }
 
     private Schedule defaultSchedule(Employee doctor, String timeSlot) {

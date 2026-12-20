@@ -22,7 +22,10 @@ const rescheduleSchedules = ref([])
 const rescheduleLoading = ref(false)
 const rescheduleSubmitting = ref(false)
 const selectedScheduleId = ref(null)
+const nowMs = ref(Date.now())
 let queueTimer
+let countdownTimer
+let refreshingTimedOut = false
 
 const STATUS = {
   1: { text: '待接诊', type: 'warning' },
@@ -32,7 +35,8 @@ const STATUS = {
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' }
   ,8: { text: '接诊中', type: 'primary' },
-  7: { text: '已过期', type: 'info' }
+  7: { text: '已过期', type: 'info' },
+  9: { text: '超时已取消', type: 'danger' }
 }
 
 const rescheduleDoctors = computed(() => [...rescheduleSchedules.value].sort((left, right) =>
@@ -83,6 +87,8 @@ function disablePastOrToday(value) {
 }
 
 function displayStatus(row) {
+  if (row.visitStatus === 9) return '超时已取消'
+  if (row.paymentPending) return '待缴费'
   if (row.visitStatus === 1 && row.checkedIn) return '已签到'
   if (row.visitStatus === 1) return '待就诊'
   if (row.visitStatus === 4) return '已完成'
@@ -92,13 +98,28 @@ function displayStatus(row) {
 }
 
 function canCheckin(row) {
-  return row.visitStatus === 1 && (row.checkedIn || String(row.workDate || '') <= dateKey(new Date()))
+  return row.visitStatus === 1 && Boolean(row.validUntil)
+    && (row.checkedIn || String(row.workDate || '') <= dateKey(new Date()))
 }
 
 function validityText(row) {
-  if (!row.validUntil) return '有效期待确认'
+  if (row.visitStatus === 9) return '缴费超时已取消'
+  if (row.paymentPending || !row.validUntil) return '缴费后生效'
   const date = String(row.validUntil).slice(0, 10)
   return `有效期至 ${Number(date.slice(5, 7))} 月 ${Number(date.slice(8, 10))} 日`
+}
+
+function deadlineTime(row) {
+  const value = String(row.paymentDeadline || '')
+  return value ? value.slice(11, 16) : '—'
+}
+
+function paymentCountdown(row) {
+  if (!row.paymentPending || !row.paymentDeadline) return ''
+  const deadline = new Date(String(row.paymentDeadline).replace(' ', 'T')).getTime()
+  const remaining = Math.max(0, Math.ceil((deadline - nowMs.value) / 1000))
+  if (remaining <= 0) return '00:00'
+  return `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`
 }
 
 async function loadRescheduleSchedules() {
@@ -207,15 +228,31 @@ async function loadFollowUps() {
   }
 }
 
-onMounted(loadFollowUps)
-onBeforeUnmount(() => window.clearInterval(queueTimer))
+onMounted(() => {
+  loadFollowUps()
+  countdownTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+    if (!refreshingTimedOut && tableRef.value?.query) {
+      // 倒计时归零后重新读取，让后端状态切换到“超时已取消”。
+      const deadlinePassed = document.querySelector('.payment-countdown.zero')
+      if (deadlinePassed) {
+        refreshingTimedOut = true
+        tableRef.value.load().finally(() => { refreshingTimedOut = false })
+      }
+    }
+  }, 1000)
+})
+onBeforeUnmount(() => {
+  window.clearInterval(queueTimer)
+  window.clearInterval(countdownTimer)
+})
 </script>
 
 <template>
   <div class="patient-appointments">
     <PatientPageIntro
       title="我的挂号"
-      description="挂号自号源日起 7 个自然日内有效，号源当日起至截止日均可到院签到；号源日前不开放签到，爽约后还可重新选择时间。"
+      description="挂号后须在 30 分钟内缴费，缴费成功才激活 7 天有效期；超时未缴号源自动释放。有效期内从号源当天起可签到，爽约后可重新选择时间。"
     >
       <el-button @click="router.push('/patient/prescriptions')">查看缴费取药</el-button>
     </PatientPageIntro>
@@ -227,7 +264,9 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
       </div>
       <article v-for="row in followUps" :key="row.regId">
         <div>
-          <el-tag type="success" effect="light">医生复诊安排</el-tag>
+          <el-tag :type="row.paymentPending ? 'warning' : 'success'" effect="light">
+            {{ row.paymentPending ? '复诊待缴费' : '医生复诊安排' }}
+          </el-tag>
           <strong>{{ row.workDate }} {{ row.timeSlot }}</strong>
         </div>
         <p>{{ row.deptName }} · {{ row.doctorName }} · 挂号 {{ row.regNo }}</p>
@@ -257,6 +296,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
           <el-option label="已退号" :value="5" />
           <el-option label="已退费" :value="6" />
           <el-option label="已过期" :value="7" />
+          <el-option label="超时已取消" :value="9" />
         </el-select>
       </el-form-item>
     </template>
@@ -265,7 +305,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
       <el-table
         v-loading="loading"
         :data="rows"
-        :row-class-name="({ row }) => row.visitStatus === 7 ? 'expired-row' : ''"
+        :row-class-name="({ row }) => [7, 9].includes(row.visitStatus) ? 'expired-row' : ''"
         border
         stripe
       >
@@ -282,11 +322,18 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-table-column label="就诊时间" width="190">
           <template #default="{ row }">{{ row.workDate }} {{ row.timeSlot }}</template>
         </el-table-column>
-        <el-table-column label="有效期" width="155">
+        <el-table-column label="缴费时限 / 有效期" width="175">
           <template #default="{ row }">
-            <div class="validity-cell" :class="{ expired: row.visitStatus === 7 }">
+            <div class="validity-cell" :class="{ expired: [7, 9].includes(row.visitStatus), deadline: row.paymentPending }">
               <strong>{{ validityText(row) }}</strong>
-              <small v-if="row.remainingDays === 0 && row.visitStatus !== 7">今天到期</small>
+              <template v-if="row.paymentPending">
+                <b class="payment-countdown" :class="{ zero: paymentCountdown(row) === '00:00' }">
+                  剩余 {{ paymentCountdown(row) }}
+                </b>
+                <small>请于 {{ deadlineTime(row) }} 前缴费，超时自动释放</small>
+              </template>
+              <small v-else-if="row.visitStatus === 9">30 分钟内未缴费，号源已释放</small>
+              <small v-else-if="row.remainingDays === 0 && row.visitStatus !== 7">今天到期</small>
               <small v-else-if="row.remainingDays != null && row.visitStatus !== 7">还剩 {{ row.remainingDays }} 天</small>
             </div>
           </template>
@@ -305,7 +352,10 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-table-column prop="regTime" label="挂号时间" width="170" />
         <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="canCheckin(row)" type="primary" @click="openQueue(row)">
+            <el-button v-if="row.paymentPending" type="primary" @click="goPrescriptions">
+              去缴费
+            </el-button>
+            <el-button v-else-if="canCheckin(row)" type="primary" @click="openQueue(row)">
               {{ row.checkedIn ? '候诊' : '签到 / 候诊' }}
             </el-button>
             <span v-else-if="row.visitStatus === 1" class="muted">号源当日起可签到</span>
@@ -334,7 +384,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
             <el-button v-if="row.visitStatus === 4" type="primary" plain @click="openEvaluation(row)">
               评价
             </el-button>
-            <el-button v-if="row.visitStatus === 7" type="primary" @click="rebook(row)">
+            <el-button v-if="[7, 9].includes(row.visitStatus)" type="primary" @click="rebook(row)">
               重新挂号
             </el-button>
             <span v-if="[2, 5, 6].includes(row.visitStatus)" class="muted">—</span>
@@ -443,6 +493,9 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
 .validity-cell strong { font-size: 13px; }
 .validity-cell small { color: #66819f; }
 .validity-cell.expired { color: #8a94a2; }
+.validity-cell.deadline { color: #a35a19; }
+.payment-countdown { color: #c2412d; font-size: 15px; font-variant-numeric: tabular-nums; }
+.payment-countdown.zero { color: #a52e25; }
 .no-show-note { display: block; margin-top: 4px; color: #a35a19; font-size: 11px; }
 .patient-appointments :deep(.expired-row) { color: #8a94a2; background: #f3f5f8 !important; }
 .patient-appointments :deep(.expired-row .cell) { opacity: .72; }

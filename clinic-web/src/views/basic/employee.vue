@@ -27,7 +27,7 @@ const filters = reactive({ empType: undefined })
 const typeOptions = [
   { value: 1, label: '医生' },
   { value: 2, label: '药师' },
-  { value: 3, label: '收费员' }
+  { value: 3, label: '挂号收费员' }
 ]
 
 const rules = {

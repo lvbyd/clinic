@@ -62,7 +62,12 @@ class RoleDashboardIntegrationTest {
         assertTrue(cashier.containsAll(List.of("charge:view", "charge:add", "charge:refund",
                 "payment:view", "reg:view", "reg:add", "reg:cancel", "schedule:view")));
         List<String> menus = permissionService.menusOf("cashier").stream().map(menu -> menu.path()).toList();
-        assertTrue(menus.containsAll(List.of("/dashboard", "/registration", "/charge")));
+        assertTrue(menus.containsAll(List.of("/dashboard", "/registration", "/schedule", "/charge")));
+        var cashierRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "cashier").last("LIMIT 1"));
+        assertEquals("挂号收费员", cashierRole.getRoleName());
+        assertNotNull(userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getUsername, "cashier2").last("LIMIT 1")));
         assertNull(roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
                 .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "registrar").last("LIMIT 1")));
         assertNull(userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()

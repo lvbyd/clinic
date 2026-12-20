@@ -62,7 +62,6 @@ const ROLE_TAG_TYPE = {
   doctor: 'primary',
   pharmacist: 'success',
   cashier: 'warning',
-  registrar: 'warning',
   patient: 'info'
 }
 
@@ -377,7 +376,7 @@ onMounted(loadRoles)
       :closable="false"
       show-icon
       title="临床、检查、药房和收费角色不能在此授予"
-      description="医生、检查师、药师和收费员具有医疗或资金操作权限，包括管理员本人也不能通过修改角色获得这些岗位；本入口仅允许管理员、患者等非经办角色之间的调整。"
+      description="医生、检查师、药师和挂号收费员具有医疗或资金操作权限，包括管理员本人也不能通过修改角色获得这些岗位；本入口仅允许管理员、患者等非经办角色之间的调整。"
       style="margin-bottom:12px"
     />
     <el-select v-model="roleValue" style="width:100%">

@@ -40,7 +40,7 @@ public class DataInitializer implements CommandLineRunner {
         ensureRole("admin", "管理员", "系统全部权限");
         ensureRole("doctor", "医生", "接诊与开方");
         ensureRole("pharmacist", "药师", "发药与库存");
-        ensureRole("cashier", "收费员", "挂号与收费");
+        ensureRole("cashier", "挂号收费员", "挂号、签到、收费与退费");
         ensureRole("patient", "患者", "患者自助端");
         ensureRole("examiner", "检验检查医生", "检查执行与报告");
 

@@ -120,7 +120,8 @@ public class DashboardService {
                 items("SELECT r.reg_no primaryText, COALESCE(p.name,'姓名待确认') secondaryText, " +
                                 "CONCAT(d.dept_name,' · ',e.name,' · ',s.time_slot) metaText, " +
                                 "CASE r.visit_status WHEN 1 THEN '待接诊' WHEN 2 THEN '接诊中' WHEN 4 THEN '已完成' " +
-                                "WHEN 5 THEN '已退号' WHEN 6 THEN '已退费' ELSE '处理中' END statusText " +
+                                "WHEN 5 THEN '已退号' WHEN 6 THEN '已退费' WHEN 7 THEN '已过期' " +
+                                "WHEN 9 THEN '超时未缴取消' ELSE '处理中' END statusText " +
                                 base + " ORDER BY r.reg_time DESC"));
     }
 

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
@@ -22,6 +22,9 @@ const presTotal = ref(0)
 const chargePage = ref(1)
 const chargeSize = ref(10)
 const chargeTotal = ref(0)
+const nowMs = ref(Date.now())
+let countdownTimer
+let refreshingTimedOut = false
 
 const payVisible = ref(false)
 const paying = ref(false)
@@ -44,6 +47,8 @@ const unifiedPending = computed(() => [
   ...pendingExams.value.map(item => ({ ...item, chargeKind: 'exam', examOrderId: item.order.id, displayName: item.items.map(i => i.itemName).join('、'), displayNo: item.order.orderNo, displayAmount: Number(item.order.totalAmount), totalAmount: Number(item.order.totalAmount), fastingRequired: item.fastingRequired, displayTime: item.order.orderedTime }))
 ])
 const pendingTotal = computed(() => unifiedPending.value.reduce((sum, item) => sum + item.displayAmount, 0))
+const hasExpiredRegistration = computed(() => pendingRegistrations.value.some(item =>
+  item.paymentDeadline && deadlineTimestamp(item.paymentDeadline) <= nowMs.value))
 
 const PRES_STATUS = {
   1: { text: '待缴费', type: 'warning' },
@@ -135,6 +140,34 @@ function openPay(pres) {
   payVisible.value = true
 }
 
+function deadlineTimestamp(value) {
+  const text = String(value || '').trim()
+  if (!text) return Number.NaN
+  return new Date(text.includes('T') ? text : text.replace(' ', 'T')).getTime()
+}
+
+function registrationCountdown(row) {
+  if (row.chargeKind !== 'registration' || !row.paymentDeadline) return ''
+  const deadline = deadlineTimestamp(row.paymentDeadline)
+  if (!Number.isFinite(deadline)) return '--:--'
+  const remaining = Math.max(0, Math.ceil((deadline - nowMs.value) / 1000))
+  const minutes = Math.floor(remaining / 60)
+  const seconds = remaining % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function registrationDeadlineClock(row) {
+  const deadline = deadlineTimestamp(row.paymentDeadline)
+  if (!Number.isFinite(deadline)) return '—'
+  const date = new Date(deadline)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+function registrationPaymentExpired(row) {
+  return row.chargeKind === 'registration' && Boolean(row.paymentDeadline)
+    && deadlineTimestamp(row.paymentDeadline) <= nowMs.value
+}
+
 async function submitPay() {
   if (!current.value) {
     return
@@ -210,7 +243,21 @@ async function submitRefund() {
   }
 }
 
-onMounted(loadPending)
+onMounted(() => {
+  loadPending()
+  countdownTimer = window.setInterval(() => {
+    nowMs.value = Date.now()
+    if (!refreshingTimedOut && hasExpiredRegistration.value) {
+      // 到点后重新读取：后端会把挂号置为“超时已取消”，并移除待缴挂号费。
+      refreshingTimedOut = true
+      loadPending().finally(() => { refreshingTimedOut = false })
+    }
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(countdownTimer)
+})
 
 watch(activeTab, (tab) => {
   if (tab === 'all') {
@@ -225,7 +272,7 @@ watch(activeTab, (tab) => {
   <div class="patient-prescriptions">
     <PatientPageIntro
       title="缴费与取药"
-      description="待缴费处方可以直接在线处理；已缴费处方会显示取药状态，符合条件的收费单可申请退费审核。"
+      description="待缴费处方可以直接在线处理；未缴挂号显示 30 分钟缴费倒计时，超时自动取消并释放号源。符合条件的已缴收费单可申请退费审核。"
     >
       <el-button @click="router.push('/patient/card')">出示就诊卡</el-button>
       <el-button @click="refreshStatuses">刷新状态</el-button>
@@ -242,7 +289,9 @@ watch(activeTab, (tab) => {
         <div v-if="unifiedPending.length" class="pending-summary">
           <span>待缴项目 {{ unifiedPending.length }} 项</span>
           <strong>待缴总金额 ¥{{ pendingTotal.toFixed(2) }}</strong>
-          <el-button type="primary" :loading="paying" @click="payAll">一键缴清全部</el-button>
+          <el-button type="primary" :loading="paying" :disabled="hasExpiredRegistration" @click="payAll">
+            {{ hasExpiredRegistration ? '缴费已超时，正在刷新' : '一键缴清全部' }}
+          </el-button>
         </div>
         <AppEmptyState v-if="!unifiedPending.length" title="没有待缴费项目" description="新的挂号费、检查费和处方费会显示在这里。" />
         <div v-else class="pending-list">
@@ -261,12 +310,34 @@ watch(activeTab, (tab) => {
               </span>
             </div>
             <div v-else-if="pres.chargeKind === 'exam'" class="items"><span v-if="pres.fastingRequired" class="item fasting">需空腹</span></div>
-            <div v-else class="items"><span class="item">挂号成功后即可缴纳，无须等待医生开方</span></div>
+            <div v-else class="items registration-payment-window">
+              <span class="item">挂号成功后即可缴纳，无须等待医生开方</span>
+              <div
+                v-if="pres.paymentDeadline"
+                class="registration-countdown"
+                :class="{ expired: registrationPaymentExpired(pres) }"
+              >
+                <span>缴费倒计时</span>
+                <strong>{{ registrationCountdown(pres) }}</strong>
+                <small>
+                  {{ registrationPaymentExpired(pres)
+                    ? '缴费已超时，正在刷新挂号状态'
+                    : `请于 ${registrationDeadlineClock(pres)} 前缴费，超时自动取消并释放号源` }}
+                </small>
+              </div>
+            </div>
             <div class="foot">
               <span class="muted">
-                {{ pres.chargeKind === 'exam' ? (pres.fastingRequired ? '请空腹后到检验科检查' : '缴费后进入待检查') : pres.chargeKind === 'registration' ? '缴清后可在就诊日到院签到候诊' : `药费 ¥${Number(pres.presAmount).toFixed(2)}` }}
+                {{ pres.chargeKind === 'exam' ? (pres.fastingRequired ? '请空腹后到检验科检查' : '缴费后进入待检查') : pres.chargeKind === 'registration' ? '缴费成功后激活 7 天有效期，从号源当天起可到院签到' : `药费 ¥${Number(pres.presAmount).toFixed(2)}` }}
               </span>
-              <el-button type="primary" size="small" @click="openPay(pres)">立即缴费</el-button>
+              <el-button
+                type="primary"
+                size="small"
+                :disabled="registrationPaymentExpired(pres)"
+                @click="openPay(pres)"
+              >
+                {{ registrationPaymentExpired(pres) ? '已超时' : '立即缴费' }}
+              </el-button>
             </div>
           </el-card>
         </div>
@@ -436,10 +507,26 @@ watch(activeTab, (tab) => {
   <el-dialog v-model="payVisible" title="在线缴费" width="460px">
     <template v-if="current">
       <el-descriptions :column="1" border>
-        <el-descriptions-item label="处方号">{{ current.presNo }}</el-descriptions-item>
-        <el-descriptions-item label="诊断">{{ current.diagnosis }}</el-descriptions-item>
-        <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
-        <el-descriptions-item label="药费">¥{{ Number(current.presAmount).toFixed(2) }}</el-descriptions-item>
+        <el-descriptions-item :label="current.chargeKind === 'registration' ? '挂号单号' : '处方号'">
+          {{ current.chargeKind === 'registration' ? current.regNo : current.presNo }}
+        </el-descriptions-item>
+        <template v-if="current.chargeKind === 'registration'">
+          <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
+          <el-descriptions-item label="缴费截止">{{ current.paymentDeadline || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="剩余时间">
+            <strong
+              class="dialog-countdown"
+              :class="{ expired: registrationPaymentExpired(current) }"
+            >
+              {{ registrationPaymentExpired(current) ? '已超时' : registrationCountdown(current) }}
+            </strong>
+          </el-descriptions-item>
+        </template>
+        <template v-else>
+          <el-descriptions-item label="诊断">{{ current.diagnosis }}</el-descriptions-item>
+          <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
+          <el-descriptions-item label="药费">¥{{ Number(current.presAmount).toFixed(2) }}</el-descriptions-item>
+        </template>
         <el-descriptions-item label="应付合计">
           <span class="money big">¥{{ Number(current.totalAmount).toFixed(2) }}</span>
         </el-descriptions-item>
@@ -454,11 +541,26 @@ watch(activeTab, (tab) => {
           </el-radio-group>
         </el-form-item>
       </el-form>
-      <el-alert type="info" :closable="false" title="缴费后请凭处方号到药房取药" />
+      <el-alert
+        :type="current.chargeKind === 'registration' && registrationPaymentExpired(current) ? 'error' : 'info'"
+        :closable="false"
+        :title="current.chargeKind === 'registration'
+          ? (registrationPaymentExpired(current)
+            ? '挂号缴费已超时，系统将取消挂号并释放号源，请重新挂号。'
+            : '缴费成功后挂号才生效，有效期从号源当天起计算 7 天。')
+          : '缴费后请凭处方号到药房取药'"
+      />
     </template>
     <template #footer>
       <el-button @click="payVisible = false">取消</el-button>
-      <el-button type="primary" :loading="paying" @click="submitPay">确认支付</el-button>
+      <el-button
+        type="primary"
+        :loading="paying"
+        :disabled="Boolean(current) && registrationPaymentExpired(current)"
+        @click="submitPay"
+      >
+        确认支付
+      </el-button>
     </template>
   </el-dialog>
 
@@ -534,6 +636,54 @@ watch(activeTab, (tab) => {
   margin: 10px 0;
 }
 
+.registration-payment-window {
+  align-items: stretch;
+}
+
+.registration-countdown {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 12px;
+  width: 100%;
+  padding: 10px 12px;
+  color: #8a4a17;
+  background: #fff7e8;
+  border: 1px solid #f0d4a8;
+  border-radius: 9px;
+}
+
+.registration-countdown > span {
+  color: #8b5a2b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.registration-countdown strong {
+  color: #c2412d;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+
+.registration-countdown small {
+  grid-column: 1 / -1;
+  color: #7d674e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.registration-countdown.expired {
+  color: #8b3a32;
+  background: #fff1ef;
+  border-color: #efc0ba;
+}
+
+.registration-countdown.expired strong {
+  color: #a52e25;
+}
+
 .item {
   padding: 2px 8px;
   border-radius: 4px;
@@ -555,6 +705,17 @@ watch(activeTab, (tab) => {
 
 .money.big {
   font-size: 18px;
+}
+
+.dialog-countdown {
+  color: #c2412d;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+}
+
+.dialog-countdown.expired {
+  color: #a52e25;
 }
 
 .muted {

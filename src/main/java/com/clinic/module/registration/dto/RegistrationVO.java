@@ -30,6 +30,7 @@ public record RegistrationVO(
         String followUpReason,
         LocalDateTime completedTime,
         LocalDateTime validUntil,
-        Integer rescheduleCount
+        Integer rescheduleCount,
+        LocalDateTime paymentDeadline
 ) {
 }

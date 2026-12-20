@@ -261,9 +261,14 @@ public class PatientPortalService {
         RegistrationVO result = registrationService.create(
                 new RegistrationDTO(patient.getId(), scheduleId, 2), user.getId());
         try {
+            String deadlineNotice = result.validUntil() == null
+                    ? "；请在 " + result.paymentDeadline().toLocalTime().toString().substring(0, 5)
+                            + " 前完成缴费，超时号源自动取消"
+                    : "；挂号已生效";
             experienceService.publish(user.getId(), patient.getId(), "REG_SUCCESS", "挂号成功",
                     "已为 " + patient.getName() + " 挂号：" + result.deptName() + " · "
-                            + result.doctorName() + "，" + result.workDate() + " " + result.timeSlot(),
+                            + result.doctorName() + "，" + result.workDate() + " " + result.timeSlot()
+                            + deadlineNotice,
                     "/patient/appointments", result.id());
         } catch (RuntimeException ignored) {
             // 消息写入失败不回滚挂号主流程
@@ -302,6 +307,7 @@ public class PatientPortalService {
 
     @Transactional
     public void cancel(Long regId, String reason, LoginUser user) {
+        registrationLifecycle.expirePaymentDue();
         registrationLifecycle.expireDue();
         Patient patient = currentPatient(user);
         Registration reg = registrationMapper.selectById(regId);
@@ -364,7 +370,6 @@ public class PatientPortalService {
         return chargeService.pendingRegistrationCharges(null, patient.getId());
     }
 
-    @Transactional
     public Long payRegistrationCharge(Long chargeId, Integer payType, LoginUser user) {
         Patient patient = currentPatient(user);
         Charge charge = chargeMapper.selectById(chargeId);
@@ -572,9 +577,12 @@ public class PatientPortalService {
         LocalDateTime now = LocalDateTime.now();
         LocalDate workDate = schedule == null ? null : schedule.getWorkDate();
         LocalDateTime validUntil = reg.getValidUntil();
+        LocalDateTime paymentDeadline = reg.getPaymentDeadline();
         boolean checkedIn = reg.getCheckinTime() != null;
         Integer status = VisitStatuses.canonical(reg.getVisitStatus());
         boolean expired = Integer.valueOf(VisitStatuses.EXPIRED).equals(status);
+        boolean paymentPending = Integer.valueOf(VisitStatuses.WAITING).equals(status)
+                && validUntil == null && paymentDeadline != null && paymentDeadline.isAfter(now);
         boolean noShow = Integer.valueOf(VisitStatuses.WAITING).equals(status)
                 && workDate != null && workDate.isBefore(today) && !checkedIn
                 && validUntil != null && validUntil.isAfter(now);
@@ -591,6 +599,6 @@ public class PatientPortalService {
                 reg.getCompletedTime(), validUntil, reschedules,
                 RegistrationLifecycleService.remainingDays(validUntil, today),
                 checkedIn, chargeService.isRegistrationFeePaid(reg.getId(), reg.getRegFee()),
-                expired, noShow, noShow && reschedules < 2);
+                expired, noShow, noShow && reschedules < 2, paymentDeadline, paymentPending);
     }
 }

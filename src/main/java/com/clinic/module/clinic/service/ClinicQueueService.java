@@ -35,8 +35,8 @@ public class ClinicQueueService {
             JOIN department d ON d.id=r.dept_id
             LEFT JOIN medical_record mr ON mr.reg_id=r.id AND mr.deleted=0
             """;
-    private static final String VALID_UNTIL =
-            "COALESCE(r.valid_until,TIMESTAMP(DATE_ADD(s.work_date,INTERVAL 6 DAY),'23:59:59'))";
+    /** 未缴挂号 valid_until 为 NULL，不能被回退推算为有效预约。 */
+    private static final String VALID_UNTIL = "r.valid_until";
 
     private final JdbcTemplate jdbc;
     private final VisitDoctorGuard doctorGuard;

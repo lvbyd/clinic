@@ -1,7 +1,9 @@
 USE clinic;
 SET NAMES utf8mb4;
 
-INSERT INTO department (dept_code,dept_name,location,phone,can_reg,sort_no,status,deleted) VALUES
+-- 基础种子只补缺失记录。已存在的科室、医生和检查项目由管理端维护，重复启动不能
+-- 覆盖人工调整，也不能把软删除记录重新启用。
+INSERT IGNORE INTO department (dept_code,dept_name,location,phone,can_reg,sort_no,status,deleted) VALUES
 ('QK','全科医疗科','门诊楼1层101','0571-88001001',1,1,1,0),
 ('NK','内科','门诊楼1层102','0571-88001002',1,2,1,0),
 ('WK','外科','门诊楼1层103','0571-88001003',1,3,1,0),
@@ -12,11 +14,9 @@ INSERT INTO department (dept_code,dept_name,location,phone,can_reg,sort_no,statu
 ('KFK','康复科','门诊楼3层301','0571-88001008',1,8,1,0),
 ('YF','药房','门诊楼1层105','0571-88001009',0,9,1,0),
 ('JYK','检验科','门诊楼1层106','0571-88001010',0,10,1,0),
-('YXK','影像科','门诊楼1层107','0571-88001011',0,11,1,0)
-ON DUPLICATE KEY UPDATE dept_name=VALUES(dept_name),location=VALUES(location),phone=VALUES(phone),
-can_reg=VALUES(can_reg),sort_no=VALUES(sort_no),status=1,deleted=0;
+('YXK','影像科','门诊楼1层107','0571-88001011',0,11,1,0);
 
-INSERT INTO employee (emp_no,name,gender,title,emp_type,dept_id,specialty,phone,status,deleted)
+INSERT IGNORE INTO employee (emp_no,name,gender,title,emp_type,dept_id,specialty,phone,status,deleted)
 SELECT x.no,x.name,x.gender,x.title,x.type,d.id,x.specialty,x.phone,1,0
 FROM (
  SELECT 'D004' no,'林晓峰' name,1 gender,'副主任医师' title,1 type,'QK' dept,'高血压、糖尿病与慢病管理' specialty,'13800000014' phone UNION ALL
@@ -31,8 +31,7 @@ FROM (
  SELECT 'P002','赵宁',2,'药师',2,'YF','处方审核与用药指导','13800000023' UNION ALL
  SELECT 'C002','丁琳',2,'收费员',3,'QK','门诊结算','13800000024' UNION ALL
  SELECT 'E002','方华',1,'检验技师',4,'JYK','血液与体液检验','13800000025'
-) x JOIN department d ON d.dept_code=x.dept
-ON DUPLICATE KEY UPDATE name=VALUES(name),title=VALUES(title),dept_id=VALUES(dept_id),specialty=VALUES(specialty),status=1,deleted=0;
+) x JOIN department d ON d.dept_code=x.dept;
 
 INSERT IGNORE INTO sys_user(username,password,real_name,phone,role_id,status,create_by,deleted)
 SELECT CONCAT('doctor',CAST(RIGHT(e.emp_no,2) AS UNSIGNED)),'$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
@@ -51,7 +50,7 @@ UPDATE employee e JOIN sys_user u
 SET e.user_id=u.id
 WHERE e.emp_no BETWEEN 'D004' AND 'D012' AND e.user_id IS NULL;
 
-INSERT INTO exam_item(item_code,item_name,category,dept_id,price,unit,reference_range,specimen,fasting_required,report_hours,status,sort_no)
+INSERT IGNORE INTO exam_item(item_code,item_name,category,dept_id,price,unit,reference_range,specimen,fasting_required,report_hours,status,sort_no)
 SELECT x.code,x.name,x.cat,d.id,x.price,x.unit,x.range_text,x.specimen,x.fasting,x.hours,1,x.sort
 FROM (
  SELECT 'LAB-CBC' code,'血常规' name,1 cat,'JYK' dept,25 price,'次' unit,'WBC 3.5-9.5×10^9/L' range_text,'静脉血' specimen,0 fasting,2 hours,1 sort UNION ALL
@@ -81,11 +80,13 @@ FROM (
  SELECT 'FUNC-PFT','肺功能',3,'YXK',120,'次',NULL,'无',0,2,25 UNION ALL
  SELECT 'FUNC-BMD','骨密度',3,'YXK',90,'次',NULL,'无',0,1,26 UNION ALL
  SELECT 'FUNC-FUNDUS','眼底检查',3,'YXK',60,'次',NULL,'无',0,1,27
-) x JOIN department d ON d.dept_code=x.dept
-ON DUPLICATE KEY UPDATE item_name=VALUES(item_name),category=VALUES(category),dept_id=VALUES(dept_id),
-price=VALUES(price),unit=VALUES(unit),reference_range=VALUES(reference_range),specimen=VALUES(specimen),
-fasting_required=VALUES(fasting_required),report_hours=VALUES(report_hours),status=1,deleted=0;
+) x JOIN department d ON d.dept_code=x.dept;
 
+SET @m12_schedule_seed_done=EXISTS(
+  SELECT 1 FROM operation_audit_log
+  WHERE deleted=0 AND module_code='SYSTEM' AND action_code='M12_SCHEDULE_SEEDED'
+    AND biz_no='m12'
+);
 INSERT IGNORE INTO schedule(doctor_id,dept_id,work_date,time_slot,total_num,remain_num,reg_fee,version,status,deleted)
 SELECT e.id,e.dept_id,DATE_ADD(CURDATE(),INTERVAL days.n DAY),slots.slot,
        CASE WHEN MOD(e.id+days.n,2)=0 THEN 20 ELSE 15 END,
@@ -95,4 +96,21 @@ SELECT e.id,e.dept_id,DATE_ADD(CURDATE(),INTERVAL days.n DAY),slots.slot,
 FROM employee e
 JOIN (SELECT 0 n UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6) days
 JOIN (SELECT 0 idx,'08:00-09:00' slot UNION ALL SELECT 1,'09:00-10:00' UNION ALL SELECT 2,'10:00-11:00' UNION ALL SELECT 3,'14:00-15:00' UNION ALL SELECT 4,'15:00-16:00') slots
-WHERE e.emp_type=1 AND e.status=1 AND MOD(slots.idx+MOD(e.id+days.n,5),5)<3;
+WHERE e.emp_type=1 AND e.status=1 AND e.emp_no BETWEEN 'D001' AND 'D012'
+  AND MOD(slots.idx+MOD(e.id+days.n,5),5)<3
+  AND @m12_schedule_seed_done=0;
+-- 上面语句只为 m12 自己负责的基础医生 D001–D012 补号；若不限制工号，迁移在
+-- m23 扩容后重跑会把 29 名新医生的轮转单时段再次补成多时段。
+
+INSERT INTO operation_audit_log
+(module_code,action_code,biz_type,biz_id,biz_no,operator_id,operator_name,
+ summary,before_data,after_data,create_time,deleted)
+SELECT 'SYSTEM','M12_SCHEDULE_SEEDED','MIGRATION',NULL,'m12',NULL,'系统',
+       '基础医生排班种子首次补齐完成','未记录排班种子标记','后续重跑不再追加或复活人工删除的排班',NOW(),0
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM operation_audit_log a
+    WHERE a.deleted=0 AND a.module_code='SYSTEM'
+      AND a.action_code='M12_SCHEDULE_SEEDED' AND a.biz_no='m12'
+);
+SET @m12_schedule_seed_done=NULL;

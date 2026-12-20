@@ -77,6 +77,7 @@ public class RegistrationService {
 
     public IPage<RegistrationVO> page(long page, long size, String keyword, Integer visitStatus,
                                       LocalDate date, Boolean checkinPending, Boolean cancelPending) {
+        lifecycleService.expirePaymentDue();
         lifecycleService.expireDue();
         var wrapper = Wrappers.<Registration>lambdaQuery();
         if (Boolean.TRUE.equals(checkinPending)) {
@@ -172,8 +173,15 @@ public class RegistrationService {
         entity.setSource(dto.source() == null ? 1 : dto.source());
         entity.setVisitStatus(1);
         entity.setActiveFlag(1);
-        entity.setRegTime(LocalDateTime.now());
-        entity.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+        LocalDateTime regTime = LocalDateTime.now();
+        entity.setRegTime(regTime);
+        if (entity.getRegFee() == null || entity.getRegFee().signum() <= 0) {
+            entity.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
+            entity.setPaymentDeadline(null);
+        } else {
+            entity.setValidUntil(null);
+            entity.setPaymentDeadline(lifecycleService.paymentDeadline(regTime));
+        }
         entity.setRescheduleCount(0);
         entity.setOperatorId(operatorId);
         mapper.insert(entity);
@@ -184,6 +192,7 @@ public class RegistrationService {
 
     @Transactional
     public void cancel(Long id, String reason, Long operatorId) {
+        lifecycleService.expirePaymentDue();
         lifecycleService.expireDue();
         Registration entity = require(id);
         if (entity.getVisitStatus() != 1) {
@@ -221,6 +230,12 @@ public class RegistrationService {
         Schedule oldSchedule = scheduleMapper.selectById(original.getScheduleId());
         if (oldSchedule == null) {
             throw new BizException(ErrorCode.BIZ_ERROR, "原挂号号源不存在，无法改期");
+        }
+        if (original.getValidUntil() == null) {
+            if (original.getPaymentDeadline() != null && !original.getPaymentDeadline().isAfter(now)) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "挂号已超时取消，请重新挂号");
+            }
+            throw new BizException(ErrorCode.BIZ_ERROR, "请先缴纳挂号费，未缴挂号不能改期");
         }
         if (Integer.valueOf(VisitStatuses.EXPIRED).equals(original.getVisitStatus())
                 || RegistrationLifecycleService.isExpired(original, now)) {
@@ -326,6 +341,8 @@ public class RegistrationService {
     }
 
     public Map<String, Object> todaySummary() {
+        lifecycleService.expirePaymentDue();
+        lifecycleService.expireDue();
         LocalDateTime start = LocalDate.now().atStartOfDay();
         LocalDateTime end = start.plusDays(1);
         long total = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
@@ -375,6 +392,6 @@ public class RegistrationService {
                 entity.getSource(), VisitStatuses.canonical(entity.getVisitStatus()), entity.getRegTime(),
                 entity.getCancelTime(), entity.getCancelReason(),
                 entity.getFollowUpOfRegId(), entity.getFollowUpReason(), entity.getCompletedTime(),
-                entity.getValidUntil(), entity.getRescheduleCount());
+                entity.getValidUntil(), entity.getRescheduleCount(), entity.getPaymentDeadline());
     }
 }

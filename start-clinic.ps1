@@ -13,13 +13,17 @@ $migrations = @(
     "m10_hospital_content_schema.sql", "m11_schema.sql", "m12_seed_enrich.sql",
     "m13_huayitong.sql", "m14_fix.sql", "m15_ai.sql", "m16_visit_decoupling.sql",
     "m19_role_permissions.sql", "m20_review_fixes.sql", "m21_appointment_validity.sql",
-    "m22_p2_integrity.sql", "m23_seed_departments_doctors.sql", "m24_merge_registrar_cashier.sql"
+    "m22_p2_integrity.sql", "m23_seed_departments_doctors.sql", "m24_merge_registrar_cashier.sql",
+    "m25_payment_policy_and_accounts.sql"
 )
 
 foreach ($file in $migrations) {
     Write-Host "Applying sql/$file"
-    Get-Content -LiteralPath (Join-Path $root "sql\$file") -Raw |
-        mysql -u $MysqlUser "-p$MysqlPassword" --default-character-set=utf8mb4
+    # 让 mysql 客户端直接按 UTF-8 读取脚本文件。PowerShell 5 的管道会把中文种子
+    # 按控制台代码页转码，可能写成问号，影响角色名和演示数据。
+    $sqlPath = (Join-Path $root "sql\$file").Replace('\', '/')
+    mysql -u $MysqlUser "-p$MysqlPassword" --default-character-set=utf8mb4 `
+        --execute="source $sqlPath"
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Migration failed: sql/$file。请根据上方 MySQL 报错定位具体行；后续迁移和应用启动已停止。"
         throw "Migration failed: sql/$file"

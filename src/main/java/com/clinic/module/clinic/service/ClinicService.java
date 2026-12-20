@@ -142,6 +142,7 @@ public class ClinicService {
         registrationLifecycle.expireDue();
         Registration reg = requireReg(regId);
         doctorGuard.requireAssignedDoctor(reg, user);
+        requireNotPaymentTimedOut(reg);
         requirePaidForTreatment(reg, "开始接诊");
         if (VisitStatuses.isInProgress(reg.getVisitStatus())) {
             if (!VisitStatuses.canonical(reg.getVisitStatus()).equals(reg.getVisitStatus())) {
@@ -194,11 +195,12 @@ public class ClinicService {
         if (schedule == null || schedule.getWorkDate() == null) {
             throw new BizException(ErrorCode.BIZ_ERROR, "原挂号号源不存在");
         }
+        requireNotPaymentTimedOut(reg);
+        requirePaidForTreatment(reg, "补接诊");
         if (Integer.valueOf(VisitStatuses.EXPIRED).equals(reg.getVisitStatus())
                 || RegistrationLifecycleService.isExpired(reg, LocalDateTime.now())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请引导患者重新挂号");
         }
-        requirePaidForTreatment(reg, "补接诊");
         if (Integer.valueOf(VisitStatuses.IN_PROGRESS).equals(reg.getVisitStatus())
                 && reg.getCheckinTime() != null && schedule.getWorkDate().isBefore(LocalDate.now())) {
             recordService.ensureDraft(regId, user);
@@ -232,6 +234,18 @@ public class ClinicService {
                 "状态=接诊中；已补签到；原号源日期=" + schedule.getWorkDate());
     }
 
+    private void requireNotPaymentTimedOut(Registration registration) {
+        if (Integer.valueOf(VisitStatuses.PAYMENT_TIMED_OUT).equals(registration.getVisitStatus())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+        }
+        if (Integer.valueOf(VisitStatuses.WAITING).equals(registration.getVisitStatus())
+                && registration.getValidUntil() == null
+                && registration.getPaymentDeadline() != null
+                && !registration.getPaymentDeadline().isAfter(LocalDateTime.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+        }
+    }
+
     private void requirePaidForTreatment(Registration registration, String action) {
         if (!chargeService.isRegistrationFeePaid(registration.getId(), registration.getRegFee())) {
             throw new BizException(ErrorCode.BIZ_ERROR,
@@ -249,6 +263,10 @@ public class ClinicService {
         }
         if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "只有正在接诊的挂号可以开方");
+        }
+        if (!chargeService.isRegistrationFeePaid(reg.getId(), reg.getRegFee())) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "挂号费当前未缴或已退费，不能开具处方；请患者重新挂号并缴费");
         }
         if (dto.items() == null || dto.items().isEmpty()) {
             throw new BizException(ErrorCode.PARAM_ERROR, "请至少添加一种药品");

@@ -37,7 +37,15 @@ const VISIT_STATUS = {
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
   6: { text: '已退费', type: 'danger' },
-  7: { text: '已过期', type: 'info' }
+  7: { text: '已过期', type: 'info' },
+  9: { text: '超时取消', type: 'danger' }
+}
+
+function statusMeta(row) {
+  if (row.visitStatus === 1 && Number(row.regFee) > 0 && !row.validUntil && row.paymentDeadline) {
+    return { text: '待缴费', type: 'warning' }
+  }
+  return VISIT_STATUS[row.visitStatus] || { text: '未知状态', type: 'info' }
 }
 
 const listTitle = computed(() => {
@@ -373,8 +381,8 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column label="状态" width="100">
             <template #default="{ row }">
-              <el-tag :type="VISIT_STATUS[row.visitStatus]?.type" size="small">
-                {{ VISIT_STATUS[row.visitStatus]?.text || '未知状态' }}
+              <el-tag :type="statusMeta(row).type" size="small">
+                {{ statusMeta(row).text }}
               </el-tag>
             </template>
           </el-table-column>
@@ -449,7 +457,7 @@ onMounted(async () => {
           确认挂号
         </el-button>
         <el-alert v-else type="info" :closable="false" show-icon title="当前角色仅可查看挂号与号源，不能新增或退号。" />
-        <div v-if="canRegister" class="muted tip">挂号后状态为「待接诊」，可由医生端接诊；退号后号源自动回补。</div>
+        <div v-if="canRegister" class="muted tip">正价挂号需在 30 分钟内缴费，缴费后才进入待接诊并激活 7 天有效期；超时自动释放号源，退号后号源立即回补。</div>
       </el-card>
     </div>
   </div>

@@ -42,6 +42,8 @@ public class Registration {
 
     private LocalDateTime validUntil;
 
+    private LocalDateTime paymentDeadline;
+
     private Integer rescheduleCount;
 
     private Long completedBy;

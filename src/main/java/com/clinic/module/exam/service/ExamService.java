@@ -88,6 +88,14 @@ public class ExamService {
         if (!VisitStatuses.isInProgress(reg.getVisitStatus())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "只有正在接诊的挂号可以开检查单");
         }
+        if (reg.getRegFee() != null && reg.getRegFee().signum() > 0
+                && chargeMapper.selectCount(Wrappers.<Charge>lambdaQuery()
+                .eq(Charge::getRegId, reg.getId())
+                .isNull(Charge::getPresId).isNull(Charge::getExamOrderId)
+                .gt(Charge::getRegFee, BigDecimal.ZERO).eq(Charge::getPayStatus, 2)) == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "挂号费当前未缴或已退费，不能开具检查单；请患者重新挂号并缴费");
+        }
         List<ExamItem> items = itemMapper.selectBatchIds(dto.itemIds());
         if (items.size() != dto.itemIds().stream().distinct().count()) throw new BizException(ErrorCode.BIZ_ERROR, "检查项目不存在");
         BigDecimal total = items.stream().map(ExamItem::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);

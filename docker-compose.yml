@@ -36,6 +36,7 @@ services:
       - ./sql/m22_p2_integrity.sql:/docker-entrypoint-initdb.d/22_m22.sql:ro
       - ./sql/m23_seed_departments_doctors.sql:/docker-entrypoint-initdb.d/23_m23.sql:ro
       - ./sql/m24_merge_registrar_cashier.sql:/docker-entrypoint-initdb.d/24_m24.sql:ro
+      - ./sql/m25_payment_policy_and_accounts.sql:/docker-entrypoint-initdb.d/25_m25.sql:ro
 
 volumes:
   clinic-mysql-data:

@@ -11,6 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,19 +38,23 @@ public class RegistrationLifecycleService {
     private final PaymentService paymentService;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transactionTemplate;
+    private final int paymentTimeoutMinutes;
 
     public RegistrationLifecycleService(RegistrationMapper registrationMapper,
                                         ScheduleService scheduleService,
                                         AuditLogService auditLogService,
                                         PaymentService paymentService,
                                         JdbcTemplate jdbc,
-                                        PlatformTransactionManager transactionManager) {
+                                        PlatformTransactionManager transactionManager,
+                                        @Value("${clinic.registration.payment-timeout-minutes:30}")
+                                        int paymentTimeoutMinutes) {
         this.registrationMapper = registrationMapper;
         this.scheduleService = scheduleService;
         this.auditLogService = auditLogService;
         this.paymentService = paymentService;
         this.jdbc = jdbc;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.paymentTimeoutMinutes = Math.max(1, paymentTimeoutMinutes);
     }
 
     public static LocalDateTime validUntil(LocalDate workDate) {
@@ -68,11 +73,22 @@ public class RegistrationLifecycleService {
         return (int) Math.max(0, ChronoUnit.DAYS.between(today, validUntil.toLocalDate()));
     }
 
+    public LocalDateTime paymentDeadline(LocalDateTime regTime) {
+        return regTime.plusMinutes(paymentTimeoutMinutes);
+    }
+
+    public int paymentTimeoutMinutes() {
+        return paymentTimeoutMinutes;
+    }
+
     /**
      * 查询时惰性执行，防重复由条件更新和 notification.dedupe_key 双重保证。
      */
     public void touch() {
-        transactionTemplate.executeWithoutResult(status -> expireDueInternal());
+        transactionTemplate.executeWithoutResult(status -> {
+            expirePaymentDueInternal();
+            expireDueInternal();
+        });
         try {
             // 提醒是可由下一次读取补做的旁路动作，单独成事务，不能拖垮队列/工作台读取。
             // 并发请求仍可能同时写同一个唯一键，输掉锁的一方由下一次读取或已成功的请求完成提醒。
@@ -88,6 +104,50 @@ public class RegistrationLifecycleService {
     @Transactional
     public void expireDue() {
         expireDueInternal();
+    }
+
+    /**
+     * 未缴费挂号只保留 payment_deadline，不占医生有效预约。超时后进入独立状态 9。
+     */
+    @Transactional
+    public void expirePaymentDue() {
+        expirePaymentDueInternal();
+    }
+
+    private void expirePaymentDueInternal() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Registration> due = registrationMapper.selectList(Wrappers.<Registration>lambdaQuery()
+                .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                .isNull(Registration::getValidUntil)
+                .isNotNull(Registration::getPaymentDeadline)
+                .le(Registration::getPaymentDeadline, now));
+        for (Registration registration : due) {
+            int changed = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
+                    .eq(Registration::getId, registration.getId())
+                    .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                    .isNull(Registration::getValidUntil)
+                    .le(Registration::getPaymentDeadline, now)
+                    .set(Registration::getVisitStatus, VisitStatuses.PAYMENT_TIMED_OUT)
+                    .set(Registration::getCancelReason, "超时未缴费自动取消")
+                    .set(Registration::getCancelTime, now)
+                    .set(Registration::getActiveFlag, null));
+            if (changed == 0) {
+                continue;
+            }
+            if (Integer.valueOf(1).equals(registration.getActiveFlag())) {
+                scheduleService.release(registration.getScheduleId());
+            }
+            jdbc.update("""
+                    UPDATE charge SET pay_status=4,update_time=NOW()
+                    WHERE reg_id=? AND pres_id IS NULL AND exam_order_id IS NULL
+                      AND pay_status=1 AND deleted=0
+                    """, registration.getId());
+            auditLogService.record("REGISTRATION", "PAYMENT_TIMEOUT_CANCEL", "REGISTRATION",
+                    registration.getId(), registration.getRegNo(), null,
+                    "未缴费挂号超过缴费时限自动取消",
+                    "状态=待缴费；缴费截止=" + registration.getPaymentDeadline(),
+                    "状态=超时已取消；号源名额已释放");
+        }
     }
 
     private void expireDueInternal() {

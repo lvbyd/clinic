@@ -3,6 +3,7 @@ package com.clinic;
 import com.clinic.common.BizException;
 import com.clinic.module.auth.dto.LoginDTO;
 import com.clinic.module.auth.service.AuthService;
+import com.clinic.module.schedule.service.ScheduleService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +24,7 @@ class DemoSeedExpansionIntegrationTest {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired AuthService authService;
+    @Autowired ScheduleService scheduleService;
 
     @Test
     void departmentsAndDoctorsMeetExpandedCountsAndEveryClinicalDeptIsCovered() {
@@ -91,42 +93,55 @@ class DemoSeedExpansionIntegrationTest {
     }
 
     @Test
-    void patientAccountsUseNonPhoneUsernamesAndReusedHashes() {
+    void patientAccountsUsePhoneNumbersTwoThroughTenAndAnExistingPhoneOneAccount() {
         assertEquals(10, count("""
                 SELECT COUNT(*) FROM sys_user u JOIN sys_role r ON r.id=u.role_id
-                WHERE u.deleted=0 AND u.username REGEXP '^patient([1-9]|10)$' AND r.role_code='patient'
+                WHERE u.deleted=0 AND u.username REGEXP '^139000000(0[1-9]|10)$' AND r.role_code='patient'
                 """));
         assertEquals(10, count("""
                 SELECT COUNT(DISTINCT u.id) FROM sys_user u JOIN patient p ON p.user_id=u.id AND p.deleted=0
-                WHERE u.username REGEXP '^patient([1-9]|10)$'
+                WHERE u.username REGEXP '^139000000(0[1-9]|10)$'
                 """));
-        assertEquals(10, count("""
-                SELECT COUNT(*) FROM sys_user WHERE username REGEXP '^patient([1-9]|10)$'
+        assertEquals(0, count("SELECT COUNT(*) FROM sys_user WHERE username REGEXP '^patient[0-9]+$'"));
+        assertEquals(9, count("""
+                SELECT COUNT(*) FROM sys_user WHERE username REGEXP '^139000000(0[2-9]|10)$'
                   AND password='$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC'
                 """));
         assertEquals(3, count("""
                 SELECT COUNT(*) FROM patient WHERE phone BETWEEN '13900000101' AND '13900000110'
                   AND allergy_history IS NOT NULL AND allergy_history<>''
                 """));
+        assertEquals(34, count("""
+                SELECT TIMESTAMPDIFF(YEAR,birthday,CURDATE()) FROM patient WHERE phone='13900000106'
+                """));
+        assertEquals(2, count("""
+                SELECT gender FROM patient WHERE phone='13900000106'
+                """));
+        assertEquals("赵婉清", jdbc.queryForObject(
+                "SELECT name FROM patient WHERE phone='13900000106'", String.class));
         assertTrue(count("""
                 SELECT COUNT(*) FROM (
                   SELECT TIMESTAMPDIFF(YEAR,birthday,CURDATE()) age
                   FROM patient WHERE phone BETWEEN '13900000101' AND '13900000110'
-                ) x WHERE age<18 OR age>=70
-                """) >= 2);
+                ) x WHERE age>=60
+                """) >= 3);
     }
 
     @Test
-    void nonPhonePatientUsernamesAndNumberedDoctorsCanLoginWithDefaultPassword() {
+    void phonePatientUsernamesAndNumberedDoctorsCanLoginWithDefaultPassword() {
         assertEquals("doctor", authService.login(new LoginDTO("doctor1", "123456")).user().roleCode());
         assertEquals("doctor", authService.login(new LoginDTO("doctor22", "123456")).user().roleCode());
-        assertEquals("patient", authService.login(new LoginDTO("patient1", "123456")).user().roleCode());
-        assertEquals("patient", authService.login(new LoginDTO("patient10", "123456")).user().roleCode());
-        assertThrows(BizException.class, () -> authService.login(new LoginDTO("patient1", "wrong-password")));
+        for (int index = 1; index <= 10; index++) {
+            String username = "139000000" + String.format("%02d", index);
+            assertEquals("patient", authService.login(new LoginDTO(username, "123456")).user().roleCode(),
+                    username + " 应可使用演示密码登录");
+        }
+        assertThrows(BizException.class, () -> authService.login(new LoginDTO("13900000002", "wrong-password")));
     }
 
     @Test
     void newDoctorsHaveFourteenFutureDaysAndOnlyThreePatientsHaveHistory() {
+        scheduleService.renewFutureSchedules();
         assertEquals(14, count("""
                 SELECT MIN(days) FROM (
                   SELECT COUNT(DISTINCT s.work_date) days
@@ -145,21 +160,44 @@ class DemoSeedExpansionIntegrationTest {
                   GROUP BY e.id
                 ) x
                 """));
+        assertEquals(1, count("""
+                SELECT MIN(slot_count) FROM (
+                  SELECT COUNT(*) slot_count
+                  FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
+                    AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
+                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                  GROUP BY e.id,s.work_date
+                ) x
+                """));
+        assertEquals(1, count("""
+                SELECT MAX(slot_count) FROM (
+                  SELECT COUNT(*) slot_count
+                  FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
+                    AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
+                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                  GROUP BY e.id,s.work_date
+                ) x
+                """));
         assertEquals(3, count("""
                 SELECT COUNT(*) FROM patient p
                 WHERE p.phone IN ('13900000101','13900000102','13900000108')
                   AND EXISTS (SELECT 1 FROM medical_record m WHERE m.patient_id=p.id AND m.status=2)
                   AND EXISTS (SELECT 1 FROM exam_order e WHERE e.patient_id=p.id AND e.status=4)
                 """));
+        assertEquals(2, count("""
+                SELECT COUNT(*) FROM medical_record m JOIN patient p ON p.id=m.patient_id
+                WHERE p.phone IN ('13900000102','13900000108')
+                  AND m.allergy_snapshot=p.allergy_history
+                """));
         assertEquals(0, count("""
                 SELECT COUNT(*) FROM registration r JOIN patient p ON p.id=r.patient_id
                 WHERE p.phone IN ('13900000103','13900000104','13900000105','13900000106',
-                                  '13900000107','13900000109','13900000110')
+                                  '13900000107','13900000109')
                 """));
         assertNotEquals("123456", jdbc.queryForObject(
-                "SELECT password FROM sys_user WHERE username='patient1'", String.class));
+                "SELECT password FROM sys_user WHERE username='13900000002'", String.class));
         assertEquals(DEMO_HASH, jdbc.queryForObject(
-                "SELECT password FROM sys_user WHERE username='patient1'", String.class));
+                "SELECT password FROM sys_user WHERE username='13900000002'", String.class));
     }
 
     private int count(String sql) {

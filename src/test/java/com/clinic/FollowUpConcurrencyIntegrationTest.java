@@ -3,6 +3,7 @@ package com.clinic;
 import com.clinic.module.clinic.dto.ArrangeFollowUpDTO;
 import com.clinic.module.clinic.dto.FollowUpResultVO;
 import com.clinic.module.clinic.service.FollowUpService;
+import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.registration.service.RegistrationLifecycleService;
@@ -20,6 +21,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 class FollowUpConcurrencyIntegrationTest {
     @Autowired FollowUpService followUpService;
+    @Autowired PatientExperienceService experienceService;
     @Autowired RegistrationMapper registrationMapper;
     @Autowired ScheduleMapper scheduleMapper;
     @Autowired JdbcTemplate jdbc;
@@ -131,12 +134,112 @@ class FollowUpConcurrencyIntegrationTest {
         }
     }
 
+    @Test
+    void concurrentCheckinsAreSerializedAndRepeatedCheckinKeepsQueueNumber() throws Exception {
+        long doctorId = jdbc.queryForObject("""
+                SELECT id FROM employee WHERE emp_type=1 AND status=1 AND deleted=0
+                  AND user_id IS NOT NULL ORDER BY id LIMIT 1
+                """, Long.class);
+        long deptId = jdbc.queryForObject(
+                "SELECT dept_id FROM employee WHERE id=?", Long.class, doctorId);
+        Map<String, Object> patient = jdbc.queryForMap("""
+                SELECT p.id,p.user_id,u.username,u.real_name
+                FROM patient p JOIN sys_user u ON u.id=p.user_id AND u.deleted=0 AND u.status=1
+                WHERE p.deleted=0 ORDER BY p.id LIMIT 1
+                """);
+        long patientId = ((Number) patient.get("id")).longValue();
+        LoginUser owner = new LoginUser(
+                ((Number) patient.get("user_id")).longValue(),
+                String.valueOf(patient.get("username")),
+                String.valueOf(patient.get("real_name")),
+                "patient",
+                List.of(new SimpleGrantedAuthority("ROLE_patient")));
+        List<Long> scheduleIds = new ArrayList<>();
+        List<Long> registrationIds = new ArrayList<>();
+        try {
+            Registration leftRegistration = zeroFeeRegistration(
+                    doctorId, deptId, patientId, schedule(doctorId, deptId, 0, 3, "21:10-21:20"),
+                    scheduleIds);
+            Registration rightRegistration = zeroFeeRegistration(
+                    doctorId, deptId, patientId, schedule(doctorId, deptId, 0, 3, "21:30-21:40"),
+                    scheduleIds);
+            registrationIds.add(leftRegistration.getId());
+            registrationIds.add(rightRegistration.getId());
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            ExecutorService pool = Executors.newFixedThreadPool(2);
+            try {
+                Future<Map<String, Object>> left = pool.submit(
+                        () -> checkin(leftRegistration.getId(), owner, ready, start));
+                Future<Map<String, Object>> right = pool.submit(
+                        () -> checkin(rightRegistration.getId(), owner, ready, start));
+                assertTrue(ready.await(5, TimeUnit.SECONDS));
+                start.countDown();
+                Map<String, Object> leftQueue = left.get(10, TimeUnit.SECONDS);
+                Map<String, Object> rightQueue = right.get(10, TimeUnit.SECONDS);
+                assertNotNull(leftQueue.get("queueNo"));
+                assertNotNull(rightQueue.get("queueNo"));
+                assertNotEquals(leftQueue.get("queueNo"), rightQueue.get("queueNo"));
+                assertEquals(2, jdbc.queryForObject("""
+                        SELECT COUNT(DISTINCT queue_no) FROM registration
+                        WHERE id IN (?,?) AND checkin_time IS NOT NULL
+                        """, Integer.class, leftRegistration.getId(), rightRegistration.getId()));
+
+                Integer beforeRepeat = jdbc.queryForObject(
+                        "SELECT queue_no FROM registration WHERE id=?", Integer.class,
+                        leftRegistration.getId());
+                Map<String, Object> repeated = experienceService.checkin(leftRegistration.getId(), owner);
+                assertEquals(beforeRepeat, ((Number) repeated.get("queueNo")).intValue());
+                assertEquals(beforeRepeat, jdbc.queryForObject(
+                        "SELECT queue_no FROM registration WHERE id=?", Integer.class,
+                        leftRegistration.getId()));
+            } finally {
+                pool.shutdownNow();
+            }
+        } finally {
+            for (Long registrationId : registrationIds) {
+                jdbc.update("DELETE FROM registration WHERE id=?", registrationId);
+            }
+            for (Long scheduleId : scheduleIds) {
+                jdbc.update("DELETE FROM schedule WHERE id=?", scheduleId);
+            }
+        }
+    }
+
     private FollowUpResultVO arrange(Long originalId, Long targetScheduleId, LoginUser doctor,
                                      CountDownLatch ready, CountDownLatch start) throws Exception {
         ready.countDown();
         start.await(5, TimeUnit.SECONDS);
         return followUpService.arrange(originalId,
                 new ArrangeFollowUpDTO(targetScheduleId, "并发唯一性验证"), doctor);
+    }
+
+    private Map<String, Object> checkin(Long registrationId, LoginUser owner,
+                                        CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        start.await(5, TimeUnit.SECONDS);
+        return experienceService.checkin(registrationId, owner);
+    }
+
+    private Registration zeroFeeRegistration(long doctorId, long deptId, long patientId,
+                                             Schedule schedule, List<Long> scheduleIds) {
+        scheduleIds.add(schedule.getId());
+        Registration registration = new Registration();
+        registration.setRegNo("CK" + base(System.nanoTime()));
+        registration.setPatientId(patientId);
+        registration.setDoctorId(doctorId);
+        registration.setDeptId(deptId);
+        registration.setScheduleId(schedule.getId());
+        registration.setRegFee(BigDecimal.ZERO);
+        registration.setSource(1);
+        registration.setVisitStatus(1);
+        registration.setActiveFlag(1);
+        registration.setRegTime(LocalDateTime.now());
+        registration.setValidUntil(RegistrationLifecycleService.validUntil(schedule.getWorkDate()));
+        registration.setRescheduleCount(0);
+        registrationMapper.insert(registration);
+        return registration;
     }
 
     private Schedule schedule(long doctorId, long deptId, int dayOffset, int total) {
@@ -148,6 +251,21 @@ class FollowUpConcurrencyIntegrationTest {
         schedule.setTotalNum(total);
         schedule.setRemainNum(total);
         schedule.setRegFee(BigDecimal.TEN);
+        schedule.setVersion(0);
+        schedule.setStatus(1);
+        scheduleMapper.insert(schedule);
+        return schedule;
+    }
+
+    private Schedule schedule(long doctorId, long deptId, int dayOffset, int total, String timeSlot) {
+        Schedule schedule = new Schedule();
+        schedule.setDoctorId(doctorId);
+        schedule.setDeptId(deptId);
+        schedule.setWorkDate(LocalDate.now().plusDays(dayOffset));
+        schedule.setTimeSlot(timeSlot);
+        schedule.setTotalNum(total);
+        schedule.setRemainNum(total);
+        schedule.setRegFee(BigDecimal.ZERO);
         schedule.setVersion(0);
         schedule.setStatus(1);
         scheduleMapper.insert(schedule);

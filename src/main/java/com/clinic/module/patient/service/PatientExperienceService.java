@@ -8,6 +8,7 @@ import com.clinic.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
@@ -219,13 +220,15 @@ public class PatientExperienceService {
     }
 
     // ---------- 到院签到与候诊 ----------
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> checkin(Long registrationId, LoginUser user) {
+        registrationLifecycle.expirePaymentDue();
         registrationLifecycle.expireDue();
         Long patientId = patient(user);
         Map<String, Object> reg = one("""
                 SELECT r.id,r.patient_id patientId,r.doctor_id doctorId,r.visit_status visitStatus,
-                       r.call_status callStatus,r.valid_until validUntil,s.work_date workDate,
+                       r.call_status callStatus,r.checkin_time checkinTime,r.valid_until validUntil,
+                       s.work_date workDate,
                        CASE WHEN r.reg_fee<=0 OR EXISTS (
                            SELECT 1 FROM charge c WHERE c.reg_id=r.id AND c.pres_id IS NULL
                              AND c.exam_order_id IS NULL AND c.pay_status=2 AND c.reg_fee>0
@@ -233,11 +236,18 @@ public class PatientExperienceService {
                        ) THEN 1 ELSE 0 END feePaid
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id
                 WHERE r.id=? AND r.deleted=0
+                FOR UPDATE
                 """, registrationId);
         if (!Objects.equals(asLong(reg.get("patientId")), patientId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "挂号记录不属于当前就诊人");
         }
         LocalDateTime validUntil = asLocalDateTime(reg.get("validUntil"));
+        if (asInt(reg.get("visitStatus")) == 9) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号缴费已超时并自动取消，请重新挂号");
+        }
+        if (asInt(reg.get("visitStatus")) == 1 && validUntil == null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "请先缴纳挂号费，缴费后挂号才会生效并可签到");
+        }
         if (asInt(reg.get("visitStatus")) == 7
                 || validUntil == null || !validUntil.isAfter(LocalDateTime.now())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请重新挂号");
@@ -253,31 +263,43 @@ public class PatientExperienceService {
             throw new BizException(ErrorCode.BIZ_ERROR, "请先缴纳挂号费，缴费后即可到院签到");
         }
         boolean missed = asInt(reg.get("callStatus")) == 2;
+        // 普通重复签到保持原候诊号；只有明确“过号后重新签到”才允许重新排号。
+        if (reg.get("checkinTime") != null && !missed) {
+            return queue(registrationId, user);
+        }
         Long doctorId = asLong(reg.get("doctorId"));
+        // 以医生行作为当天签到的串行化锁，避免两个患者同时拿到相同 queue_no。
+        jdbc.queryForObject("SELECT id FROM employee WHERE id=? FOR UPDATE", Long.class, doctorId);
         LocalDate today = LocalDate.now();
-        Integer max = jdbc.queryForObject("""
-                SELECT COALESCE(MAX(r.queue_no),0) FROM registration r
+        // 医生行锁已串行化同一医生的签到；查询在 READ_COMMITTED 下取最新已提交快照，
+        // 不会像 REPEATABLE READ 那样在锁等待后仍看不到前一笔签到。
+        List<Integer> queueNumbers = jdbc.query("""
+                SELECT COALESCE(r.queue_no,0) FROM registration r
                 WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.checkin_time IS NOT NULL
-                """, Integer.class, doctorId, today);
-        int next = (max == null ? 0 : max) + 1;
+                  AND r.deleted=0
+                """, (rs, rowNum) -> rs.getInt(1), doctorId, today);
+        int next = queueNumbers.stream().mapToInt(Integer::intValue).max().orElse(0) + 1;
         if (missed) {
-            Integer waiting = jdbc.queryForObject("""
-                    SELECT COUNT(*) FROM registration r
+            List<Long> waiting = jdbc.query("""
+                    SELECT r.id FROM registration r
                     WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.checkin_time IS NOT NULL
-                      AND r.call_status=0 AND r.visit_status IN (1,2)
-                    """, Integer.class, doctorId, today);
-            next = Math.min(4, (waiting == null ? 0 : waiting) + 1);
+                      AND r.call_status=0 AND r.visit_status IN (1,2) AND r.deleted=0
+                    """, (rs, rowNum) -> rs.getLong(1), doctorId, today);
+            next = Math.min(4, waiting.size() + 1);
             jdbc.update("""
                     UPDATE registration r
                     SET r.queue_no=r.queue_no+1
                     WHERE r.doctor_id=? AND DATE(r.checkin_time)=? AND r.queue_no>=? AND r.call_status=0
-                      AND r.visit_status IN (1,2)
+                      AND r.visit_status IN (1,2) AND r.deleted=0
                     """, doctorId, today, next);
         }
-        jdbc.update("""
+        int updated = jdbc.update("""
                 UPDATE registration SET checkin_time=NOW(),queue_no=?,call_status=0
-                WHERE id=?
+                WHERE id=? AND visit_status=1 AND deleted=0
                 """, next, registrationId);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变化，请刷新后重试");
+        }
         return queue(registrationId, user);
     }
 

@@ -8,6 +8,7 @@ import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.EmployeeMapper;
 import com.clinic.module.basic.mapper.PatientMapper;
+import com.clinic.module.charge.dto.RegistrationChargeVO;
 import com.clinic.module.charge.entity.Charge;
 import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.charge.service.ChargeService;
@@ -16,6 +17,7 @@ import com.clinic.module.clinic.service.ClinicQueueService;
 import com.clinic.module.clinic.service.ClinicService;
 import com.clinic.module.clinic.service.FollowUpService;
 import com.clinic.module.clinic.dto.ArrangeFollowUpDTO;
+import com.clinic.module.clinic.dto.PrescriptionDTO;
 import com.clinic.module.exam.dto.RecordExamItemDTO;
 import com.clinic.module.exam.service.ExamService;
 import com.clinic.module.patient.service.PatientExperienceService;
@@ -85,8 +87,6 @@ class AppointmentLifecycleIntegrationTest {
         Schedule expiredSchedule = schedule(fixture.doctor(), LocalDate.now().minusDays(7), 5, 4);
         Registration expired = registration(fixture.patient(), fixture.doctor(),
                 expiredSchedule, 1, true);
-        expired.setValidUntil(RegistrationLifecycleService.validUntil(expiredSchedule.getWorkDate()));
-        registrationMapper.updateById(expired);
         payRegistrationCharge(expired);
 
         BizException denied = assertThrows(BizException.class,
@@ -113,6 +113,20 @@ class AppointmentLifecycleIntegrationTest {
 
         lifecycle.touch();
         lifecycle.touch();
+        LoginUser ownDoctor = user(fixture.doctor().getUserId(), "m21-own-doctor", "doctor");
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notification
+                WHERE patient_id=? AND dedupe_key=CONCAT('NO_SHOW_REMIND:',?)
+                """, Integer.class, fixture.patient().getId(), missed.getId()));
+        assertFalse(queueService.page(1, 20, "no_show", null, null, ownDoctor)
+                .getRecords().stream().anyMatch(row -> row.regId().equals(missed.getId())));
+        BizException unpaid = assertThrows(BizException.class,
+                () -> clinicService.supplementStart(missed.getId(), ownDoctor));
+        assertTrue(unpaid.getMessage().contains("请先缴纳挂号费"), unpaid.getMessage());
+
+        payRegistrationCharge(missed);
+        lifecycle.touch();
+        lifecycle.touch();
         Integer notices = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM notification
                 WHERE patient_id=? AND type='VISIT_REMIND'
@@ -123,12 +137,11 @@ class AppointmentLifecycleIntegrationTest {
                 SELECT content FROM notification WHERE dedupe_key=CONCAT('NO_SHOW_REMIND:',?)
                 """, String.class, missed.getId());
         LocalDate missedDate = LocalDate.now().minusDays(1);
-        LocalDate validDate = missed.getValidUntil().toLocalDate();
+        LocalDate validDate = registrationMapper.selectById(missed.getId()).getValidUntil().toLocalDate();
         assertEquals("您 " + missedDate.getMonthValue() + " 月 " + missedDate.getDayOfMonth()
                 + " 日的挂号未就诊，可在有效期内重新选择时间或直接到院就诊，有效期至 "
                 + validDate.getMonthValue() + " 月 " + validDate.getDayOfMonth() + " 日", content);
 
-        LoginUser ownDoctor = user(fixture.doctor().getUserId(), "m21-own-doctor", "doctor");
         assertTrue(queueService.page(1, 20, "no_show", null, null, ownDoctor)
                 .getRecords().stream().anyMatch(row -> row.regId().equals(missed.getId())));
         assertThrows(BizException.class, () -> clinicService.supplementStart(
@@ -136,10 +149,6 @@ class AppointmentLifecycleIntegrationTest {
         assertThrows(BizException.class, () -> clinicService.supplementStart(
                 missed.getId(), user(0L, "m21-admin", "admin")));
 
-        BizException unpaid = assertThrows(BizException.class,
-                () -> clinicService.supplementStart(missed.getId(), ownDoctor));
-        assertTrue(unpaid.getMessage().contains("请先缴纳挂号费"));
-        payRegistrationCharge(missed);
         clinicService.supplementStart(missed.getId(), ownDoctor);
         clinicService.supplementStart(missed.getId(), ownDoctor);
         Registration treating = registrationMapper.selectById(missed.getId());
@@ -163,6 +172,7 @@ class AppointmentLifecycleIntegrationTest {
         Schedule originalSchedule = schedule(oldDoctor, LocalDate.now().minusDays(1), 3, 2);
         Registration original = registration(fixture.patient(), oldDoctor,
                 originalSchedule, 1, true);
+        payRegistrationCharge(original);
         Schedule firstTarget = schedule(newDoctor, LocalDate.now().plusDays(1), 3, 3);
         LoginUser owner = patientUser(fixture.patient());
 
@@ -241,6 +251,99 @@ class AppointmentLifecycleIntegrationTest {
         assertEquals(1, row.readyReportCount());
         assertFalse(row.canStart());
         assertTrue(queueService.summary(null, null, doctor).get("completed") >= 1L);
+    }
+
+    @Test
+    void unpaidTimeoutCancelsReleasesSlotAndRejectsLatePayment() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(),
+                schedule, 1, true);
+        assertNull(registration.getValidUntil());
+        assertNotNull(registration.getPaymentDeadline());
+        jdbc.update("UPDATE registration SET payment_deadline=DATE_SUB(NOW(),INTERVAL 1 MINUTE) WHERE id=?",
+                registration.getId());
+
+        lifecycle.expirePaymentDue();
+        Registration cancelled = registrationMapper.selectById(registration.getId());
+        assertEquals(9, cancelled.getVisitStatus());
+        assertNull(cancelled.getActiveFlag());
+        assertNull(cancelled.getValidUntil());
+        assertEquals("超时未缴费自动取消", cancelled.getCancelReason());
+        assertEquals(3, scheduleMapper.selectById(schedule.getId()).getRemainNum());
+        assertEquals(4, chargeMapper.selectById(registrationChargeId(registration)).getPayStatus());
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m25-timeout-doctor", "doctor");
+        BizException timedOutStart = assertThrows(BizException.class,
+                () -> clinicService.start(registration.getId(), doctor));
+        assertTrue(timedOutStart.getMessage().contains("超时") && timedOutStart.getMessage().contains("重新挂号"));
+        assertEquals(1, auditMapper.selectCount(Wrappers.<OperationAuditLog>lambdaQuery()
+                .eq(OperationAuditLog::getActionCode, "PAYMENT_TIMEOUT_CANCEL")
+                .eq(OperationAuditLog::getBizId, registration.getId())));
+        BizException late = assertThrows(BizException.class, () -> payRegistrationCharge(registration));
+        assertTrue(late.getMessage().contains("超时") && late.getMessage().contains("重新挂号"));
+
+        var patientRow = portalService.registrations(1, 100, null, patientUser(fixture.patient()))
+                .getRecords().stream().filter(row -> row.regId().equals(registration.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(9, patientRow.visitStatus());
+        assertFalse(patientRow.paymentPending());
+        assertNull(patientRow.validUntil());
+        assertTrue(chargeService.pendingRegistrationCharges(null, fixture.patient().getId()).stream()
+                .noneMatch(row -> row.regId().equals(registration.getId())));
+    }
+
+    @Test
+    void paymentActivatesSevenDayValidityBeforeQueueAndCheckin() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(),
+                schedule, 1, true);
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m25-payment-doctor", "doctor");
+        assertNull(registration.getValidUntil());
+        var unpaidRow = portalService.registrations(1, 100, null, patientUser(fixture.patient()))
+                .getRecords().stream().filter(row -> row.regId().equals(registration.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(1, unpaidRow.visitStatus());
+        assertTrue(unpaidRow.paymentPending());
+        assertNull(unpaidRow.validUntil());
+        RegistrationChargeVO pendingRegistration = chargeService
+                .pendingRegistrationCharges(null, fixture.patient().getId()).stream()
+                .filter(row -> row.regId().equals(registration.getId()))
+                .findFirst().orElseThrow();
+        assertEquals(registrationMapper.selectById(registration.getId()).getPaymentDeadline(),
+                pendingRegistration.paymentDeadline());
+        assertFalse(queueService.page(1, 100, "pending", null, null, doctor)
+                .getRecords().stream().anyMatch(row -> row.regId().equals(registration.getId())));
+
+        payRegistrationCharge(registration);
+        Registration paid = registrationMapper.selectById(registration.getId());
+        assertEquals(RegistrationLifecycleService.validUntil(schedule.getWorkDate()), paid.getValidUntil());
+        assertEquals(2, chargeMapper.selectById(registrationChargeId(registration)).getPayStatus());
+        assertTrue(queueService.page(1, 100, "pending", null, null, doctor)
+                .getRecords().stream().anyMatch(row -> row.regId().equals(registration.getId())));
+        var patientRow = portalService.registrations(1, 100, null, patientUser(fixture.patient()))
+                .getRecords().stream().filter(row -> row.regId().equals(registration.getId()))
+                .findFirst().orElseThrow();
+        assertFalse(patientRow.paymentPending());
+        assertEquals(paid.getValidUntil(), patientRow.validUntil());
+        assertEquals(Boolean.TRUE,
+                experienceService.checkin(registration.getId(), patientUser(fixture.patient())).get("checkedIn"));
+    }
+
+    @Test
+    void unpaidRegistrationCannotBeRescheduled() {
+        Fixture fixture = fixture();
+        Schedule oldSchedule = schedule(fixture.doctor(), LocalDate.now().minusDays(1), 3, 2);
+        Registration unpaid = registration(fixture.patient(), fixture.doctor(), oldSchedule, 1, true);
+        Schedule target = schedule(fixture.doctor(), LocalDate.now().plusDays(1), 3, 3);
+        BizException denied = assertThrows(BizException.class, () -> portalService.reschedule(
+                unpaid.getId(), target.getId(), patientUser(fixture.patient())));
+        assertTrue(denied.getMessage().contains("请先缴纳挂号费"));
+        Registration stored = registrationMapper.selectById(unpaid.getId());
+        assertEquals(oldSchedule.getId(), stored.getScheduleId());
+        assertNull(stored.getValidUntil());
+        assertEquals(0, stored.getRescheduleCount());
+        assertEquals(3, scheduleMapper.selectById(target.getId()).getRemainNum());
     }
 
     @Test
@@ -373,8 +476,12 @@ class AppointmentLifecycleIntegrationTest {
         Schedule followUpSchedule = schedule(fixture.doctor(), LocalDate.now().plusDays(2), 3, 3);
         LoginUser doctor = user(fixture.doctor().getUserId(), "m22-followup-doctor", "doctor");
 
-        followUpService.arrange(original.getId(),
+        var arranged = followUpService.arrange(original.getId(),
                 new ArrangeFollowUpDTO(followUpSchedule.getId(), "复查"), doctor);
+        Registration followUp = registrationMapper.selectById(arranged.regId());
+        assertEquals(7, followUp.getSource());
+        assertNull(followUp.getValidUntil());
+        assertNotNull(followUp.getPaymentDeadline());
         Integer notices = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM notification
                 WHERE user_id=? AND patient_id=? AND type='FOLLOW_UP'
@@ -388,6 +495,7 @@ class AppointmentLifecycleIntegrationTest {
         Schedule expiredSchedule = schedule(fixture.doctor(), LocalDate.now().minusDays(8), 3, 2);
         Registration expired = registration(fixture.patient(), fixture.doctor(),
                 expiredSchedule, 1, true);
+        payRegistrationCharge(expired);
         var page = registrationService.page(1, 100, expired.getRegNo(), null, null, false, false);
         assertEquals(7, page.getRecords().get(0).visitStatus());
         assertEquals("挂号已过期", page.getRecords().get(0).cancelReason());
@@ -398,8 +506,10 @@ class AppointmentLifecycleIntegrationTest {
         Fixture fixture = fixture();
         Schedule yesterday = schedule(fixture.doctor(), LocalDate.now().minusDays(1), 3, 1);
         Registration checkin = registration(fixture.patient(), fixture.doctor(), yesterday, 1, true);
+        payRegistrationCharge(checkin);
         Schedule future = schedule(fixture.doctor(), LocalDate.now().plusDays(1), 3, 2);
         Registration notYetDue = registration(fixture.patient(), fixture.doctor(), future, 1, true);
+        payRegistrationCharge(notYetDue);
         var pending = registrationService.page(1, 100, null, 1, null, true, false);
         assertTrue(pending.getRecords().stream().anyMatch(row -> row.id().equals(checkin.getId())));
         assertFalse(pending.getRecords().stream().anyMatch(row -> row.id().equals(notYetDue.getId())));
@@ -440,6 +550,45 @@ class AppointmentLifecycleIntegrationTest {
         long allWarnings = pharmacyService.stockPage(1, 100, null, true, null).getTotal();
         assertEquals(lowStock, lowFilterTotal);
         assertTrue(allWarnings >= lowFilterTotal);
+    }
+
+    @Test
+    void refundMustBeReviewedByDifferentCashierThanOriginalCollector() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(),
+                schedule, 1, true);
+        long chargeId = registrationChargeId(registration);
+        LoginUser collector = user(910_000_001L, "m25-cashier-a", "cashier");
+        LoginUser reviewer = user(910_000_002L, "m25-cashier-b", "cashier");
+        chargeService.collectRegistration(chargeId, 1, collector, 1);
+
+        BizException selfReview = assertThrows(BizException.class,
+                () -> chargeService.refund(chargeId, "自审验证", collector));
+        assertTrue(selfReview.getMessage().contains("不能是同一账号"));
+        assertEquals(2, chargeMapper.selectById(chargeId).getPayStatus());
+
+        chargeService.refund(chargeId, "另一收费员审核", reviewer);
+        assertEquals(3, chargeMapper.selectById(chargeId).getPayStatus());
+    }
+
+    @Test
+    void refundedRegistrationFeeBlocksFurtherPrescribingDuringVisit() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(),
+                schedule, 1, true);
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m25-refund-doctor", "doctor");
+        payRegistrationCharge(registration);
+        clinicService.start(registration.getId(), doctor);
+        chargeService.refund(registrationChargeId(registration), "退挂号费",
+                user(910_000_003L, "m25-independent-refund", "cashier"));
+
+        PrescriptionDTO dto = new PrescriptionDTO(registration.getId(), "上呼吸道感染", "按医嘱",
+                List.of(new PrescriptionDTO.PrescriptionItemDTO(1L, 1, "口服", "bid", 3)));
+        BizException denied = assertThrows(BizException.class,
+                () -> clinicService.prescribe(dto, doctor));
+        assertTrue(denied.getMessage().contains("挂号费当前未缴或已退费"));
     }
 
     private Fixture fixture() {
@@ -502,11 +651,24 @@ class AppointmentLifecycleIntegrationTest {
         registration.setSource(2);
         registration.setVisitStatus(status);
         registration.setActiveFlag(active ? 1 : null);
-        registration.setRegTime(LocalDateTime.now());
-        registration.setValidUntil(RegistrationLifecycleService.validUntil(schedule.getWorkDate()));
+        LocalDateTime regTime = LocalDateTime.now();
+        registration.setRegTime(regTime);
+        if (status == 1 && schedule.getRegFee() != null && schedule.getRegFee().signum() > 0) {
+            registration.setValidUntil(null);
+            registration.setPaymentDeadline(regTime.plusMinutes(30));
+        } else {
+            registration.setValidUntil(RegistrationLifecycleService.validUntil(schedule.getWorkDate()));
+            registration.setPaymentDeadline(null);
+        }
         registration.setRescheduleCount(0);
         registrationMapper.insert(registration);
         chargeService.createRegistrationCharge(registration);
+        if (status != 1 && schedule.getRegFee() != null && schedule.getRegFee().signum() > 0) {
+            jdbc.update("""
+                    UPDATE charge SET pay_status=2,pay_time=NOW()
+                    WHERE reg_id=? AND pres_id IS NULL AND exam_order_id IS NULL
+                    """, registration.getId());
+        }
         return registration;
     }
 

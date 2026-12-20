@@ -116,6 +116,7 @@ class CoreBusinessIntegrationTest {
         reg.setDeptId(schedule.getDeptId()); reg.setScheduleId(schedule.getId());
         reg.setRegFee(BigDecimal.TEN); reg.setSource(1); reg.setVisitStatus(2); reg.setActiveFlag(1);
         reg.setRegTime(LocalDateTime.now()); reg.setDeleted(0); registrationMapper.insert(reg);
+        insertPaidRegistrationCharge(reg);
         List<ExamItem> items = examItemMapper.selectList(Wrappers.<ExamItem>lambdaQuery().last("LIMIT 2"));
         Employee employee = employeeMapper.selectById(1L);
         LoginUser doctor = user(employee.getUserId(), "doctor", "doctor");
@@ -160,6 +161,7 @@ class CoreBusinessIntegrationTest {
         reg.setDoctorId(1L); reg.setDeptId(schedule.getDeptId()); reg.setScheduleId(schedule.getId());
         reg.setRegFee(BigDecimal.TEN); reg.setSource(2); reg.setVisitStatus(2); reg.setActiveFlag(1);
         reg.setRegTime(LocalDateTime.now()); reg.setDeleted(0); registrationMapper.insert(reg);
+        insertPaidRegistrationCharge(reg);
         ExamItem item = examItemMapper.selectOne(Wrappers.<ExamItem>lambdaQuery().last("LIMIT 1"));
         Employee assignedDoctor = employeeMapper.selectById(schedule.getDoctorId());
         var created = examService.create(new CreateExamOrderDTO(reg.getId(), null, List.of(item.getId())),
@@ -220,7 +222,25 @@ class CoreBusinessIntegrationTest {
         reg.setDoctorId(1L); reg.setDeptId(1L); reg.setScheduleId(schedule.getId());
         reg.setRegFee(BigDecimal.TEN); reg.setSource(1); reg.setVisitStatus(2); reg.setActiveFlag(1);
         reg.setRegTime(LocalDateTime.now()); reg.setDeleted(0); registrationMapper.insert(reg);
+        insertPaidRegistrationCharge(reg);
         return reg.getId();
+    }
+
+    private void insertPaidRegistrationCharge(Registration reg) {
+        Charge charge = new Charge();
+        charge.setChargeNo("RGT" + System.nanoTime());
+        charge.setPatientId(reg.getPatientId());
+        charge.setRegId(reg.getId());
+        charge.setAmount(reg.getRegFee());
+        charge.setRegFee(reg.getRegFee());
+        charge.setPresAmount(BigDecimal.ZERO);
+        charge.setExamAmount(BigDecimal.ZERO);
+        charge.setPayType(2);
+        charge.setChannel(1);
+        charge.setPayStatus(2);
+        charge.setCashierId(2L);
+        charge.setPayTime(LocalDateTime.now());
+        chargeMapper.insert(charge);
     }
 
     private PrescriptionDTO prescription(Long regId, String diagnosis) {

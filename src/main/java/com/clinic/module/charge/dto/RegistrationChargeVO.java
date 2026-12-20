@@ -14,6 +14,7 @@ public record RegistrationChargeVO(
         String patientPhone,
         BigDecimal regFee,
         BigDecimal totalAmount,
-        LocalDateTime createTime
+        LocalDateTime createTime,
+        LocalDateTime paymentDeadline
 ) {
 }

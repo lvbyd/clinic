@@ -23,7 +23,7 @@ SELECT r.id,p.id,'m24'
 FROM sys_role r JOIN sys_permission p
 WHERE @cashier_role IS NOT NULL AND r.id=@cashier_role
   AND p.perm_code IN (
-      'menu:registration','reg:view','reg:add','reg:cancel','schedule:view'
+      'menu:registration','menu:schedule','reg:view','reg:add','reg:cancel','schedule:view'
   );
 
 -- 删除独立岗位权限和角色；m19 重跑时会短暂创建 registrar，随后仍由本迁移合并。

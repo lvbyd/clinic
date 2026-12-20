@@ -31,13 +31,14 @@ const canManage = computed(() => Boolean(detail.value?.canManage))
 const editable = computed(() => canManage.value && inProgress.value)
 const canArrangeFollowUp = computed(() => canManage.value && [2, 3, 4, 8].includes(reg.value?.visitStatus))
 const canStartVisit = computed(() => {
-  if (!canManage.value || visitStatus.value !== 1 || !reg.value) return false
+  if (!canManage.value || visitStatus.value !== 1 || !reg.value || !reg.value.validUntil) return false
   const now = new Date()
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   return reg.value.workDate <= today || Boolean(reg.value.checkinTime)
 })
 const startHint = computed(() => {
   if (canStartVisit.value || visitStatus.value !== 1 || !reg.value) return ''
+  if (!reg.value.validUntil) return '请在患者端完成挂号费缴纳；缴费成功后挂号才会生效。'
   const now = new Date()
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
   if (reg.value.workDate > today) {
@@ -85,7 +86,8 @@ const STATUS = {
   1: { text: '待接诊', type: 'warning' }, 2: { text: '接诊中', type: 'primary' },
   4: { text: '已完成', type: 'success' }, 5: { text: '已退号', type: 'info' },
   6: { text: '已退费', type: 'info' },
-  7: { text: '已过期', type: 'info' }
+  7: { text: '已过期', type: 'info' },
+  9: { text: '超时未缴取消', type: 'info' }
 }
 const EXAM_STATUS = { 1: '待缴费', 2: '待检查', 3: '检查中', 4: '已出报告', 5: '已取消', 6: '已退费' }
 const PRESCRIPTION_STATUS = { 1: '待缴费', 2: '已缴费', 3: '已发药', 4: '已退药' }
