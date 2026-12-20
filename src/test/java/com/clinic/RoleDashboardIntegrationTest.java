@@ -8,6 +8,7 @@ import com.clinic.module.audit.entity.OperationAuditLog;
 import com.clinic.module.audit.mapper.OperationAuditLogMapper;
 import com.clinic.module.system.dto.SaveRolePermissionsDTO;
 import com.clinic.module.system.dto.UpdateUserPasswordDTO;
+import com.clinic.module.system.dto.UpdateUserRoleDTO;
 import com.clinic.module.system.mapper.SysPermissionMapper;
 import com.clinic.module.system.mapper.SysRoleMapper;
 import com.clinic.module.system.service.SystemManageService;
@@ -56,20 +57,21 @@ class RoleDashboardIntegrationTest {
     }
 
     @Test
-    void cashierAndRegistrarHaveSeparatedDuties() {
+    void cashierHandlesBothChargeAndRegistrationFunctions() {
         List<String> cashier = permissionService.permissionCodesOf("cashier");
-        assertTrue(cashier.containsAll(List.of("charge:view", "charge:add", "charge:refund")));
-        assertFalse(cashier.contains("reg:add"));
-        List<String> registrar = permissionService.permissionCodesOf("registrar");
-        assertTrue(registrar.containsAll(List.of("reg:view", "reg:add", "reg:cancel")));
-        assertFalse(registrar.contains("charge:add"));
-        assertEquals(List.of("/dashboard", "/registration"),
-                permissionService.menusOf("registrar").stream().map(menu -> menu.path()).toList());
+        assertTrue(cashier.containsAll(List.of("charge:view", "charge:add", "charge:refund",
+                "payment:view", "reg:view", "reg:add", "reg:cancel", "schedule:view")));
+        List<String> menus = permissionService.menusOf("cashier").stream().map(menu -> menu.path()).toList();
+        assertTrue(menus.containsAll(List.of("/dashboard", "/registration", "/charge")));
+        assertNull(roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "registrar").last("LIMIT 1")));
+        assertNull(userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getUsername, "registrar").last("LIMIT 1")));
     }
 
     @Test
     void everyRoleCardBuildsAndAdminCannotRequestClinicalCards() {
-        for (String role : List.of("admin", "doctor", "examiner", "pharmacist", "cashier", "registrar")) {
+        for (String role : List.of("admin", "doctor", "examiner", "pharmacist", "cashier")) {
             LoginUser user = loginUser(role);
             for (String key : keysOf(role)) {
                 var card = dashboardService.card(user, key);
@@ -80,6 +82,30 @@ class RoleDashboardIntegrationTest {
         BizException denied = assertThrows(BizException.class,
                 () -> dashboardService.card(loginUser("admin"), "doctor-waiting"));
         assertEquals(ErrorCode.FORBIDDEN, denied.getErrorCode());
+    }
+
+    @Test
+    void operationalCardsNavigateToActionableListsAndDepartmentCountMatchesItems() {
+        assertEquals("/exam/workbench?tab=waiting&overdue=1",
+                dashboardService.card(loginUser("examiner"), "examiner-overdue").path());
+        assertTrue(dashboardService.card(loginUser("pharmacist"), "pharmacist-dispensed-today")
+                .path().startsWith("/pharmacy/dispense?status=3&date="));
+        assertTrue(dashboardService.card(loginUser("cashier"), "cashier-collected-today")
+                .path().contains("tab=records"));
+        assertTrue(dashboardService.card(loginUser("cashier"), "cashier-collected-today")
+                .path().contains("payStatus=2"));
+        assertEquals("/charge?tab=pending&kind=registration",
+                dashboardService.card(loginUser("cashier"), "cashier-pending-registration").path());
+        assertEquals("/registration?checkinPending=1&visitStatus=1",
+                dashboardService.card(loginUser("cashier"), "registrar-checkin-pending").path());
+        assertEquals("/schedule?tight=1",
+                dashboardService.card(loginUser("cashier"), "registrar-tight-departments").path());
+        assertTrue(dashboardService.card(loginUser("cashier"), "registrar-cancellations-pending")
+                .path().startsWith("/registration?cancelPending=1&visitStatus=5"));
+
+        var departments = dashboardService.items(loginUser("admin"), "admin-departments");
+        var departmentCard = dashboardService.card(loginUser("admin"), "admin-departments");
+        assertEquals(departments.items().size(), Integer.parseInt(departmentCard.value()));
     }
 
     @Test
@@ -113,26 +139,49 @@ class RoleDashboardIntegrationTest {
         assertFalse(log.getAfterData().contains("reset123"));
     }
 
+    @Test
+    void adminCannotPromoteSelfOrAnyAccountIntoClinicalChargeOrDispenseRoles() {
+        var adminRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "admin").last("LIMIT 1"));
+        SysUser admin = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRoleId, adminRole.getId()).last("LIMIT 1"));
+        for (String protectedRole : List.of("doctor", "cashier", "pharmacist", "examiner")) {
+            var target = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                    .eq(com.clinic.module.system.entity.SysRole::getRoleCode, protectedRole).last("LIMIT 1"));
+            assertNotNull(target);
+            assertThrows(BizException.class, () -> systemManageService.updateUserRole(
+                    admin.getId(), new UpdateUserRoleDTO(target.getId()), admin.getId()));
+            assertEquals(adminRole.getId(), userMapper.selectById(admin.getId()).getRoleId());
+        }
+        OperationAuditLog blocked = auditMapper.selectOne(Wrappers.<OperationAuditLog>lambdaQuery()
+                .eq(OperationAuditLog::getActionCode, "ROLE_ASSIGNMENT_BLOCKED")
+                .eq(OperationAuditLog::getBizId, admin.getId())
+                .orderByDesc(OperationAuditLog::getId).last("LIMIT 1"));
+        assertNotNull(blocked);
+        assertTrue(blocked.getSummary().contains("高风险拦截"));
+        assertTrue(blocked.getAfterData().contains("examiner"));
+    }
+
     private List<String> keysOf(String role) {
         return switch (role) {
             case "admin" -> List.of("admin-registrations-today", "admin-revenue-today", "admin-exceptions",
                     "admin-departments", "admin-employees", "admin-visit-trend");
-            case "doctor" -> List.of("doctor-waiting", "doctor-in-progress", "doctor-report-reminders",
+            case "doctor" -> List.of("doctor-waiting", "doctor-in-progress", "doctor-no-show", "doctor-report-reminders",
                     "doctor-followups-today", "doctor-schedule");
             case "examiner" -> List.of("examiner-waiting",
                     "examiner-reported-today", "examiner-overdue");
             case "pharmacist" -> List.of("pharmacist-dispense-pending", "pharmacist-stock-alerts",
                     "pharmacist-dispensed-today");
-            case "cashier" -> List.of("cashier-pending-exam", "cashier-pending-prescription",
-                    "cashier-collected-today", "cashier-refunds-pending");
-            case "registrar" -> List.of("registrar-checkin-pending", "registrar-tight-departments",
+            case "cashier" -> List.of("cashier-pending-registration", "cashier-pending-exam", "cashier-pending-prescription",
+                    "cashier-collected-today", "cashier-refunds-pending", "registrar-checkin-pending",
+                    "registrar-tight-departments",
                     "registrar-cancellations-pending");
             default -> List.of();
         };
     }
 
     private LoginUser loginUser(String role) {
-        String username = "registrar".equals(role) ? "registrar" : role;
+        String username = role;
         SysUser account = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
                 .eq(SysUser::getUsername, username).last("LIMIT 1"));
         assertNotNull(account, "缺少演示账号：" + username);

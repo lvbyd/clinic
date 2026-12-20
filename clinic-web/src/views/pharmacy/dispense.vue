@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
   <TablePage
     ref="tableRef"
     :fetch="fetchData"
-    :initial-query="{ status: Number(route.query.status) || undefined }"
+    :initial-query="{ status: Number(route.query.status) || undefined, date: route.query.date || undefined }"
     :show-status="false"
     keyword-placeholder="处方号 / 患者姓名"
     empty-title="暂无待发药处方"

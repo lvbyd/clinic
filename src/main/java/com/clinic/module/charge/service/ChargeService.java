@@ -22,6 +22,8 @@ import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.pharmacy.dto.DrugReturnResultVO;
 import com.clinic.module.pharmacy.service.PharmacyService;
+import com.clinic.module.exam.entity.ExamOrder;
+import com.clinic.module.exam.mapper.ExamOrderMapper;
 import com.clinic.module.payment.service.PaymentService;
 import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.system.entity.SysUser;
@@ -59,13 +61,15 @@ public class ChargeService {
     private final AuditLogService auditLogService;
     private final PaymentService paymentService;
     private final PatientExperienceService experienceService;
+    private final ExamOrderMapper examOrderMapper;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
                          SysUserMapper userMapper, RefundRequestMapper refundRequestMapper,
                          PharmacyService pharmacyService,
                                  AuditLogService auditLogService, PaymentService paymentService,
-                                 PatientExperienceService experienceService) {
+                                 PatientExperienceService experienceService,
+                                 ExamOrderMapper examOrderMapper) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
         this.patientMapper = patientMapper;
@@ -76,6 +80,7 @@ public class ChargeService {
         this.auditLogService = auditLogService;
         this.paymentService = paymentService;
         this.experienceService = experienceService;
+        this.examOrderMapper = examOrderMapper;
     }
 
     public IPage<PendingChargeVO> pending(long page, long size, String keyword) {
@@ -481,12 +486,18 @@ public class ChargeService {
                         .eq(Prescription::getStatus, 1));
         List<RegistrationChargeVO> pendingRegistrationCharges =
                 pendingRegistrationCharges(null, null);
-        BigDecimal pendingAmount = pendingPrescriptions.isEmpty() ? BigDecimal.ZERO
+        BigDecimal pendingPrescriptionAmount = pendingPrescriptions.isEmpty() ? BigDecimal.ZERO
                 : pendingAmount(pendingPrescriptions);
-        pendingAmount = pendingAmount.add(pendingRegistrationCharges.stream()
+        BigDecimal pendingRegistrationAmount = pendingRegistrationCharges.stream()
                 .map(RegistrationChargeVO::totalAmount)
                 .filter(Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add));
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
+                .eq(ExamOrder::getStatus, 1));
+        BigDecimal pendingExamAmount = pendingExams.stream().map(ExamOrder::getTotalAmount)
+                .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal allPendingAmount = pendingPrescriptionAmount
+                .add(pendingRegistrationAmount).add(pendingExamAmount);
         long pendingRefundCount = refundRequestMapper.selectCount(
                 Wrappers.<RefundRequest>lambdaQuery()
                         .eq(RefundRequest::getStatus, 1));
@@ -495,8 +506,15 @@ public class ChargeService {
         summary.put("amount", chargeMapper.sumPaidSince(start));
         summary.put("refundCount", refundCount);
         summary.put("refundAmount", chargeMapper.sumRefundedSince(start));
-        summary.put("pendingCount", pendingPrescriptions.size() + pendingRegistrationCharges.size());
-        summary.put("pendingAmount", pendingAmount);
+        summary.put("pendingCount", pendingPrescriptions.size() + pendingRegistrationCharges.size()
+                + pendingExams.size());
+        summary.put("pendingAmount", allPendingAmount);
+        summary.put("pendingPrescriptionCount", pendingPrescriptions.size());
+        summary.put("pendingPrescriptionAmount", pendingPrescriptionAmount);
+        summary.put("pendingRegistrationCount", pendingRegistrationCharges.size());
+        summary.put("pendingRegistrationAmount", pendingRegistrationAmount);
+        summary.put("pendingExamCount", pendingExams.size());
+        summary.put("pendingExamAmount", pendingExamAmount);
         summary.put("pendingRefundCount", pendingRefundCount);
         return summary;
     }

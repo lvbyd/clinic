@@ -1,10 +1,13 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { scheduleApi } from '../../api/schedule'
 import { departmentApi } from '../../api/basic'
 
+const route = useRoute()
+const tightMode = route.query.tight === '1'
 const tableRef = ref()
 const formRef = ref()
 const batchFormRef = ref()
@@ -187,12 +190,21 @@ async function remove(row) {
     show-icon
     class="schedule-warning"
   />
+  <el-alert
+    v-if="tightMode"
+    title="号源紧张视图：未来 3 天内、余量不超过 20% 的未停诊时段。可直接修改号数、恢复或停诊。"
+    type="warning"
+    :closable="false"
+    show-icon
+    style="margin-bottom: 12px"
+  />
   <TablePage
     ref="tableRef"
     title="排班号源"
     :fetch="fetchData"
     :show-keyword="false"
     :show-status="false"
+    :initial-query="{ tight: tightMode ? true : undefined }"
   >
     <template #toolbar>
       <el-button v-permission="'schedule:add'" type="primary" @click="openCreate">新增排班</el-button>

@@ -66,10 +66,9 @@ public class ClinicController {
                                         @RequestParam(required = false)
                                         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
                                         @AuthenticationPrincipal LoginUser user) {
-        if (user != null && "doctor".equals(user.getRoleCode())) {
-            return Result.ok(queueService.page(page, size, tab, keyword, deptId, user));
-        }
-        return Result.ok(service.queue(page, size, visitStatus, deptId, date, user));
+        String effectiveTab = tab == null && Integer.valueOf(2).equals(visitStatus)
+                ? "in_progress" : tab;
+        return Result.ok(queueService.page(page, size, effectiveTab, keyword, deptId, user));
     }
 
     @GetMapping("/queue-summary")

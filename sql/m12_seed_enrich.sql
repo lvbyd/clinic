@@ -35,11 +35,21 @@ FROM (
 ON DUPLICATE KEY UPDATE name=VALUES(name),title=VALUES(title),dept_id=VALUES(dept_id),specialty=VALUES(specialty),status=1,deleted=0;
 
 INSERT IGNORE INTO sys_user(username,password,real_name,phone,role_id,status,create_by,deleted)
-SELECT CONCAT('doc',RIGHT(e.emp_no,2)),'$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
+SELECT CONCAT('doctor',CAST(RIGHT(e.emp_no,2) AS UNSIGNED)),'$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC',
        e.name,e.phone,r.id,1,'m12',0 FROM employee e JOIN sys_role r ON r.role_code='doctor'
-WHERE e.emp_no BETWEEN 'D004' AND 'D012';
-UPDATE employee e JOIN sys_user u ON u.username=CONCAT('doc',RIGHT(e.emp_no,2))
-SET e.user_id=u.id WHERE e.emp_no BETWEEN 'D004' AND 'D012';
+WHERE e.emp_no BETWEEN 'D004' AND 'D012'
+  AND NOT EXISTS (
+      SELECT 1 FROM sys_user old_account
+      WHERE old_account.username IN (
+          CONCAT('doctor',CAST(RIGHT(e.emp_no,2) AS UNSIGNED)),
+          CONCAT('doc',RIGHT(e.emp_no,2))
+      )
+  );
+-- 旧库若仍有 doc04–doc12，先不创建同名新账号，也不覆盖已绑定 user_id；由 m23 原号改名。
+UPDATE employee e JOIN sys_user u
+  ON u.username=CONCAT('doctor',CAST(RIGHT(e.emp_no,2) AS UNSIGNED))
+SET e.user_id=u.id
+WHERE e.emp_no BETWEEN 'D004' AND 'D012' AND e.user_id IS NULL;
 
 INSERT INTO exam_item(item_code,item_name,category,dept_id,price,unit,reference_range,specimen,fasting_required,report_hours,status,sort_no)
 SELECT x.code,x.name,x.cat,d.id,x.price,x.unit,x.range_text,x.specimen,x.fasting,x.hours,1,x.sort

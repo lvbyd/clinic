@@ -70,8 +70,8 @@ async function applyRisk(type) {
   const query = tableRef.value?.query
   if (!query) return
   query.page = 1
-  query.warnOnly = next === 'low' ? true : undefined
-  query.risk = next === 'near' || next === 'expired' ? next : undefined
+  query.warnOnly = undefined
+  query.risk = next || undefined
   tableRef.value.search()
 }
 

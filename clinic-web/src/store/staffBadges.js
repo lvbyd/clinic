@@ -89,18 +89,14 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
     }
 
     if (userStore.hasPerm('charge:view')) {
-      run('待收费处方', async () => {
+      run('待收费全口径', async () => {
+        const summary = await chargeApi.today()
+        parts.pendingCharge = Number(summary?.pendingCount || 0)
         if (withOldest) {
           const result = await chargeApi.pendingPage(
             { page: 1, size: PAGE_SIZE }, { silent: true }
           )
-          parts.pendingCharge = Number(result?.total || 0)
           oldestRecords.pendingCharge = oldest(result?.records, 'createTime')
-        } else {
-          const result = await chargeApi.pendingPage(
-            { page: 1, size: 1 }, { silent: true }
-          )
-          parts.pendingCharge = Number(result?.total || 0)
         }
       })
       run('退费审核', async () => {

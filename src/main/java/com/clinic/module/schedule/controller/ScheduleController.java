@@ -42,8 +42,9 @@ public class ScheduleController {
                                           @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate workDate,
                                           @RequestParam(required = false) Long deptId,
                                           @RequestParam(required = false) Long doctorId,
-                                          @RequestParam(required = false) Integer status) {
-        return Result.ok(service.page(page, size, workDate, deptId, doctorId, status));
+                                          @RequestParam(required = false) Integer status,
+                                          @RequestParam(required = false) Boolean tight) {
+        return Result.ok(service.page(page, size, workDate, deptId, doctorId, status, tight));
     }
 
     @GetMapping("/doctors")

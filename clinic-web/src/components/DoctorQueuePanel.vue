@@ -36,7 +36,7 @@ const emptyTitle = computed(() => ({
   no_show: '暂无有效期内爽约患者'
 }[activeTab.value]))
 const emptyDescription = computed(() => ({
-  pending: '有效期内、今天及未来的待就诊挂号会显示在这里；今天号源优先。',
+  pending: '有效期内、号源日已到或已经签到的待就诊挂号会显示在这里；未来未签到号源不会提前进入。',
   in_progress: '已开始但尚未完成就诊的患者会保留在这里。',
   completed: '按完成时间统计今天已完成就诊的患者，可直接查看病历或安排复诊。',
   no_show: '这里只显示原号源日期已过、尚未签到且仍在有效期内的挂号。'
@@ -59,13 +59,6 @@ function validityText(row) {
     return Number(row.remainingDays) === 0 ? '今天到期' : `剩余 ${row.remainingDays} 天`
   }
   return `有效期至 ${date.slice(5, 7)} 月 ${date.slice(8, 10)} 日`
-}
-
-function isFutureDate(value) {
-  if (!value) return false
-  const now = new Date()
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-  return value > today
 }
 
 async function load() {
@@ -208,7 +201,7 @@ onMounted(load)
         <template #default="{ row }">
           <div class="primary-cell">
             <strong>{{ row.workDate || '—' }} {{ row.timeSlot || '' }}</strong>
-            <span v-if="row.checkedIn" class="checked">已签到</span>
+            <span v-if="row.checkinTime" class="checked">已签到</span>
             <span v-else>{{ activeTab === 'no_show' ? '原号源未到' : activeTab === 'completed' ? '已完成就诊' : '待签到' }}</span>
           </div>
         </template>
@@ -242,7 +235,7 @@ onMounted(load)
           <div class="primary-cell">
             <span>{{ validityText(row) }}</span>
             <small v-if="row.remainingDays === 0">今天 23:59 前有效</small>
-            <small v-else-if="activeTab === 'pending' && isFutureDate(row.workDate)">可提前到院签到</small>
+            <small v-else-if="activeTab === 'pending'">号源当日起可在有效期内签到</small>
           </div>
         </template>
       </el-table-column>

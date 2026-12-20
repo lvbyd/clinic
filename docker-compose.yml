@@ -33,6 +33,9 @@ services:
       - ./sql/m19_role_permissions.sql:/docker-entrypoint-initdb.d/19_m19.sql:ro
       - ./sql/m20_review_fixes.sql:/docker-entrypoint-initdb.d/20_m20.sql:ro
       - ./sql/m21_appointment_validity.sql:/docker-entrypoint-initdb.d/21_m21.sql:ro
+      - ./sql/m22_p2_integrity.sql:/docker-entrypoint-initdb.d/22_m22.sql:ro
+      - ./sql/m23_seed_departments_doctors.sql:/docker-entrypoint-initdb.d/23_m23.sql:ro
+      - ./sql/m24_merge_registrar_cashier.sql:/docker-entrypoint-initdb.d/24_m24.sql:ro
 
 volumes:
   clinic-mysql-data:

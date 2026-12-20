@@ -43,9 +43,12 @@ public class RegistrationController {
                                               @RequestParam(defaultValue = "10") long size,
                                               @RequestParam(required = false) String keyword,
                                               @RequestParam(required = false) Integer visitStatus,
+                                              @RequestParam(required = false) Boolean checkinPending,
+                                              @RequestParam(required = false) Boolean cancelPending,
                                               @RequestParam(required = false)
                                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        return Result.ok(service.page(page, size, keyword, visitStatus, date));
+        return Result.ok(service.page(page, size, keyword, visitStatus, date,
+                checkinPending, cancelPending));
     }
 
     @GetMapping("/patients")

@@ -24,6 +24,7 @@ import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
 import com.clinic.security.LoginUser;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -105,7 +106,8 @@ public class FollowUpService {
 
     @Transactional
     public FollowUpResultVO arrange(Long originalRegId, ArrangeFollowUpDTO dto, LoginUser user) {
-        Registration original = requireRegistration(originalRegId);
+        // 同一原挂号上的复诊安排串行化；后到请求会看到先提交的复诊并幂等返回。
+        Registration original = requireRegistrationForUpdate(originalRegId);
         doctorGuard.requireAssignedDoctor(original, user);
         requireArrangeableOriginal(original);
         Registration existing = existingFollowUp(originalRegId);
@@ -149,12 +151,17 @@ public class FollowUpService {
         created.setValidUntil(RegistrationLifecycleService.validUntil(slot.workDate()));
         created.setRescheduleCount(0);
         created.setOperatorId(user.getId());
-        registrationMapper.insert(created);
+        try {
+            registrationMapper.insert(created);
+        } catch (DuplicateKeyException concurrentDuplicate) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "该就诊正在安排复诊或已经安排过，请刷新后查看已有复诊挂号");
+        }
         chargeService.createRegistrationCharge(created);
 
         Patient patient = patientMapper.selectById(original.getPatientId());
         Employee doctor = employeeMapper.selectById(original.getDoctorId());
-        if (patient != null && patient.getUserId() != null) {
+        if (patient != null) {
             String notice = "医生已为您安排复诊：" + (doctor == null ? "" : doctor.getName() + "，")
                     + slot.workDate() + " " + slot.timeSlot()
                     + (reason == null ? "" : "；复诊原因：" + reason)
@@ -190,7 +197,7 @@ public class FollowUpService {
     private Registration existingFollowUp(Long originalRegId) {
         return registrationMapper.selectOne(Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getFollowUpOfRegId, originalRegId)
-                .in(Registration::getVisitStatus, 1, 2, 4)
+                .in(Registration::getVisitStatus, 1, 2, 3, 4, 8)
                 .eq(Registration::getActiveFlag, 1)
                 .orderByDesc(Registration::getId).last("LIMIT 1"));
     }
@@ -206,6 +213,14 @@ public class FollowUpService {
 
     private Registration requireRegistration(Long regId) {
         Registration registration = regId == null ? null : registrationMapper.selectById(regId);
+        if (registration == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "原挂号不存在");
+        }
+        return registration;
+    }
+
+    private Registration requireRegistrationForUpdate(Long regId) {
+        Registration registration = regId == null ? null : registrationMapper.selectByIdForUpdate(regId);
         if (registration == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "原挂号不存在");
         }

@@ -27,6 +27,7 @@ import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.security.LoginUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -190,7 +191,12 @@ public class MedicalRecordService {
         r.setPastHistory(d.pastHistory()); r.setAllergySnapshot(d.allergySnapshot()); r.setPhysicalExam(d.physicalExam());
         r.setTemperature(d.temperature()); r.setSystolicBp(d.systolicBp()); r.setDiastolicBp(d.diastolicBp());
         r.setPulse(d.pulse()); r.setRespiratoryRate(d.respiratoryRate()); r.setHeight(d.height()); r.setWeight(d.weight());
-        r.setDiagnosis(d.diagnosis()); r.setDiagnosisCode(d.diagnosisCode()); r.setAdvice(d.advice()); r.setStatus(1);
+        r.setDiagnosis(d.diagnosis()); r.setDiagnosisCode(d.diagnosisCode());
+        // 自动保存可能不带医嘱；空值不得抹掉已经写入的医嘱。清空医嘱需走明确的专门操作。
+        if (StringUtils.hasText(d.advice())) {
+            r.setAdvice(d.advice());
+        }
+        r.setStatus(1);
         if (r.getPatientId() == null) { Registration reg = requireReg(d.regId()); r.setPatientId(reg.getPatientId()); r.setDoctorId(reg.getDoctorId()); }
     }
     private Registration requireReg(Long id) { Registration r = registrationMapper.selectById(id); if (r == null) throw new BizException(ErrorCode.NOT_FOUND, "挂号不存在"); return r; }

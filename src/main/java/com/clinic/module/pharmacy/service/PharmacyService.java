@@ -93,12 +93,18 @@ public class PharmacyService {
         this.auditLogService = auditLogService;
     }
 
-    public IPage<DispenseQueueVO> dispensePage(long page, long size, Integer status, String keyword) {
+    public IPage<DispenseQueueVO> dispensePage(long page, long size, Integer status,
+                                               String keyword, LocalDate date) {
         var wrapper = Wrappers.<Prescription>lambdaQuery();
         if (status != null) {
             wrapper.eq(Prescription::getStatus, status);
         } else {
             wrapper.eq(Prescription::getStatus, 2);
+        }
+        if (date != null) {
+            LocalDateTime start = date.atStartOfDay();
+            wrapper.ge(Prescription::getUpdateTime, start)
+                    .lt(Prescription::getUpdateTime, start.plusDays(1));
         }
         if (StringUtils.hasText(keyword)) {
             List<Long> patientIds = patientMapper.selectList(Wrappers.<Patient>lambdaQuery()
@@ -379,6 +385,7 @@ public class PharmacyService {
                     .filter(item -> !Boolean.TRUE.equals(warnOnly)
                             || item.warn() || item.nearExpiryCount() > 0 || item.expiredCount() > 0)
                     .filter(item -> !StringUtils.hasText(risk) || switch (risk) {
+                        case "low" -> item.warn();
                         case "near" -> item.nearExpiryCount() > 0;
                         case "expired" -> item.expiredCount() > 0;
                         default -> true;

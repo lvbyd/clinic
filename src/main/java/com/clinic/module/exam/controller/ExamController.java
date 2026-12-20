@@ -23,7 +23,10 @@ public class ExamController {
     @PostMapping("/order/{id}/pay") @PreAuthorize("hasAuthority('charge:add')")
     public Result<Void> pay(@PathVariable Long id,@RequestParam(required=false) Integer payType,@RequestParam(required=false) String idempotencyKey,@AuthenticationPrincipal LoginUser user){service.pay(id,payType,idempotencyKey,user);return Result.ok();}
     @GetMapping("/workbench") @PreAuthorize("hasAuthority('exam:execute')")
-    public Result<List<ExamOrderVO>> workbench(@RequestParam(required=false) Integer status){return Result.ok(service.queue(status));}
+    public Result<List<ExamOrderVO>> workbench(@RequestParam(required=false) Integer status,
+                                                @RequestParam(required=false) Boolean overdue){
+        return Result.ok(service.queue(status, overdue));
+    }
     @GetMapping("/charge/pending") @PreAuthorize("hasAuthority('charge:view')")
     public Result<List<ExamOrderVO>> pendingForCharge(@RequestParam(required=false) String keyword) {
         return Result.ok(service.pendingForCharge(keyword));

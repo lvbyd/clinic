@@ -29,10 +29,10 @@ BEGIN
 END $$
 DELIMITER ;
 
--- 复诊防重只约束仍有效（待就诊/接诊中/已完成）的复诊挂号；退号后 active_flag 与状态会使生成列变 NULL。
+-- 复诊防重约束待就诊、接诊中（含旧状态 3/8）与已完成的复诊挂号；退号后生成列为 NULL。
 CALL m20_drop_index('registration','uk_registration_follow_up');
 CALL m20_add_column('registration','active_follow_up_of_reg_id',
-    'ALTER TABLE registration ADD COLUMN active_follow_up_of_reg_id BIGINT GENERATED ALWAYS AS (CASE WHEN deleted=0 AND active_flag=1 AND visit_status IN (1,2,4) THEN follow_up_of_reg_id ELSE NULL END) STORED COMMENT ''有效复诊防重键''');
+    'ALTER TABLE registration ADD COLUMN active_follow_up_of_reg_id BIGINT GENERATED ALWAYS AS (CASE WHEN deleted=0 AND active_flag=1 AND visit_status IN (1,2,3,4,8) THEN follow_up_of_reg_id ELSE NULL END) STORED COMMENT ''有效复诊防重键''');
 CALL m20_add_index('registration','uk_registration_active_follow_up',
     'ALTER TABLE registration ADD UNIQUE INDEX uk_registration_active_follow_up (active_follow_up_of_reg_id)');
 

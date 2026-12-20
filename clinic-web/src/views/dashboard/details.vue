@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppEmptyState from '../../components/AppEmptyState.vue'
 import { dashboardApi } from '../../api/dashboard'
@@ -8,6 +8,14 @@ const route = useRoute()
 const loading = ref(true)
 const error = ref('')
 const data = ref(null)
+const ACTION_HUBS = {
+  'admin-exceptions': [
+    { label: '维护药品预警值', to: '/basic/medicine' },
+    { label: '检查紧张号源', to: '/schedule?tight=1' },
+    { label: '核查审计告警', to: '/audit' }
+  ]
+}
+const quickActions = computed(() => ACTION_HUBS[String(route.params.cardKey)] || [])
 
 async function load() {
   loading.value = true
@@ -35,6 +43,12 @@ onMounted(load)
         <span v-for="item in data.filters" :key="item">{{ item }}</span>
       </div>
     </header>
+
+    <nav v-if="quickActions.length" class="action-hub" aria-label="异常处理入口">
+      <RouterLink v-for="action in quickActions" :key="action.to" :to="action.to">
+        {{ action.label }} →
+      </RouterLink>
+    </nav>
 
     <div v-loading="loading" class="detail-panel">
       <AppEmptyState v-if="error" title="无法读取明细" :description="error">
@@ -67,6 +81,8 @@ onMounted(load)
 .dashboard-detail p { margin: 6px 0 0; color: #68798e; }
 .filter-tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .filter-tags span { padding: 4px 8px; color: #2f62a7; background: #eaf2fc; border-radius: 999px; font-size: 12px; }
+.action-hub { display: flex; flex-wrap: wrap; gap: 8px; }
+.action-hub a { padding: 9px 14px; color: #175fbd; text-decoration: none; background: #eaf3ff; border: 1px solid #bfd7f5; border-radius: 9px; font-weight: 700; }
 .detail-panel { min-height: 260px; overflow: hidden; background: #fff; border: 1px solid #dbe5f1; border-radius: 14px; }
 .item-list article { display: grid; grid-template-columns: 38px minmax(180px, 1fr) minmax(180px, .8fr) auto; gap: 14px; align-items: center; min-height: 68px; padding: 10px 16px; border-bottom: 1px solid #e8eef5; }
 .item-list article:last-child { border-bottom: 0; }

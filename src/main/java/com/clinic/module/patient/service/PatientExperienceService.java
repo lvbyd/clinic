@@ -225,7 +225,12 @@ public class PatientExperienceService {
         Long patientId = patient(user);
         Map<String, Object> reg = one("""
                 SELECT r.id,r.patient_id patientId,r.doctor_id doctorId,r.visit_status visitStatus,
-                       r.call_status callStatus,r.valid_until validUntil,s.work_date workDate
+                       r.call_status callStatus,r.valid_until validUntil,s.work_date workDate,
+                       CASE WHEN r.reg_fee<=0 OR EXISTS (
+                           SELECT 1 FROM charge c WHERE c.reg_id=r.id AND c.pres_id IS NULL
+                             AND c.exam_order_id IS NULL AND c.pay_status=2 AND c.reg_fee>0
+                             AND c.deleted=0
+                       ) THEN 1 ELSE 0 END feePaid
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id
                 WHERE r.id=? AND r.deleted=0
                 """, registrationId);
@@ -240,11 +245,11 @@ public class PatientExperienceService {
         if (asInt(reg.get("visitStatus")) != 1) {
             throw new BizException(ErrorCode.BIZ_ERROR, "当前挂号状态不可签到");
         }
-        Integer paid = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM charge
-                WHERE reg_id=? AND pay_status=2 AND reg_fee>0 AND deleted=0
-                """, Integer.class, registrationId);
-        if (paid == null || paid == 0) {
+        LocalDate workDate = asLocalDate(reg.get("workDate"));
+        if (workDate.isAfter(LocalDate.now())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "尚未到号源日期，暂不能签到");
+        }
+        if (asInt(reg.get("feePaid")) != 1) {
             throw new BizException(ErrorCode.BIZ_ERROR, "请先缴纳挂号费，缴费后即可到院签到");
         }
         boolean missed = asInt(reg.get("callStatus")) == 2;
@@ -344,9 +349,10 @@ public class PatientExperienceService {
                 SELECT r.id registrationId,p.name patientName,s.work_date workDate,r.queue_no queueNo,
                        r.checkin_time checkinTime,r.call_status callStatus,r.call_time callTime,r.visit_status visitStatus
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id JOIN patient p ON p.id=r.patient_id
-                WHERE r.doctor_id=? AND s.work_date=CURDATE() AND r.visit_status IN (1,2)
-                ORDER BY CASE WHEN r.checkin_time IS NULL THEN 1 ELSE 0 END,
-                         r.checkin_time,r.queue_no,r.id
+                WHERE r.doctor_id=? AND r.checkin_time IS NOT NULL
+                  AND r.checkin_time>=CURDATE() AND r.checkin_time<DATE_ADD(CURDATE(),INTERVAL 1 DAY)
+                  AND r.visit_status IN (1,2)
+                ORDER BY r.checkin_time,r.queue_no,r.id
                 """, ownDoctor);
     }
 
@@ -362,7 +368,8 @@ public class PatientExperienceService {
                 """, ownDoctor);
         List<Long> next = jdbc.query("""
                 SELECT r.id FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                WHERE r.doctor_id=? AND s.work_date=CURDATE() AND r.checkin_time IS NOT NULL
+                WHERE r.doctor_id=? AND r.checkin_time IS NOT NULL
+                  AND r.checkin_time>=CURDATE() AND r.checkin_time<DATE_ADD(CURDATE(),INTERVAL 1 DAY)
                   AND r.call_status=0 AND r.visit_status=1
                 ORDER BY r.checkin_time,r.queue_no,r.id LIMIT 1
                 """, (rs, n) -> rs.getLong(1), ownDoctor);

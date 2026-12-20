@@ -14,11 +14,19 @@ import com.clinic.module.charge.service.ChargeService;
 import com.clinic.module.clinic.dto.QueueVO;
 import com.clinic.module.clinic.service.ClinicQueueService;
 import com.clinic.module.clinic.service.ClinicService;
+import com.clinic.module.clinic.service.FollowUpService;
+import com.clinic.module.clinic.dto.ArrangeFollowUpDTO;
+import com.clinic.module.exam.dto.RecordExamItemDTO;
+import com.clinic.module.exam.service.ExamService;
 import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.patient.service.PatientPortalService;
+import com.clinic.module.record.dto.MedicalRecordDTO;
+import com.clinic.module.record.service.MedicalRecordService;
+import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.registration.service.RegistrationLifecycleService;
+import com.clinic.module.registration.service.RegistrationService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.security.LoginUser;
@@ -55,18 +63,24 @@ class AppointmentLifecycleIntegrationTest {
     @Autowired ClinicQueueService queueService;
     @Autowired OperationAuditLogMapper auditMapper;
     @Autowired JdbcTemplate jdbc;
+    @Autowired MedicalRecordService recordService;
+    @Autowired ExamService examService;
+    @Autowired FollowUpService followUpService;
+    @Autowired RegistrationService registrationService;
+    @Autowired PharmacyService pharmacyService;
 
     @Test
-    void sevenDayBoundaryAllowsEarlyCheckinAndExpiresIntoIndependentAuditedState() {
+    void checkinRejectsSourceDayBeforeAndExpiryUsesIndependentAuditedState() {
         Fixture fixture = fixture();
         Schedule futureSchedule = schedule(fixture.doctor(), LocalDate.now().plusDays(1), 3, 2);
         Registration future = registration(fixture.patient(), fixture.doctor(),
                 futureSchedule, 1, true);
         payRegistrationCharge(future);
 
-        var checked = experienceService.checkin(future.getId(), patientUser(fixture.patient()));
-        assertEquals(Boolean.TRUE, checked.get("checkedIn"));
-        assertNotNull(registrationMapper.selectById(future.getId()).getCheckinTime());
+        BizException tooEarly = assertThrows(BizException.class,
+                () -> experienceService.checkin(future.getId(), patientUser(fixture.patient())));
+        assertTrue(tooEarly.getMessage().contains("尚未到号源日期，暂不能签到"));
+        assertNull(registrationMapper.selectById(future.getId()).getCheckinTime());
 
         Schedule expiredSchedule = schedule(fixture.doctor(), LocalDate.now().minusDays(7), 5, 4);
         Registration expired = registration(fixture.patient(), fixture.doctor(),
@@ -122,6 +136,10 @@ class AppointmentLifecycleIntegrationTest {
         assertThrows(BizException.class, () -> clinicService.supplementStart(
                 missed.getId(), user(0L, "m21-admin", "admin")));
 
+        BizException unpaid = assertThrows(BizException.class,
+                () -> clinicService.supplementStart(missed.getId(), ownDoctor));
+        assertTrue(unpaid.getMessage().contains("请先缴纳挂号费"));
+        payRegistrationCharge(missed);
         clinicService.supplementStart(missed.getId(), ownDoctor);
         clinicService.supplementStart(missed.getId(), ownDoctor);
         Registration treating = registrationMapper.selectById(missed.getId());
@@ -230,15 +248,198 @@ class AppointmentLifecycleIntegrationTest {
         Fixture fixture = fixture();
         Schedule future = schedule(fixture.doctor(), LocalDate.now().plusDays(1), 3, 2);
         Registration registration = registration(fixture.patient(), fixture.doctor(), future, 1, true);
+        payRegistrationCharge(registration);
         LoginUser doctor = user(fixture.doctor().getUserId(), "m21-start-doctor", "doctor");
+        assertFalse(queueService.page(1, 100, "pending", null, null, doctor)
+                .getRecords().stream().anyMatch(row -> row.regId().equals(registration.getId())));
         BizException denied = assertThrows(BizException.class,
                 () -> clinicService.start(registration.getId(), doctor));
         assertTrue(denied.getMessage().contains("未签到"));
 
         registration.setCheckinTime(LocalDateTime.now());
         registrationMapper.updateById(registration);
+        assertTrue(queueService.page(1, 100, "pending", null, null, doctor)
+                .getRecords().stream().anyMatch(row -> row.regId().equals(registration.getId())));
         clinicService.start(registration.getId(), doctor);
         assertEquals(2, registrationMapper.selectById(registration.getId()).getVisitStatus());
+    }
+
+    @Test
+    void unpaidStartIsRejectedAndPaidStartSucceeds() {
+        Fixture fixture = fixture();
+        Schedule today = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(), today, 1, true);
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m22-start-doctor", "doctor");
+        BizException unpaid = assertThrows(BizException.class,
+                () -> clinicService.start(registration.getId(), doctor));
+        assertTrue(unpaid.getMessage().contains("请先缴纳挂号费"));
+        assertEquals(1, registrationMapper.selectById(registration.getId()).getVisitStatus());
+
+        payRegistrationCharge(registration);
+        clinicService.start(registration.getId(), doctor);
+        assertEquals(2, registrationMapper.selectById(registration.getId()).getVisitStatus());
+    }
+
+    @Test
+    void zeroFeeYesterdayRegistrationChecksInTodayAndEntersCallQueue() {
+        Fixture fixture = fixture();
+        Schedule yesterday = schedule(fixture.doctor(), LocalDate.now().minusDays(1), 3, 2);
+        yesterday.setRegFee(BigDecimal.ZERO);
+        scheduleMapper.updateById(yesterday);
+        Registration registration = registration(fixture.patient(), fixture.doctor(),
+                yesterday, 1, true);
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM charge WHERE reg_id=?", Integer.class, registration.getId()));
+
+        var checked = experienceService.checkin(registration.getId(), patientUser(fixture.patient()));
+        assertEquals(Boolean.TRUE, checked.get("checkedIn"));
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m22-call-doctor", "doctor");
+        assertTrue(experienceService.doctorQueue(null, doctor).stream()
+                .anyMatch(row -> registration.getId().equals(((Number) row.get("registrationId")).longValue())));
+        assertEquals(registration.getId(), experienceService.callNext(null, doctor));
+    }
+
+    @Test
+    void nonDoctorRolesCannotReadDoctorQueueOrSummary() {
+        LoginUser admin = user(0L, "m22-admin-queue", "admin");
+        LoginUser cashier = user(0L, "m22-cashier-queue", "cashier");
+        assertThrows(BizException.class, () -> queueService.page(1, 10, "pending", null, null, admin));
+        assertThrows(BizException.class, () -> queueService.page(1, 10, "pending", null, null, cashier));
+        assertThrows(BizException.class, () -> queueService.summary(null, null, admin));
+        assertThrows(BizException.class, () -> queueService.summary(null, null, cashier));
+    }
+
+    @Test
+    void autoSaveWithBlankAdviceKeepsPreviouslySavedAdvice() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(), schedule, 2, true);
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m22-advice-doctor", "doctor");
+        MedicalRecordDTO saved = new MedicalRecordDTO(registration.getId(), "头痛", null, null, null,
+                null, null, null, null, null, null, null, null, "偏头痛", null, "按需服药，避免熬夜");
+        recordService.saveDraft(saved, doctor);
+
+        MedicalRecordDTO autoSave = new MedicalRecordDTO(registration.getId(), "头痛", null, null, null,
+                null, null, null, null, null, null, null, null, "偏头痛", null, "   ");
+        var result = recordService.saveDraft(autoSave, doctor);
+        assertEquals("按需服药，避免熬夜", result.advice());
+    }
+
+    @Test
+    void legacyCheckingExamOrderCanEnterResultsAndCompleteReport() {
+        Fixture fixture = fixture();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(fixture.patient(), fixture.doctor(), schedule, 2, true);
+        Long itemId = jdbc.queryForObject(
+                "SELECT id FROM exam_item WHERE status=1 AND deleted=0 ORDER BY id LIMIT 1", Long.class);
+        String orderNo = unique("EX");
+        jdbc.update("""
+                INSERT INTO exam_order(order_no,reg_id,patient_id,doctor_id,total_amount,status,
+                    ordered_time,create_time,deleted)
+                VALUES (?,?,?,?,0,3,DATE_SUB(NOW(),INTERVAL 30 DAY),NOW(),0)
+                """, orderNo, registration.getId(), fixture.patient().getId(), fixture.doctor().getId());
+        Long orderId = jdbc.queryForObject("SELECT id FROM exam_order WHERE order_no=?",
+                Long.class, orderNo);
+        assertTrue(examService.queue(null, true).stream()
+                .anyMatch(row -> row.order().getId().equals(orderId)));
+        jdbc.update("""
+                INSERT INTO exam_order_item(order_id,item_id,item_name,price,unit,status,abnormal_flag,deleted)
+                VALUES (?,?,'检查中状态项目',0,'次',1,0,0)
+                """, orderId, itemId);
+        LoginUser examiner = user(700_000_001L, "m22-exam-examiner", "examiner");
+        examService.recordBatch(orderId, List.of(
+                new RecordExamItemDTO(itemId, "正常", "次", 0, "结果正常")), examiner);
+        assertEquals(4, jdbc.queryForObject(
+                "SELECT status FROM exam_order WHERE id=?", Integer.class, orderId));
+        assertEquals("结果正常", jdbc.queryForObject(
+                "SELECT conclusion FROM exam_order_item WHERE order_id=?", String.class, orderId));
+    }
+
+    @Test
+    void followUpNoticeUsesManagedFamilyAccountWhenPatientHasNoOwnLogin() {
+        Fixture fixture = fixture();
+        Patient managed = new Patient();
+        managed.setName("无账号家属" + SEQ.incrementAndGet());
+        managed.setGender(2);
+        managed.setBirthday(LocalDate.now().minusYears(45));
+        managed.setUserId(null);
+        patientMapper.insert(managed);
+        jdbc.update("""
+                INSERT INTO patient_family(account_user_id,patient_id,relation,is_default,deleted)
+                VALUES (?,?,'母亲',0,0)
+                """, fixture.patient().getUserId(), managed.getId());
+        Schedule originalSchedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration original = registration(managed, fixture.doctor(), originalSchedule, 4, true);
+        Schedule followUpSchedule = schedule(fixture.doctor(), LocalDate.now().plusDays(2), 3, 3);
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m22-followup-doctor", "doctor");
+
+        followUpService.arrange(original.getId(),
+                new ArrangeFollowUpDTO(followUpSchedule.getId(), "复查"), doctor);
+        Integer notices = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notification
+                WHERE user_id=? AND patient_id=? AND type='FOLLOW_UP'
+                """, Integer.class, fixture.patient().getUserId(), managed.getId());
+        assertEquals(1, notices);
+    }
+
+    @Test
+    void registrationDeskReadTriggersExpiryAndShowsStatusSeven() {
+        Fixture fixture = fixture();
+        Schedule expiredSchedule = schedule(fixture.doctor(), LocalDate.now().minusDays(8), 3, 2);
+        Registration expired = registration(fixture.patient(), fixture.doctor(),
+                expiredSchedule, 1, true);
+        var page = registrationService.page(1, 100, expired.getRegNo(), null, null, false, false);
+        assertEquals(7, page.getRecords().get(0).visitStatus());
+        assertEquals("挂号已过期", page.getRecords().get(0).cancelReason());
+    }
+
+    @Test
+    void registrationDeskCheckinAndCancellationModesUseOperationalScopes() {
+        Fixture fixture = fixture();
+        Schedule yesterday = schedule(fixture.doctor(), LocalDate.now().minusDays(1), 3, 1);
+        Registration checkin = registration(fixture.patient(), fixture.doctor(), yesterday, 1, true);
+        Schedule future = schedule(fixture.doctor(), LocalDate.now().plusDays(1), 3, 2);
+        Registration notYetDue = registration(fixture.patient(), fixture.doctor(), future, 1, true);
+        var pending = registrationService.page(1, 100, null, 1, null, true, false);
+        assertTrue(pending.getRecords().stream().anyMatch(row -> row.id().equals(checkin.getId())));
+        assertFalse(pending.getRecords().stream().anyMatch(row -> row.id().equals(notYetDue.getId())));
+
+        Schedule cancelledSchedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration cancelled = registration(fixture.patient(), fixture.doctor(),
+                cancelledSchedule, 1, true);
+        payRegistrationCharge(cancelled);
+        jdbc.update("""
+                UPDATE registration SET visit_status=5,active_flag=NULL,cancel_time=NOW(),
+                    cancel_reason='重排行程' WHERE id=?
+                """, cancelled.getId());
+        var cancellations = registrationService.page(1, 100, null, 5, null, false, true);
+        assertTrue(cancellations.getRecords().stream().anyMatch(row -> row.id().equals(cancelled.getId())));
+    }
+
+    @Test
+    void chargeHeaderPendingCountAndAmountIncludeRegistrationPrescriptionAndExam() {
+        Fixture fixture = fixture();
+        var before = chargeService.today();
+        Schedule schedule = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        registration(fixture.patient(), fixture.doctor(), schedule, 1, true);
+        var after = chargeService.today();
+        assertEquals(((Number) before.get("pendingRegistrationCount")).longValue() + 1,
+                ((Number) after.get("pendingRegistrationCount")).longValue());
+        assertEquals(((Number) before.get("pendingCount")).longValue() + 1,
+                ((Number) after.get("pendingCount")).longValue());
+        assertEquals(0, new BigDecimal(after.get("pendingAmount").toString()).compareTo(
+                new BigDecimal(before.get("pendingAmount").toString()).add(BigDecimal.TEN)));
+        assertTrue(after.containsKey("pendingExamCount"));
+        assertTrue(after.containsKey("pendingPrescriptionCount"));
+    }
+
+    @Test
+    void lowStockFilterMatchesLowStockSummaryInsteadOfIncludingOtherRisks() {
+        long lowStock = ((Number) pharmacyService.stockSummary().get("lowStock")).longValue();
+        long lowFilterTotal = pharmacyService.stockPage(1, 100, null, null, "low").getTotal();
+        long allWarnings = pharmacyService.stockPage(1, 100, null, true, null).getTotal();
+        assertEquals(lowStock, lowFilterTotal);
+        assertTrue(allWarnings >= lowFilterTotal);
     }
 
     private Fixture fixture() {
@@ -310,10 +511,8 @@ class AppointmentLifecycleIntegrationTest {
     }
 
     private void payRegistrationCharge(Registration registration) {
-        jdbc.update("""
-                UPDATE charge SET pay_status=2,pay_time=NOW()
-                WHERE reg_id=? AND pres_id IS NULL AND exam_order_id IS NULL
-                """, registration.getId());
+        chargeService.collectRegistration(registrationChargeId(registration), 1,
+                user(0L, "m22-test-cashier", "cashier"), 1);
     }
 
     private Long registrationChargeId(Registration registration) {

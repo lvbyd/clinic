@@ -90,7 +90,7 @@ class CoreBusinessIntegrationTest {
                 Map.entry("/patient/records", "patient:self"),
                 Map.entry("/patient/hospital", "patient:self"),
                 Map.entry("/patient/profile", "patient:self"));
-        for (String role : List.of("admin", "doctor", "pharmacist", "cashier", "registrar", "examiner", "patient")) {
+        for (String role : List.of("admin", "doctor", "pharmacist", "cashier", "examiner", "patient")) {
             List<String> codes = permissionService.permissionCodesOf(role);
             for (var menu : permissionService.menusOf(role)) {
                 String permission = required.get(menu.path());

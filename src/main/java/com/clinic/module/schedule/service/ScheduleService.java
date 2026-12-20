@@ -57,6 +57,35 @@ public class ScheduleService {
 
     public IPage<ScheduleVO> page(long page, long size, LocalDate workDate, Long deptId,
                                   Long doctorId, Integer status) {
+        return page(page, size, workDate, deptId, doctorId, status, false);
+    }
+
+    public IPage<ScheduleVO> page(long page, long size, LocalDate workDate, Long deptId,
+                                  Long doctorId, Integer status, Boolean tight) {
+        if (Boolean.TRUE.equals(tight)) {
+            LocalDate today = LocalDate.now();
+            List<Schedule> filtered = mapper.selectList(Wrappers.<Schedule>lambdaQuery()
+                            .between(Schedule::getWorkDate, today, today.plusDays(2))
+                            .ne(Schedule::getStatus, 3)
+                            .eq(deptId != null, Schedule::getDeptId, deptId))
+                    .stream().filter(item -> item.getRemainNum() != null
+                            && item.getRemainNum() <= Math.max(1,
+                            item.getTotalNum() == null ? 0 : item.getTotalNum() / 5))
+                    .sorted(java.util.Comparator.comparing(Schedule::getWorkDate)
+                            .thenComparing(Schedule::getTimeSlot))
+                    .toList();
+            long safePage = Math.max(1, page);
+            long safeSize = Math.max(1, size);
+            int from = (int) Math.min((safePage - 1) * safeSize, filtered.size());
+            int to = (int) Math.min(from + safeSize, filtered.size());
+            Map<Long, Employee> doctors = doctorsOf(filtered);
+            Map<Long, Department> depts = departmentsOf(filtered);
+            Page<ScheduleVO> result = new Page<>(safePage, safeSize, filtered.size());
+            result.setRecords(filtered.subList(from, to).stream()
+                    .map(item -> toVO(item, doctors.get(item.getDoctorId()), depts.get(item.getDeptId())))
+                    .toList());
+            return result;
+        }
         var wrapper = Wrappers.<Schedule>lambdaQuery();
         if (workDate != null) {
             wrapper.eq(Schedule::getWorkDate, workDate);

@@ -2,6 +2,8 @@ package com.clinic.module.clinic.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.clinic.common.BizException;
+import com.clinic.common.ErrorCode;
 import com.clinic.module.clinic.dto.QueueVO;
 import com.clinic.module.clinic.support.VisitDoctorGuard;
 import com.clinic.module.clinic.support.VisitStatuses;
@@ -49,13 +51,10 @@ public class ClinicQueueService {
 
     public IPage<QueueVO> page(long page, long size, String tab, String keyword,
                                Long deptId, LoginUser user) {
+        Long doctorId = requireDoctor(user);
         registrationLifecycle.touch();
-        Long doctorId = doctorGuard.employeeIdOf(user);
         long safePage = Math.max(1, page);
         long safeSize = Math.min(100, Math.max(1, size));
-        if (doctorId == null) {
-            return new Page<>(safePage, safeSize, 0);
-        }
         Scope scope = scope(tab, doctorId, keyword, deptId);
         Long total = jdbc.queryForObject("SELECT COUNT(*) " + FROM + scope.where(), Long.class,
                 scope.args().toArray());
@@ -64,7 +63,7 @@ public class ClinicQueueService {
         args.add((safePage - 1) * safeSize);
         List<QueueVO> records = jdbc.query("""
                 SELECT r.id,r.reg_no,r.patient_id,p.name patient_name,p.gender patient_gender,
-                       p.birthday patient_birthday,p.phone patient_phone,p.id_card patient_id_card,
+                       p.birthday patient_birthday,p.phone patient_phone,
                        p.allergy_history,r.doctor_id,doc.name doctor_name,r.dept_id,d.dept_name,
                        r.schedule_id,s.work_date,s.time_slot,r.visit_status,r.reg_time,
                        r.valid_until,r.checkin_time,r.completed_time,r.reschedule_count,
@@ -112,7 +111,7 @@ public class ClinicQueueService {
                             rs.getLong("id"), rs.getString("reg_no"), rs.getLong("patient_id"),
                             rs.getString("patient_name"), rs.getInt("patient_gender"),
                             birthday == null ? null : Period.between(birthday, LocalDate.now()).getYears(),
-                            rs.getString("patient_phone"), rs.getString("patient_id_card"),
+                            "no_show".equals(scope.tab()) ? rs.getString("patient_phone") : null,
                             rs.getString("allergy_history"), rs.getLong("doctor_id"),
                             rs.getString("doctor_name"), rs.getLong("dept_id"),
                             rs.getString("dept_name"), workDate, rs.getString("time_slot"),
@@ -131,16 +130,9 @@ public class ClinicQueueService {
     }
 
     public Map<String, Long> summary(String keyword, Long deptId, LoginUser user) {
+        Long doctorId = requireDoctor(user);
         registrationLifecycle.touch();
         Map<String, Long> counts = new LinkedHashMap<>();
-        Long doctorId = doctorGuard.employeeIdOf(user);
-        if (doctorId == null) {
-            counts.put("pending", 0L);
-            counts.put("inProgress", 0L);
-            counts.put("completed", 0L);
-            counts.put("noShow", 0L);
-            return counts;
-        }
         counts.put("pending", count(scope("pending", doctorId, keyword, deptId)));
         counts.put("inProgress", count(scope("in_progress", doctorId, keyword, deptId)));
         counts.put("completed", count(scope("completed", doctorId, keyword, deptId)));
@@ -170,7 +162,7 @@ public class ClinicQueueService {
                     .append(" AND s.work_date<CURDATE() AND ")
                     .append(VALID_UNTIL).append(">=NOW() ");
             default -> where.append(" AND r.visit_status=1 AND ").append(VALID_UNTIL)
-                    .append(">=NOW() AND (s.work_date>=CURDATE() OR r.checkin_time IS NOT NULL) ");
+                    .append(">=NOW() AND (s.work_date=CURDATE() OR r.checkin_time IS NOT NULL) ");
         }
         if (StringUtils.hasText(keyword)) {
             String like = "%" + keyword.trim() + "%";
@@ -206,6 +198,14 @@ public class ClinicQueueService {
             case "no_show", "no-show", "noshow", "missed" -> "no_show";
             default -> "pending";
         };
+    }
+
+    private Long requireDoctor(LoginUser user) {
+        Long doctorId = doctorGuard.employeeIdOf(user);
+        if (user == null || !"doctor".equals(user.getRoleCode()) || doctorId == null) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅绑定医生档案的接诊医生可以查看医生队列");
+        }
+        return doctorId;
     }
 
     private record Scope(String tab, String where, String orderBy, List<Object> args) {

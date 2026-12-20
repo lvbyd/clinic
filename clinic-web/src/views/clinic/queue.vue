@@ -270,8 +270,13 @@ onBeforeUnmount(() => {
 
   <DoctorQueuePanel v-if="activeTab === 'today' && store.user?.roleCode === 'doctor'" />
 
-  <TablePage
+  <el-empty
     v-else-if="activeTab === 'today'"
+    description="医生队列仅对已绑定医生档案的接诊账号开放，管理员及其他岗位请使用各自的工作台。"
+  />
+
+  <TablePage
+    v-else-if="activeTab === 'today' && false"
     :fetch="fetchData"
     :initial-query="{ visitStatus: Number(route.query.visitStatus) || undefined }"
     :show-status="false"
@@ -406,7 +411,7 @@ onBeforeUnmount(() => {
     </template>
   </TablePage>
 
-  <section v-else class="schedule-overview" v-loading="scheduleLoading">
+  <section v-if="activeTab === 'schedule'" class="schedule-overview" v-loading="scheduleLoading">
     <div class="schedule-toolbar">
       <div class="week-nav">
         <el-button aria-label="上一周" @click="shiftWeek(-1)">←</el-button>

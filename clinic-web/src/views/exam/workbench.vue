@@ -10,7 +10,9 @@ import { useStaffBadgesStore } from '../../store/staffBadges'
 const tableRef = ref(), dialog = ref(false), current = ref(null), loading = ref(false)
 const forms = reactive({}), now = ref(new Date()), staffBadges = useStaffBadgesStore()
 const route = useRoute()
-const initialTab = ['waiting', 'pending', 'reports'].includes(route.query.tab) ? route.query.tab : 'waiting'
+const overdueMode = route.query.overdue === '1'
+const initialTab = overdueMode ? 'waiting'
+  : ['waiting', 'pending', 'reports'].includes(route.query.tab) ? route.query.tab : 'waiting'
 const activeTab = ref(initialTab), allRows = ref([])
 const pendingRows = computed(() => allRows.value.filter(row => row.order.status === 1))
 const waitingRows = computed(() => allRows.value.filter(row => [2, 3].includes(row.order.status)).sort((a, b) => {
@@ -26,10 +28,10 @@ const abnormalText = { 0: '正常', 1: '偏高', 2: '偏低', 3: '异常' }
 let timer, refreshTimer
 
 async function fetchData() {
-  allRows.value = await examApi.workbench({})
+  allRows.value = await examApi.workbench(overdueMode ? { overdue: true } : {})
   return { total: shownRows.value.length, records: shownRows.value }
 }
-function switchTab(tab) { activeTab.value = tab; tableRef.value?.load() }
+function switchTab(tab) { if (!overdueMode || tab === 'waiting') { activeTab.value = tab; tableRef.value?.load() } }
 function waitingText(value) {
   if (!value) return '等待时长待刷新'
   const minutes = Math.max(0, Math.floor((now.value.getTime() - new Date(value).getTime()) / 60000))
@@ -85,9 +87,10 @@ onBeforeUnmount(() => {
       empty-description="收费完成后的检查单会进入这里。">
       <template #toolbar>
         <div class="workbench-tabs">
+          <span v-if="overdueMode" class="payment-note">超时未出报告 · 仅显示超过项目报告时限的待检查/检查中单据</span>
           <button type="button" :class="{ active: activeTab === 'waiting' }" @click="switchTab('waiting')">待检查 <b>{{ waitingRows.length }}</b></button>
-          <button type="button" :class="{ active: activeTab === 'pending' }" @click="switchTab('pending')">未缴费 <b>{{ pendingRows.length }}</b></button>
-          <button type="button" :class="{ active: activeTab === 'reports' }" @click="switchTab('reports')">已出报告 <b>{{ reportRows.length }}</b></button>
+          <button type="button" :disabled="overdueMode" :class="{ active: activeTab === 'pending' }" @click="switchTab('pending')">未缴费 <b>{{ pendingRows.length }}</b></button>
+          <button type="button" :disabled="overdueMode" :class="{ active: activeTab === 'reports' }" @click="switchTab('reports')">已出报告 <b>{{ reportRows.length }}</b></button>
         </div>
       </template>
       <template #default="{ rows, loading }">

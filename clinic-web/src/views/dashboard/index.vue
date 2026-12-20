@@ -31,14 +31,13 @@ const ROLE_CARDS = {
     ['pharmacist-dispensed-today', '今日已发药']
   ],
   cashier: [
+    ['cashier-pending-registration', '待收挂号费'],
     ['cashier-pending-exam', '待收费检查'],
     ['cashier-pending-prescription', '待收费药品'],
     ['cashier-collected-today', '今日已收费'],
-    ['cashier-refunds-pending', '待退费']
-  ],
-  registrar: [
+    ['cashier-refunds-pending', '待退费'],
     ['registrar-checkin-pending', '今日待签到'],
-    ['registrar-tight-departments', '号源紧张科室'],
+    ['registrar-tight-departments', '号源紧张时段'],
     ['registrar-cancellations-pending', '退号待处理']
   ]
 }

@@ -11,7 +11,6 @@ public record QueueVO(
         Integer patientGender,
         Integer patientAge,
         String patientPhone,
-        String idCard,
         String allergyHistory,
         Long doctorId,
         String doctorName,

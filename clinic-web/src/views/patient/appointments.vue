@@ -91,6 +91,10 @@ function displayStatus(row) {
   return STATUS[row.visitStatus]?.text || '状态待确认'
 }
 
+function canCheckin(row) {
+  return row.visitStatus === 1 && (row.checkedIn || String(row.workDate || '') <= dateKey(new Date()))
+}
+
 function validityText(row) {
   if (!row.validUntil) return '有效期待确认'
   const date = String(row.validUntil).slice(0, 10)
@@ -211,7 +215,7 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
   <div class="patient-appointments">
     <PatientPageIntro
       title="我的挂号"
-      description="挂号自号源日起 7 个自然日内有效。有效期内可任一天到院签到；爽约后还可选择新的时间改期。"
+      description="挂号自号源日起 7 个自然日内有效，号源当日起至截止日均可到院签到；号源日前不开放签到，爽约后还可重新选择时间。"
     >
       <el-button @click="router.push('/patient/prescriptions')">查看缴费取药</el-button>
     </PatientPageIntro>
@@ -301,9 +305,10 @@ onBeforeUnmount(() => window.clearInterval(queueTimer))
         <el-table-column prop="regTime" label="挂号时间" width="170" />
         <el-table-column label="操作" width="340" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.visitStatus === 1" type="primary" @click="openQueue(row)">
+            <el-button v-if="canCheckin(row)" type="primary" @click="openQueue(row)">
               {{ row.checkedIn ? '候诊' : '签到 / 候诊' }}
             </el-button>
+            <span v-else-if="row.visitStatus === 1" class="muted">号源当日起可签到</span>
             <el-button v-if="row.canReschedule" type="primary" plain @click="openReschedule(row)">
               重新选择时间
             </el-button>

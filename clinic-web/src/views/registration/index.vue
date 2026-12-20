@@ -8,6 +8,9 @@ import { disablePastDate, isSlotExpired } from '../../utils/schedule'
 
 const route = useRoute()
 const date = ref(typeof route.query.date === 'string' && route.query.date ? route.query.date : today())
+const checkinPendingMode = route.query.checkinPending === '1'
+const cancelPendingMode = route.query.cancelPending === '1'
+const routeVisitStatus = Number(route.query.visitStatus) || undefined
 const store = useUserStore()
 const canRegister = computed(() => store.hasPerm('reg:add'))
 const departments = ref([])
@@ -33,8 +36,20 @@ const VISIT_STATUS = {
   8: { text: '接诊中', type: 'primary' },
   4: { text: '已完成', type: 'info' },
   5: { text: '已退号', type: 'danger' },
-  6: { text: '已退费', type: 'danger' }
+  6: { text: '已退费', type: 'danger' },
+  7: { text: '已过期', type: 'info' }
 }
+
+const listTitle = computed(() => {
+  if (checkinPendingMode) return '有效期内待签到名单'
+  if (cancelPendingMode) return `今日退号待退费 · ${date.value}`
+  return `当日挂号记录 · ${date.value}`
+})
+const listDescription = computed(() => {
+  if (checkinPendingMode) return '号源日期已到、仍在 7 天有效期内且尚未签到的挂号；未来未到号源不计入。'
+  if (cancelPendingMode) return '今日已退号且挂号费已缴、尚待退款处理的挂号。'
+  return ''
+})
 
 const patientDialog = ref(false)
 const patientFormRef = ref()
@@ -100,7 +115,14 @@ async function loadSummary() {
 async function loadRegistrations() {
   loadingList.value = true
   try {
-    const data = await registrationApi.page({ page: 1, size: 50, date: date.value })
+    const data = await registrationApi.page({
+      page: 1,
+      size: 50,
+      date: date.value,
+      visitStatus: checkinPendingMode ? 1 : routeVisitStatus,
+      checkinPending: checkinPendingMode || undefined,
+      cancelPending: cancelPendingMode || undefined
+    })
     registrations.value = data?.records || []
   } finally {
     loadingList.value = false
@@ -314,14 +336,23 @@ onMounted(async () => {
       <el-card shadow="never" class="panel list-panel">
         <template #header>
           <div class="panel-header">
-            <span>当日挂号记录 · {{ date }}</span>
-            <div class="summary">
+            <span>{{ listTitle }}</span>
+            <div v-if="!checkinPendingMode && !cancelPendingMode" class="summary">
               <el-tag size="small">挂号 {{ summary.total }}</el-tag>
               <el-tag size="small" type="warning">待接诊 {{ summary.waiting }}</el-tag>
               <el-tag size="small" type="info">已退号 {{ summary.cancelled }}</el-tag>
             </div>
           </div>
         </template>
+
+        <el-alert
+          v-if="listDescription"
+          :title="listDescription"
+          type="info"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 12px"
+        />
 
         <el-table v-loading="loadingList" :data="registrations" size="small">
           <el-table-column label="患者" min-width="150">

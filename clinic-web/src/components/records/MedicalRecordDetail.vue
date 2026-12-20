@@ -88,15 +88,16 @@ function frequencyText(value) {
         </div>
         <h1>{{ record.diagnosis || '门诊病历' }}</h1>
         <p class="hero-meta">
+          <span v-if="record.regNo">挂号号 {{ record.regNo }}</span>
           <span v-if="record.departmentName">{{ record.departmentName }}</span>
           <span v-if="record.doctorName">{{ record.doctorName }}</span>
           <span v-if="record.timeSlot">{{ record.timeSlot }}</span>
         </p>
-        <p v-if="mode === 'doctor'" class="patient-meta">
+        <p v-if="mode === 'doctor' || record.patientAge != null" class="patient-meta">
           {{ record.patientName || '患者' }}
           <template v-if="record.patientGender != null"> · {{ record.patientGender === 2 ? '女' : '男' }}</template>
           <template v-if="record.patientAge != null"> · {{ record.patientAge }} 岁</template>
-          <template v-if="record.patientPhone"> · {{ record.patientPhone }}</template>
+          <template v-if="mode === 'doctor' && record.patientPhone"> · {{ record.patientPhone }}</template>
         </p>
       </div>
       <el-button

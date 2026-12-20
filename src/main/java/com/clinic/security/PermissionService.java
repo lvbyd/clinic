@@ -27,7 +27,6 @@ public class PermissionService {
     public static final String ROLE_CASHIER = "cashier";
     public static final String ROLE_PATIENT = "patient";
     public static final String ROLE_EXAMINER = "examiner";
-    public static final String ROLE_REGISTRAR = "registrar";
 
     public static final List<String> ALL_PERMISSIONS = List.of(
             "basic:view", "basic:add", "basic:edit", "basic:delete",
@@ -58,8 +57,8 @@ public class PermissionService {
             ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view", "schedule:view",
                     "record:view", "record:edit", "exam:view", "exam:order", "exam:report"),
             ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit", "dispense:trace"),
-            ROLE_CASHIER, List.of("charge:view", "charge:add", "charge:refund", "payment:view"),
-            ROLE_REGISTRAR, List.of("reg:view", "reg:add", "reg:cancel", "schedule:view"),
+            ROLE_CASHIER, List.of("charge:view", "charge:add", "charge:refund", "payment:view",
+                    "reg:view", "reg:add", "reg:cancel", "schedule:view"),
             ROLE_PATIENT, List.of("patient:self"),
             ROLE_EXAMINER, List.of("exam:view", "exam:execute", "exam:report", "record:view"));
 
@@ -74,9 +73,8 @@ public class PermissionService {
             ROLE_DOCTOR, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/clinic/queue", "医生接诊")),
             ROLE_PHARMACIST, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/pharmacy/dispense", "药房发药"),
                     new MenuVO("/pharmacy/stock", "药品库存")),
-            ROLE_CASHIER, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/charge", "收费结算")),
-            ROLE_REGISTRAR, List.of(new MenuVO("/dashboard", "工作台"),
-                    new MenuVO("/registration", "挂号台")),
+            ROLE_CASHIER, List.of(new MenuVO("/dashboard", "工作台"),
+                    new MenuVO("/registration", "挂号台"), new MenuVO("/charge", "收费结算")),
             ROLE_EXAMINER, List.of(new MenuVO("/dashboard", "工作台"), new MenuVO("/exam/workbench", "检查工作台")),
             ROLE_PATIENT, List.of(new MenuVO("/patient/home", "患者首页"), new MenuVO("/patient/booking", "在线挂号"),
                     new MenuVO("/patient/appointments", "我的挂号"), new MenuVO("/patient/slips", "医生处方单"),

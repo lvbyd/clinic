@@ -30,11 +30,19 @@ import org.springframework.util.StringUtils;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Service
 public class SystemManageService {
+    /**
+     * 这些角色具备临床、收费或药品发放能力，不能通过通用“用户角色”入口授予。
+     * 新员工岗位应由受控初始化流程配置，避免管理员把自己或普通账号提权成经办角色。
+     */
+    private static final Set<String> PROTECTED_ASSIGNABLE_ROLES =
+            Set.of(PermissionService.ROLE_DOCTOR, PermissionService.ROLE_CASHIER,
+                    PermissionService.ROLE_PHARMACIST, PermissionService.ROLE_EXAMINER);
 
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
@@ -173,12 +181,24 @@ public class SystemManageService {
                 "权限：" + String.join(",", before), "权限：" + String.join(",", after));
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = BizException.class)
     public void updateUserRole(Long userId, UpdateUserRoleDTO dto, Long operatorId) {
         SysUser user = userMapper.selectById(userId);
         SysRole target = roleMapper.selectById(dto.roleId());
         if (user == null || target == null) throw new BizException(ErrorCode.NOT_FOUND, "用户或角色不存在");
         SysRole before = roleMapper.selectById(user.getRoleId());
+        if (Objects.equals(user.getRoleId(), target.getId())) {
+            return;
+        }
+        if (PROTECTED_ASSIGNABLE_ROLES.contains(target.getRoleCode())) {
+            auditLogService.record("SYSTEM", "ROLE_ASSIGNMENT_BLOCKED", "SYS_USER", userId,
+                    user.getUsername(), operatorId,
+                    "【高风险拦截】禁止通过用户管理授予医生、检查、药房或收费角色",
+                    "当前角色：" + (before == null ? "-" : before.getRoleName()),
+                    "被拒绝的目标角色：" + target.getRoleName() + "（" + target.getRoleCode() + "）");
+            throw new BizException(ErrorCode.FORBIDDEN,
+                    "不能在用户管理中授予医生、检查、药房或收费角色；管理员也不能自行转为经办岗位");
+        }
         if (before != null && PermissionService.ROLE_ADMIN.equals(before.getRoleCode())
                 && !PermissionService.ROLE_ADMIN.equals(target.getRoleCode())) {
             long activeAdmins = userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()

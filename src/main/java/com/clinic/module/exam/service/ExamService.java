@@ -164,7 +164,9 @@ public class ExamService {
     @Transactional
     public void recordBatch(Long orderId, List<RecordExamItemDTO> dtos, LoginUser user) {
         ExamOrder order = orderMapper.selectById(orderId);
-        if (order == null || order.getStatus() != 2) throw new BizException(ErrorCode.BIZ_ERROR, "仅待检查单可录入结果");
+        if (order == null || (order.getStatus() != 2 && order.getStatus() != 3)) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "仅待检查或检查中的单据可录入结果");
+        }
         if (dtos == null || dtos.isEmpty()) throw new BizException(ErrorCode.PARAM_ERROR, "请录入全部检查项目");
         List<ExamOrderItem> orderItems = orderItemMapper.selectList(Wrappers.<ExamOrderItem>lambdaQuery()
                 .eq(ExamOrderItem::getOrderId, orderId));
@@ -185,7 +187,8 @@ public class ExamService {
         long remaining = orderItemMapper.selectCount(Wrappers.<ExamOrderItem>lambdaQuery().eq(ExamOrderItem::getOrderId, orderId).ne(ExamOrderItem::getStatus, 3));
         if (remaining == 0) {
             orderMapper.update(null, Wrappers.<ExamOrder>lambdaUpdate().eq(ExamOrder::getId, orderId)
-                    .eq(ExamOrder::getStatus, 2).set(ExamOrder::getStatus, 4).set(ExamOrder::getReportedTime, LocalDateTime.now()));
+                    .in(ExamOrder::getStatus, 2, 3)
+                    .set(ExamOrder::getStatus, 4).set(ExamOrder::getReportedTime, LocalDateTime.now()));
         }
         auditLogService.record("EXAM", "REPORT", "EXAM_ORDER", orderId, order.getOrderNo(), user.getId(),
                 "检查项目批量出具报告", "状态：待检查", "报告项目数：" + dtos.size());
@@ -201,7 +204,25 @@ public class ExamService {
         }
     }
 
-    public List<ExamOrderVO> queue(Integer status) { return list(Wrappers.<ExamOrder>lambdaQuery().eq(status != null, ExamOrder::getStatus, status).orderByAsc(ExamOrder::getOrderedTime)); }
+    public List<ExamOrderVO> queue(Integer status) {
+        return queue(status, false);
+    }
+
+    public List<ExamOrderVO> queue(Integer status, Boolean overdue) {
+        var wrapper = Wrappers.<ExamOrder>lambdaQuery().orderByAsc(ExamOrder::getOrderedTime);
+        if (Boolean.TRUE.equals(overdue)) {
+            wrapper.in(ExamOrder::getStatus, 2, 3).apply("""
+                    DATE_ADD(ordered_time, INTERVAL (
+                        SELECT COALESCE(MAX(i.report_hours),2)
+                        FROM exam_order_item oi JOIN exam_item i ON i.id=oi.item_id
+                        WHERE oi.order_id=exam_order.id AND oi.deleted=0
+                    ) HOUR) < NOW()
+                    """);
+        } else {
+            wrapper.eq(status != null, ExamOrder::getStatus, status);
+        }
+        return list(wrapper);
+    }
     public List<ExamOrderVO> byRegistration(Long regId, LoginUser user) {
         Registration registration = registrationMapper.selectById(regId);
         if (registration == null) {

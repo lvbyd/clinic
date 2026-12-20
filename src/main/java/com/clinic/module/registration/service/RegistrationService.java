@@ -75,12 +75,30 @@ public class RegistrationService {
         this.auditLogService = auditLogService;
     }
 
-    public IPage<RegistrationVO> page(long page, long size, String keyword, Integer visitStatus, LocalDate date) {
+    public IPage<RegistrationVO> page(long page, long size, String keyword, Integer visitStatus,
+                                      LocalDate date, Boolean checkinPending, Boolean cancelPending) {
+        lifecycleService.expireDue();
         var wrapper = Wrappers.<Registration>lambdaQuery();
-        if (visitStatus != null) {
+        if (Boolean.TRUE.equals(checkinPending)) {
+            wrapper.eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                    .isNull(Registration::getCheckinTime)
+                    .ge(Registration::getValidUntil, LocalDateTime.now())
+                    .inSql(Registration::getScheduleId,
+                            "SELECT id FROM schedule WHERE deleted=0 AND work_date<=CURDATE()");
+        } else if (Boolean.TRUE.equals(cancelPending)) {
+            LocalDate cancelDate = date == null ? LocalDate.now() : date;
+            LocalDateTime start = cancelDate.atStartOfDay();
+            wrapper.eq(Registration::getVisitStatus, VisitStatuses.CANCELLED)
+                    .ge(Registration::getCancelTime, start)
+                    .lt(Registration::getCancelTime, start.plusDays(1))
+                    .inSql(Registration::getId, """
+                            SELECT reg_id FROM charge WHERE deleted=0 AND pres_id IS NULL
+                              AND exam_order_id IS NULL AND pay_status=2 AND reg_fee>0
+                            """);
+        } else if (visitStatus != null) {
             wrapper.eq(Registration::getVisitStatus, visitStatus);
         }
-        if (date != null) {
+        if (date != null && !Boolean.TRUE.equals(checkinPending) && !Boolean.TRUE.equals(cancelPending)) {
             LocalDateTime start = date.atStartOfDay();
             wrapper.ge(Registration::getRegTime, start).lt(Registration::getRegTime, start.plusDays(1));
         }

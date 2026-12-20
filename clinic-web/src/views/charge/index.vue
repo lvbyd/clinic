@@ -82,11 +82,14 @@ async function fetchPending(params) {
     totalAmount: row.order.totalAmount,
     createTime: row.order.orderedTime
   }))
-  const prescriptions = params.kind === 'exam' ? [] : (prescriptionPage?.records || [])
+  const prescriptions = ['exam', 'registration'].includes(params.kind) ? [] : (prescriptionPage?.records || [])
   if (params.kind === 'exam') registrations = []
   else if (params.kind === 'prescription') exams = []
-  const records = params.kind === 'exam' ? exams : params.kind === 'prescription'
-    ? prescriptions : [...registrations, ...exams, ...prescriptions]
+  else if (params.kind === 'registration') exams = []
+  const records = params.kind === 'exam' ? exams
+    : params.kind === 'prescription' ? prescriptions
+      : params.kind === 'registration' ? registrations
+        : [...registrations, ...exams, ...prescriptions]
   return {
     ...prescriptionPage,
     total: records.length,
@@ -223,14 +226,19 @@ onBeforeUnmount(() => {
   <div class="charge-page">
     <section class="charge-summary" aria-label="收费工作摘要">
       <div class="summary-primary">
-        <span>待收费</span>
+        <span>待收费（挂号 / 处方 / 检查全口径）</span>
         <strong>{{ today.pendingCount }} 张</strong>
-        <em>应收 ¥{{ Number(today.pendingAmount || 0).toFixed(2) }}</em>
+        <em>合计应收 ¥{{ Number(today.pendingAmount || 0).toFixed(2) }}</em>
       </div>
       <div class="summary-secondary">
         <span>今日已收费 {{ today.count }} 笔 · ¥{{ Number(today.amount || 0).toFixed(2) }}</span>
         <span>今日退费 {{ today.refundCount }} 笔 · ¥{{ Number(today.refundAmount || 0).toFixed(2) }}</span>
         <span>待审核退费 {{ today.pendingRefundCount }} 笔</span>
+        <span>
+          挂号 {{ today.pendingRegistrationCount || 0 }} 笔 ¥{{ Number(today.pendingRegistrationAmount || 0).toFixed(2) }}
+          · 检查 {{ today.pendingExamCount || 0 }} 张 ¥{{ Number(today.pendingExamAmount || 0).toFixed(2) }}
+          · 处方 {{ today.pendingPrescriptionCount || 0 }} 张 ¥{{ Number(today.pendingPrescriptionAmount || 0).toFixed(2) }}
+        </span>
       </div>
     </section>
 
@@ -302,7 +310,7 @@ onBeforeUnmount(() => {
           v-if="activeTab === 'records'"
           ref="recordRef"
           :fetch="fetchRecords"
-          :initial-query="{ date: route.query.date }"
+          :initial-query="{ date: route.query.date, payStatus: Number(route.query.payStatus) || undefined }"
           :show-status="false"
           keyword-placeholder="收费单号"
           empty-title="暂无收费记录"

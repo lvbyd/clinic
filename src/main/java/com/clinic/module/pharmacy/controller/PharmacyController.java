@@ -13,6 +13,7 @@ import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/pharmacy")
@@ -39,8 +41,10 @@ public class PharmacyController {
     public Result<IPage<DispenseQueueVO>> dispensePage(@RequestParam(defaultValue = "1") long page,
                                                        @RequestParam(defaultValue = "10") long size,
                                                        @RequestParam(required = false) Integer status,
-                                                       @RequestParam(required = false) String keyword) {
-        return Result.ok(service.dispensePage(page, size, status, keyword));
+                                                       @RequestParam(required = false) String keyword,
+                                                       @RequestParam(required = false)
+                                                       @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return Result.ok(service.dispensePage(page, size, status, keyword, date));
     }
 
     @GetMapping("/dispense/{presId}")

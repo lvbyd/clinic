@@ -8,6 +8,7 @@ import com.clinic.module.registration.entity.Registration;
 import com.clinic.module.registration.mapper.RegistrationMapper;
 import com.clinic.module.schedule.service.ScheduleService;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -78,6 +79,9 @@ public class RegistrationLifecycleService {
             transactionTemplate.executeWithoutResult(status -> remindNoShowsInternal());
         } catch (TransientDataAccessException concurrentReminder) {
             log.debug("跳过本轮并发爽约提醒生成，后续读取会幂等补齐", concurrentReminder);
+        } catch (BadSqlGrammarException schemaMismatch) {
+            log.error("爽约提醒已跳过：notification 缺少 m20 创建的 dedupe_key/唯一索引。"
+                    + "请按 README 顺序执行 m20 → m21 → m22 后重试", schemaMismatch);
         }
     }
 
@@ -90,12 +94,14 @@ public class RegistrationLifecycleService {
         LocalDateTime now = LocalDateTime.now();
         List<Registration> due = registrationMapper.selectList(Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                .isNull(Registration::getCheckinTime)
                 .isNotNull(Registration::getValidUntil)
                 .le(Registration::getValidUntil, now));
         for (Registration registration : due) {
             int changed = registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
                     .eq(Registration::getId, registration.getId())
                     .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                    .isNull(Registration::getCheckinTime)
                     .le(Registration::getValidUntil, now)
                     .set(Registration::getVisitStatus, VisitStatuses.EXPIRED)
                     .set(Registration::getCancelReason, "挂号已过期")

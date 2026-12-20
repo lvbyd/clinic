@@ -14,6 +14,7 @@ import com.clinic.module.basic.mapper.DepartmentMapper;
 import com.clinic.module.basic.mapper.EmployeeMapper;
 import com.clinic.module.basic.mapper.MedicineMapper;
 import com.clinic.module.basic.mapper.PatientMapper;
+import com.clinic.module.charge.service.ChargeService;
 import com.clinic.module.clinic.dto.MedicineOptionVO;
 import com.clinic.module.clinic.dto.PrescriptionDTO;
 import com.clinic.module.clinic.dto.PrescriptionItemVO;
@@ -78,6 +79,7 @@ public class ClinicService {
     private final VisitDoctorGuard doctorGuard;
     private final VisitCompletionLogMapper completionLogMapper;
     private final RegistrationLifecycleService registrationLifecycle;
+    private final ChargeService chargeService;
 
     public ClinicService(PrescriptionMapper presMapper, PrescriptionItemMapper itemMapper,
                          RegistrationMapper registrationMapper, PatientMapper patientMapper,
@@ -86,7 +88,8 @@ public class ClinicService {
                          MedicalRecordMapper recordMapper, MedicalRecordService recordService,
                          PatientExperienceService experienceService, AuditLogService auditLogService,
                          VisitDoctorGuard doctorGuard, VisitCompletionLogMapper completionLogMapper,
-                         RegistrationLifecycleService registrationLifecycle) {
+                         RegistrationLifecycleService registrationLifecycle,
+                         ChargeService chargeService) {
         this.presMapper = presMapper;
         this.itemMapper = itemMapper;
         this.registrationMapper = registrationMapper;
@@ -102,53 +105,7 @@ public class ClinicService {
         this.doctorGuard = doctorGuard;
         this.completionLogMapper = completionLogMapper;
         this.registrationLifecycle = registrationLifecycle;
-    }
-
-    public IPage<QueueVO> queue(long page, long size, Integer visitStatus, Long deptId,
-                                LocalDate date, LoginUser user) {
-        Long selfDoctor = doctorIdOf(user);
-        var wrapper = Wrappers.<Registration>lambdaQuery();
-        LocalDate day = date == null ? LocalDate.now() : date;
-        var scheduleQuery = Wrappers.<Schedule>lambdaQuery().eq(Schedule::getWorkDate, day);
-        if (selfDoctor != null) {
-            scheduleQuery.eq(Schedule::getDoctorId, selfDoctor);
-        }
-        List<Long> dayScheduleIds = scheduleMapper.selectList(scheduleQuery).stream()
-                .map(Schedule::getId).toList();
-        if (visitStatus != null) {
-            wrapper.eq(Registration::getVisitStatus, visitStatus);
-        } else {
-            wrapper.in(Registration::getVisitStatus, 1, 2);
-        }
-        wrapper.in(Registration::getScheduleId,
-                dayScheduleIds.isEmpty() ? List.of(-1L) : dayScheduleIds);
-        if (deptId != null) {
-            wrapper.eq(Registration::getDeptId, deptId);
-        }
-        if (selfDoctor != null) {
-            wrapper.eq(Registration::getDoctorId, selfDoctor);
-        }
-        wrapper.orderByAsc(Registration::getRegTime).orderByAsc(Registration::getId);
-
-        IPage<Registration> result = registrationMapper.selectPage(new Page<>(page, size), wrapper);
-        List<Registration> records = result.getRecords();
-        if (records.isEmpty()) {
-            return result.convert(r -> toQueueVO(r, null, null, null, null, user));
-        }
-        Map<Long, Patient> patients = patientMapper.selectBatchIds(
-                        records.stream().map(Registration::getPatientId).distinct().toList())
-                .stream().collect(Collectors.toMap(Patient::getId, Function.identity()));
-        Map<Long, Employee> doctors = employeeMapper.selectBatchIds(
-                        records.stream().map(Registration::getDoctorId).distinct().toList())
-                .stream().collect(Collectors.toMap(Employee::getId, Function.identity()));
-        Map<Long, Department> depts = departmentMapper.selectBatchIds(
-                        records.stream().map(Registration::getDeptId).distinct().toList())
-                .stream().collect(Collectors.toMap(Department::getId, Function.identity()));
-        Map<Long, Schedule> schedules = scheduleMapper.selectBatchIds(
-                        records.stream().map(Registration::getScheduleId).distinct().toList())
-                .stream().collect(Collectors.toMap(Schedule::getId, Function.identity()));
-        return result.convert(r -> toQueueVO(r, patients.get(r.getPatientId()),
-                doctors.get(r.getDoctorId()), depts.get(r.getDeptId()), schedules.get(r.getScheduleId()), user));
+        this.chargeService = chargeService;
     }
 
     @Transactional
@@ -185,6 +142,7 @@ public class ClinicService {
         registrationLifecycle.expireDue();
         Registration reg = requireReg(regId);
         doctorGuard.requireAssignedDoctor(reg, user);
+        requirePaidForTreatment(reg, "开始接诊");
         if (VisitStatuses.isInProgress(reg.getVisitStatus())) {
             if (!VisitStatuses.canonical(reg.getVisitStatus()).equals(reg.getVisitStatus())) {
                 registrationMapper.update(null, Wrappers.<Registration>lambdaUpdate()
@@ -240,6 +198,7 @@ public class ClinicService {
                 || RegistrationLifecycleService.isExpired(reg, LocalDateTime.now())) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请引导患者重新挂号");
         }
+        requirePaidForTreatment(reg, "补接诊");
         if (Integer.valueOf(VisitStatuses.IN_PROGRESS).equals(reg.getVisitStatus())
                 && reg.getCheckinTime() != null && schedule.getWorkDate().isBefore(LocalDate.now())) {
             recordService.ensureDraft(regId, user);
@@ -271,6 +230,13 @@ public class ClinicService {
                         + "；挂号号：" + reg.getRegNo(),
                 "状态=爽约未到；未签到",
                 "状态=接诊中；已补签到；原号源日期=" + schedule.getWorkDate());
+    }
+
+    private void requirePaidForTreatment(Registration registration, String action) {
+        if (!chargeService.isRegistrationFeePaid(registration.getId(), registration.getRegFee())) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "请先缴纳挂号费，缴费后才能" + action + "；请引导患者到“缴费取药”完成缴费");
+        }
     }
 
     @Transactional
@@ -482,7 +448,6 @@ public class ClinicService {
                 patient == null || patient.getBirthday() == null ? null
                         : Period.between(patient.getBirthday(), LocalDate.now()).getYears(),
                 patient == null ? null : patient.getPhone(),
-                patient == null ? null : patient.getIdCard(),
                 patient == null ? null : patient.getAllergyHistory(),
                 reg.getDoctorId(), doctor == null ? null : doctor.getName(),
                 reg.getDeptId(), dept == null ? null : dept.getDeptName(),

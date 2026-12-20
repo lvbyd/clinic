@@ -13,6 +13,7 @@ import com.clinic.module.pharmacy.dto.MedicineStockVO;
 import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.report.dto.ChartPointVO;
 import com.clinic.module.report.service.ReportService;
+import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.security.LoginUser;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -35,9 +36,9 @@ public class DashboardService {
             "examiner", List.of("examiner-waiting", "examiner-reported-today", "examiner-overdue"),
             "pharmacist", List.of("pharmacist-dispense-pending", "pharmacist-stock-alerts",
                     "pharmacist-dispensed-today"),
-            "cashier", List.of("cashier-pending-exam", "cashier-pending-prescription",
-                    "cashier-collected-today", "cashier-refunds-pending"),
-            "registrar", List.of("registrar-checkin-pending", "registrar-tight-departments",
+            "cashier", List.of("cashier-pending-registration", "cashier-pending-exam", "cashier-pending-prescription",
+                    "cashier-collected-today", "cashier-refunds-pending", "registrar-checkin-pending",
+                    "registrar-tight-departments",
                     "registrar-cancellations-pending")
     );
 
@@ -46,15 +47,18 @@ public class DashboardService {
     private final ReportReminderService reminderService;
     private final PharmacyService pharmacyService;
     private final ClinicQueueService clinicQueueService;
+    private final RegistrationLifecycleService registrationLifecycle;
 
     public DashboardService(JdbcTemplate jdbc, ReportService reportService,
                             ReportReminderService reminderService, PharmacyService pharmacyService,
-                            ClinicQueueService clinicQueueService) {
+                            ClinicQueueService clinicQueueService,
+                            RegistrationLifecycleService registrationLifecycle) {
         this.jdbc = jdbc;
         this.reportService = reportService;
         this.reminderService = reminderService;
         this.pharmacyService = pharmacyService;
         this.clinicQueueService = clinicQueueService;
+        this.registrationLifecycle = registrationLifecycle;
     }
 
     public DashboardCardVO card(LoginUser user, String key) {
@@ -90,6 +94,7 @@ public class DashboardService {
             case "pharmacist-dispense-pending" -> pharmacistDispensePending();
             case "pharmacist-stock-alerts" -> pharmacistStockAlerts();
             case "pharmacist-dispensed-today" -> pharmacistDispensedToday();
+            case "cashier-pending-registration" -> cashierPendingRegistration();
             case "cashier-pending-exam" -> cashierPendingExam();
             case "cashier-pending-prescription" -> cashierPendingPrescription();
             case "cashier-collected-today" -> cashierCollectedToday();
@@ -192,7 +197,7 @@ public class DashboardService {
     }
 
     private DashboardResult adminDepartments() {
-        long count = count("SELECT COUNT(*) FROM department WHERE deleted=0 AND status=1");
+        long count = count("SELECT COUNT(*) FROM department WHERE deleted=0");
         List<DashboardItemVO> items = items("""
                 SELECT dept_name primaryText, COALESCE(location,'门诊') secondaryText,
                        CONCAT('排序 ',sort_no,' · ',CASE can_reg WHEN 1 THEN '开放挂号' ELSE '内部科室' END) metaText,
@@ -201,7 +206,7 @@ public class DashboardService {
                 """);
         return countResult("admin-departments", "科室数量", count, "个",
                 count == 0 ? "尚未配置科室" : "点击查看科室与挂号配置", "info",
-                List.of("状态：启用"), List.of(), items);
+                List.of("范围：全部科室", "状态按配置展示"), List.of(), items);
     }
 
     private DashboardResult adminEmployees() {
@@ -431,6 +436,24 @@ public class DashboardService {
                 List.of("日期：" + LocalDate.now(), "状态：已发药"), List.of(), items);
     }
 
+    private DashboardResult cashierPendingRegistration() {
+        String where = """
+                 WHERE c.deleted=0 AND c.reg_id IS NOT NULL AND c.pres_id IS NULL
+                   AND c.exam_order_id IS NULL AND c.reg_fee>0 AND c.pay_status=1
+                """;
+        long count = count("SELECT COUNT(*) FROM charge c" + where);
+        List<DashboardItemVO> items = items("""
+                SELECT c.charge_no primaryText,COALESCE(pt.name,'姓名待确认') secondaryText,
+                       CONCAT('挂号费 ¥',FORMAT(c.amount,2),' · ',DATE_FORMAT(c.create_time,'%m-%d %H:%i')) metaText,
+                       '待缴挂号费' statusText
+                FROM charge c LEFT JOIN patient pt ON pt.id=c.patient_id
+                """ + where + " ORDER BY c.create_time");
+        return countResult("cashier-pending-registration", "待收挂号费", count, "笔",
+                count == 0 ? "当前没有待缴挂号费" : "点击查看待缴挂号费",
+                count == 0 ? "success" : "warning",
+                List.of("类型：挂号费", "状态：待缴费"), List.of(), items);
+    }
+
     private DashboardResult cashierPendingExam() {
         String where = " WHERE e.deleted=0 AND e.status=1 ";
         long count = count("SELECT COUNT(*) FROM exam_order e" + where);
@@ -474,7 +497,7 @@ public class DashboardService {
                 """);
         DashboardCardVO card = new DashboardCardVO("cashier-collected-today", "今日已收费",
                 "¥" + amount.setScale(2), "元", count == 0 ? "今天还没有收费记录" : count + " 笔已收费",
-                count == 0 ? "success" : "info", "/dashboard/details/cashier-collected-today",
+                count == 0 ? "success" : "info", pathFor("cashier-collected-today"),
                 count == 0, List.of(), List.of(), List.of("日期：" + LocalDate.now(), "状态：已支付"));
         return new DashboardResult(card, items);
     }
@@ -495,10 +518,12 @@ public class DashboardService {
     }
 
     private DashboardResult registrarCheckinPending() {
+        registrationLifecycle.touch();
         String base = """
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id
                 LEFT JOIN patient p ON p.id=r.patient_id JOIN department d ON d.id=r.dept_id
-                WHERE r.deleted=0 AND s.work_date=CURDATE() AND r.visit_status=1 AND r.checkin_time IS NULL
+                WHERE r.deleted=0 AND r.visit_status=1 AND r.checkin_time IS NULL
+                  AND s.work_date<=CURDATE() AND r.valid_until>=NOW()
                 """;
         long count = count("SELECT COUNT(*) " + base);
         List<DashboardItemVO> items = items("""
@@ -506,27 +531,28 @@ public class DashboardService {
                        CONCAT(d.dept_name,' · ',s.time_slot) metaText,'待签到' statusText
                 """ + base + " ORDER BY r.reg_time");
         return countResult("registrar-checkin-pending", "今日待签到", count, "人",
-                count == 0 ? "今天没有待签到患者" : "点击查看今日待签到名单", count == 0 ? "success" : "warning",
-                List.of("日期：" + LocalDate.now(), "状态：待签到"), List.of(), items);
+                count == 0 ? "当前没有等待签到的有效挂号" : "点击查看有效期内待签到名单", count == 0 ? "success" : "warning",
+                List.of("号源日：" + LocalDate.now() + "及以前", "状态：待签到且在有效期内"), List.of(), items);
     }
 
     private DashboardResult registrarTightDepartments() {
         List<DashboardItemVO> items = new ArrayList<>();
         jdbc.query("""
-                SELECT d.id,d.dept_name,COUNT(CASE WHEN s.remain_num<=GREATEST(1,FLOOR(s.total_num*0.2)) THEN 1 END) tightCount,
-                       SUM(s.remain_num) remainNum,SUM(s.total_num) totalNum
-                FROM department d JOIN schedule s ON s.dept_id=d.id AND s.deleted=0
-                WHERE d.deleted=0 AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 2 DAY) AND s.status<>3
-                GROUP BY d.id,d.dept_name
-                HAVING tightCount>0 ORDER BY tightCount DESC,d.id
+                SELECT d.dept_name,e.name doctor_name,s.work_date,s.time_slot,s.remain_num,s.total_num
+                FROM schedule s JOIN department d ON d.id=s.dept_id AND d.deleted=0
+                JOIN employee e ON e.id=s.doctor_id AND e.deleted=0
+                WHERE s.deleted=0 AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 2 DAY)
+                  AND s.status<>3
+                  AND s.remain_num<=GREATEST(1,FLOOR(s.total_num*0.2))
+                ORDER BY s.work_date,s.time_slot,d.id,e.id
                 """, rs -> {
-            items.add(new DashboardItemVO(rs.getString("dept_name"),
-                    rs.getLong("tightCount") + " 个紧张时段",
-                    "余号 " + rs.getLong("remainNum") + " / " + rs.getLong("totalNum"),
+            items.add(new DashboardItemVO(rs.getString("dept_name") + " · " + rs.getString("doctor_name"),
+                    rs.getObject("work_date", LocalDate.class) + " " + rs.getString("time_slot"),
+                    "余号 " + rs.getInt("remain_num") + " / " + rs.getInt("total_num"),
                     "号源紧张"));
         });
-        return countResult("registrar-tight-departments", "号源紧张科室", items.size(), "个",
-                items.isEmpty() ? "未来 3 天没有号源紧张的科室" : "点击查看紧张科室与时段",
+        return countResult("registrar-tight-departments", "号源紧张时段", items.size(), "个",
+                items.isEmpty() ? "未来 3 天没有号源紧张的时段" : "点击查看并处理紧张号源",
                 items.isEmpty() ? "success" : "warning", List.of("周期：今天起 3 天", "条件：时段余量不超过 20%"),
                 List.of(), items);
     }
@@ -580,14 +606,19 @@ public class DashboardService {
             case "doctor-schedule" -> "/schedule";
             case "examiner-waiting" -> "/exam/workbench?tab=waiting";
             case "examiner-reported-today" -> "/exam/workbench?tab=reports";
-            case "examiner-overdue" -> "/dashboard/details/examiner-overdue";
+            case "examiner-overdue" -> "/exam/workbench?tab=waiting&overdue=1";
             case "pharmacist-dispense-pending" -> "/pharmacy/dispense?status=2";
             case "pharmacist-stock-alerts" -> "/pharmacy/stock?warnOnly=1";
+            case "pharmacist-dispensed-today" -> "/pharmacy/dispense?status=3&date=" + LocalDate.now();
+            case "cashier-pending-registration" -> "/charge?tab=pending&kind=registration";
             case "cashier-pending-exam" -> "/charge?tab=pending&kind=exam";
             case "cashier-pending-prescription" -> "/charge?tab=pending&kind=prescription";
-            case "cashier-collected-today" -> "/charge?tab=records&date=" + LocalDate.now();
+            case "cashier-collected-today" -> "/charge?tab=records&date=" + LocalDate.now() + "&payStatus=2";
             case "cashier-refunds-pending" -> "/charge?tab=refunds";
-            case "registrar-checkin-pending" -> "/registration?date=" + LocalDate.now() + "&visitStatus=1";
+            case "registrar-checkin-pending" -> "/registration?checkinPending=1&visitStatus=1";
+            case "registrar-tight-departments" -> "/schedule?tight=1";
+            case "registrar-cancellations-pending" ->
+                    "/registration?cancelPending=1&visitStatus=5&date=" + LocalDate.now();
             default -> "/dashboard/details/" + key;
         };
     }

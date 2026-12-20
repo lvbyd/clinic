@@ -26,6 +26,7 @@ const ADMIN_FORBIDDEN_PERMISSIONS = new Set([
 const roleDialog = ref(false)
 const roleTarget = ref(null)
 const roleValue = ref(null)
+const PROTECTED_ROLE_CODES = new Set(['doctor', 'cashier', 'pharmacist', 'examiner'])
 
 const pwdDialogVisible = ref(false)
 const pwdSaving = ref(false)
@@ -70,6 +71,16 @@ const permissionTreeData = computed(() => (permissionList.value || []).map(permi
   disabled: permissionRole.value?.roleCode === 'admin'
     && ADMIN_FORBIDDEN_PERMISSIONS.has(permission.permCode)
 })))
+
+function isProtectedRole(role) {
+  return PROTECTED_ROLE_CODES.has(role?.roleCode)
+}
+
+const roleSaveDisabled = computed(() => {
+  const targetRole = roles.value.find(role => role.id === roleValue.value)
+  if (!targetRole || roleValue.value === roleTarget.value?.roleId) return true
+  return isProtectedRole(targetRole)
+})
 
 function fetchUsers(params) {
   return systemApi.userPage(params)
@@ -361,13 +372,27 @@ onMounted(loadRoles)
 
   <el-dialog v-model="roleDialog" title="分配用户角色" width="420px">
     <p class="dialog-copy">账号：{{ roleTarget?.username }}（{{ roleTarget?.realName || '-' }}）</p>
+    <el-alert
+      type="warning"
+      :closable="false"
+      show-icon
+      title="临床、检查、药房和收费角色不能在此授予"
+      description="医生、检查师、药师和收费员具有医疗或资金操作权限，包括管理员本人也不能通过修改角色获得这些岗位；本入口仅允许管理员、患者等非经办角色之间的调整。"
+      style="margin-bottom:12px"
+    />
     <el-select v-model="roleValue" style="width:100%">
-      <el-option v-for="role in roles" :key="role.id" :label="role.roleName" :value="role.id" />
+      <el-option
+        v-for="role in roles"
+        :key="role.id"
+        :label="isProtectedRole(role) ? `${role.roleName}（禁止授予）` : role.roleName"
+        :value="role.id"
+        :disabled="isProtectedRole(role)"
+      />
     </el-select>
-    <p class="dialog-copy">角色变更在用户重新登录后生效；重新签发令牌不会改变当前页面状态。</p>
+    <p class="dialog-copy">角色变更在用户重新登录后生效；经办岗位只能由受控初始化或人事流程配置。</p>
     <template #footer>
       <el-button @click="roleDialog = false">取消</el-button>
-      <el-button type="primary" @click="saveUserRole">保存角色</el-button>
+      <el-button type="primary" :disabled="roleSaveDisabled" @click="saveUserRole">保存角色</el-button>
     </template>
   </el-dialog>
 </template>
