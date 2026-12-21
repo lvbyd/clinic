@@ -1,0 +1,61 @@
+package com.clinic;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SqlEncodingIntegrityTest {
+
+    @Test
+    void allSqlMigrationsAreStrictUtf8WithoutMojibakeSeedText() throws Exception {
+        List<Path> migrations;
+        try (Stream<Path> stream = Files.list(Path.of("sql"))) {
+            migrations = stream
+                    .filter(path -> path.getFileName().toString().endsWith(".sql"))
+                    .sorted()
+                    .toList();
+        }
+
+        assertTrue(migrations.size() >= 26, "SQL 迁移文件数量异常");
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m28_mojibake_fix.sql")));
+
+        String leadChars = "ãäåæçèé";
+        for (Path migration : migrations) {
+            String text = decodeStrictUtf8(migration);
+            assertFalse(text.contains("\uFFFD"), migration + " 包含 Unicode 替换字符");
+            for (int index = 0; index < leadChars.length(); index++) {
+                String marker = String.valueOf(leadChars.charAt(index));
+                assertFalse(text.contains(marker), migration + " 疑似包含双重编码特征字符: " + marker);
+            }
+        }
+
+        String m28 = decodeStrictUtf8(Path.of("sql", "m28_mojibake_fix.sql"));
+        assertTrue(m28.contains("CONVERT(CAST(CONVERT("));
+        assertTrue(m28.contains("M28_REVERSIBLE_PREVIEW"));
+        assertTrue(m28.contains("M28_REVERSIBLE_REMAINING"));
+    }
+
+    private String decodeStrictUtf8(Path path) throws CharacterCodingException {
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(path);
+        } catch (Exception exception) {
+            throw new AssertionError("无法读取 SQL 文件: " + path, exception);
+        }
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString();
+    }
+}

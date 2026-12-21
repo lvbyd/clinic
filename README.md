@@ -43,9 +43,11 @@ docker compose ps
 
 首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27`
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28`
 
-其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`27` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`28` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+
+中文导入链路固定为 UTF-8：`deploy/mysql/utf8mb4.cnf` 为容器内 `mysql` 客户端设置 `utf8mb4`，Compose 为 `mysqld` 设置 `utf8mb4`、`utf8mb4_general_ci` 并关闭客户端字符集协商；后端 JDBC 使用 `characterEncoding=UTF-8&connectionCollation=utf8mb4_general_ci`；`sql/*.sql` 均以无 BOM 的 UTF-8 保存。空库初始化时官方 MySQL entrypoint 会按 UTF-8 依次导入这些文件。
 
 验证代理与页面：
 
@@ -93,21 +95,27 @@ docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroo
 4. 检查 `docker compose ps` 三服务健康状态及 `/api/ai/health`。
 5. 如升级失败，保留数据卷和日志，用备份恢复到隔离库排查，不要删除生产卷。
 
-#### 5.0 文章封面升级（必须先迁移再启动新后端）
+#### 5.0 数据修复与文章封面升级（必须先迁移再启动新后端）
 
-`m27_article_covers.sql` 为 `hospital_announcement` 增加 `cover` 列。新后端会直接读取该列；如果数据库仍停在 m25 或只执行了 m26，门户文章接口会因缺少 `cover` 列返回 500。已部署服务器请在 `bash` 中先执行 m26，再执行 m27，最后才重建并启动新后端：
+`m27_article_covers.sql` 为 `hospital_announcement` 增加 `cover` 列，`m28_mojibake_fix.sql` 修复历史双重编码中文。新后端会直接读取 `cover` 列；如果数据库只执行到 m26，门户文章接口会因缺少该列返回 500。已部署服务器必须先在旧后端停止状态下按 `m26 → m27 → m28` 执行迁移，再重建并启动容器：
 
 ```bash
 cd /path/to/clinic
 docker compose stop backend web
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m26_seed_portal_articles.sql
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m27_article_covers.sql
-docker compose build backend web
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m28_mojibake_fix.sql
+docker compose stop mysql
+docker compose build web
+docker compose build backend
+docker compose up -d mysql
 docker compose up -d backend web
 docker compose ps
 ```
 
-两个脚本均可重复执行，不会重复插入文章或重置已有绑定。
+2 GB 内存机器务必按上面的顺序先停止 `backend`/`web`，迁移完成后再停止 `mysql`，确认内存释放后依次构建 `web` 和 `backend`。三个脚本均可重复执行，不会重复插入文章、重置绑定或二次损坏中文。
+
+仓库根 `.dockerignore` 不再排除 `clinic-web`；后端 `Dockerfile` 只精确 `COPY pom.xml` 和 `src`，因此不会把前端源码带入后端构建阶段。前端使用自己的 `clinic-web/.dockerignore`。
 
 ### 5. Nginx 中文编码与服务器更新
 
@@ -244,7 +252,7 @@ java -jar target\clinic-1.0.0.jar
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`。
+- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
 - `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
 - `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊、健康档案和适老服务所需数据。
@@ -259,11 +267,13 @@ java -jar target\clinic-1.0.0.jar
 - `m25_payment_policy_and_accounts.sql` 必须晚于 m24：增加未缴挂号 `payment_deadline`，取消超时未缴并释放号源；把患者登录名收敛为 `13900000001`–`13900000010`；一次性清理新医生膨胀的未来排班并对齐历史过敏快照；增加 `cashier2` 用于四眼退费并统一角色名为“挂号收费员”。
 - `m26_seed_portal_articles.sql` 必须晚于 m25，可重复执行：写入“就医服务 / 门诊公告 / 便民服务”三类九条服务动态原文，发布时间在最近 30 天内错开，唯一置顶为“门诊时间说明”。
 - `m27_article_covers.sql` 必须晚于 m26，可重复执行：为 `hospital_announcement` 增加 `cover` 字段，按标题/主题回填九条专属封面、原有公告及科普封面，不新增文章；其他没有封面的存量文章按分类默认图池与文章 ID 轮换补全。
+- `m28_mojibake_fix.sql` 必须晚于 m27，可重复执行：先输出所有可逆双重编码行的修复前后预览，再只在“UTF-8 双重编码特征 + latin1 无损往返 + 反解结果为汉字”同时成立时更新；对 `m2/m11` 中按 ID 固定的科室、员工、患者、药品种子，仅在字段仍含乱码或替换符时回填规范中文。
 
 ### 迁移缺失后果
 
 - 只跑 m21 而未跑 m20：应用读取队列或“我的挂号”时，爽约提醒会因缺少 `notification.dedupe_key` 被单独回滚并记录一条明确 ERROR，读取本身不再被拖垮；修复后重跑 m20 → m21 → m22 即可补齐。若连 m16/m19 的基础表或角色权限结构都不存在，m21 会直接失败。
 - 只跑 m20 而未跑 m22：新环境的复诊唯一约束仍靠 m20 的表达式；旧环境若数据库里保留了状态 3/8，唯一约束升级和旧通知回填不会完成。上线时必须执行到 m22。
+- 只跑到 m27 而未跑 m28：新写入数据和全新建库不受影响，但旧库里已经双重编码的科室、医生、患者、药品等中文仍会乱码；补跑 m28 即可，脚本可安全重复执行。
 
 ## 验证
 
