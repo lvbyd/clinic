@@ -5,6 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { scheduleApi } from '../../api/schedule'
 import { departmentApi } from '../../api/basic'
+import { formatTimeSlot, formatVisitTime } from '../../utils/schedule'
 
 const route = useRoute()
 const tightMode = route.query.tight === '1'
@@ -160,7 +161,7 @@ async function submitBatch() {
 async function changeStatus(row) {
   const target = row.status === 3 ? 1 : 3
   const action = target === 3 ? '停诊' : '恢复'
-  await ElMessageBox.confirm(`确认${action}「${row.doctorName} ${row.workDate} ${row.timeSlot}」的号源？`, '提示', {
+  await ElMessageBox.confirm(`确认${action}「${row.doctorName} ${formatVisitTime(row.workDate, row.timeSlot)}」的号源？`, '提示', {
     type: 'warning'
   })
   await scheduleApi.changeStatus(row.id, target)
@@ -170,7 +171,7 @@ async function changeStatus(row) {
 
 async function remove(row) {
   await ElMessageBox.confirm(
-    `确认删除「${row.doctorName} ${row.workDate} ${row.timeSlot}」的排班？`,
+    `确认删除「${row.doctorName} ${formatVisitTime(row.workDate, row.timeSlot)}」的排班？`,
     '提示',
     { type: 'warning' }
   )
@@ -253,7 +254,9 @@ async function remove(row) {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="timeSlot" label="时段" width="130" />
+        <el-table-column label="时段" width="175">
+          <template #default="{ row }">{{ formatVisitTime(row.workDate, row.timeSlot) }}</template>
+        </el-table-column>
         <el-table-column label="号源（余/总）" width="130">
           <template #default="{ row }">
             <span :class="row.remainNum === 0 ? 'danger' : 'ok'">{{ row.remainNum }}</span>
@@ -304,7 +307,7 @@ async function remove(row) {
       </el-form-item>
       <el-form-item label="时段" prop="timeSlot">
         <el-select v-model="form.timeSlot" :disabled="!!editingId" style="width: 100%">
-          <el-option v-for="slot in TIME_SLOTS" :key="slot" :label="slot" :value="slot" />
+          <el-option v-for="slot in TIME_SLOTS" :key="slot" :label="formatTimeSlot(slot)" :value="slot" />
         </el-select>
       </el-form-item>
       <el-form-item label="号源数量" prop="totalNum">
@@ -346,7 +349,7 @@ async function remove(row) {
       </el-form-item>
       <el-form-item label="时段">
         <el-checkbox-group v-model="batchForm.timeSlots">
-          <el-checkbox v-for="slot in TIME_SLOTS" :key="slot" :value="slot">{{ slot }}</el-checkbox>
+          <el-checkbox v-for="slot in TIME_SLOTS" :key="slot" :value="slot">{{ formatTimeSlot(slot) }}</el-checkbox>
         </el-checkbox-group>
       </el-form-item>
       <el-form-item label="每时段号数">

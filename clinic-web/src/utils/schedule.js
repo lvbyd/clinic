@@ -49,6 +49,22 @@ export function formatVisitTime(workDate, timeSlot) {
   return slotText ? `${dateText} ${slotText}`.trim() : dateText
 }
 
+/**
+ * 处理存量通知、工作台摘要等自由文本中夹带的内部时段代码。
+ * 已知 M16 代码替换为就诊时段，其他 M16-* 内部代码直接隐藏。
+ */
+export function sanitizeTimeSlotText(value) {
+  let text = String(value || '')
+  if (!text) return ''
+  Object.entries(LEGACY_SLOT_LABELS)
+    .filter(([, label]) => label)
+    .sort(([left], [right]) => right.length - left.length)
+    .forEach(([code, label]) => {
+      text = text.split(code).join(label)
+    })
+  return text.replace(/M16-[A-Z0-9-]+/gi, '').replace(/\s{2,}/g, ' ').trim()
+}
+
 export function isSlotExpired(dateKey, timeSlot, now = new Date()) {
   if (!dateKey || !timeSlot) return false
   const todayKey = localDateKey(now)

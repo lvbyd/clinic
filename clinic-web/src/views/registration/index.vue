@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrationApi } from '../../api/registration'
 import { useUserStore } from '../../store/user'
-import { disablePastDate, isSlotExpired } from '../../utils/schedule'
+import { disablePastDate, formatVisitTime, isSlotExpired } from '../../utils/schedule'
 
 const route = useRoute()
 const date = ref(typeof route.query.date === 'string' && route.query.date ? route.query.date : today())
@@ -329,7 +329,7 @@ onMounted(async () => {
                 :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
                 @click="chooseSlot(doctor, s)"
               >
-                {{ s.timeSlot }}（余 {{ s.remainNum }}）
+                {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
               </el-button>
             </div>
           </div>
@@ -375,7 +375,9 @@ onMounted(async () => {
               <small>{{ row.doctorName }}</small>
             </template>
           </el-table-column>
-          <el-table-column prop="timeSlot" label="时段" min-width="110" />
+          <el-table-column label="时段" min-width="175">
+            <template #default="{ row }">{{ formatVisitTime(date, row.timeSlot) }}</template>
+          </el-table-column>
           <el-table-column label="挂号费" width="90" align="right">
             <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
           </el-table-column>
@@ -430,7 +432,7 @@ onMounted(async () => {
 
           <div class="field">
             <span class="label">时段</span>
-            <span v-if="picked" class="value">{{ picked.slot.timeSlot }}</span>
+            <span v-if="picked" class="value">{{ formatVisitTime(date, picked.slot.timeSlot) }}</span>
             <span v-else class="placeholder">未选择号源</span>
           </div>
 

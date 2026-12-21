@@ -7,6 +7,7 @@ import { clinicApi } from '../../api/clinic'
 import { examApi } from '../../api/exam'
 import request from '../../utils/request'
 import { useStaffBadgesStore } from '../../store/staffBadges'
+import { formatVisitTime } from '../../utils/schedule'
 
 const route = useRoute()
 const router = useRouter()
@@ -343,7 +344,7 @@ onMounted(async () => {
         <div class="head-actions">
           <el-button plain @click="openPatientRecords">历次病历</el-button>
           <el-button v-if="canArrangeFollowUp" type="primary" plain @click="followUpVisible = true">安排复诊</el-button>
-          <span>{{ reg.deptName }} · {{ reg.doctorName }} · {{ reg.workDate }} {{ reg.timeSlot }}</span>
+          <span>{{ reg.deptName }} · {{ reg.doctorName }} · {{ formatVisitTime(reg.workDate, reg.timeSlot) }}</span>
         </div>
       </div>
       <div v-if="reg.allergyHistory" class="allergy-risk"><strong>过敏史</strong><span>{{ reg.allergyHistory }}</span></div>

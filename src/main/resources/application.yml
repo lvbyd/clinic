@@ -12,7 +12,8 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
     url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/clinic?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${SPRING_DATASOURCE_USERNAME:root}
-    password: ${SPRING_DATASOURCE_PASSWORD}
+    # 本地开发默认 123456；兼容旧变量 MYSQL_PASSWORD。Compose/生产仍显式注入 SPRING_DATASOURCE_PASSWORD。
+    password: ${SPRING_DATASOURCE_PASSWORD:${MYSQL_PASSWORD:123456}}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2

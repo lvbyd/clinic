@@ -6,6 +6,7 @@ import AppEmptyState from '../../components/AppEmptyState.vue'
 import { experienceApi } from '../../api/experience'
 import { usePatientNotificationStore } from '../../store/patientNotifications'
 import { usePatientStore } from '../../store/patient'
+import { sanitizeTimeSlotText } from '../../utils/schedule'
 
 const router = useRouter()
 const store = usePatientStore()
@@ -91,7 +92,11 @@ async function load() {
       size: pageSize,
       category: selectedCategory.value === 'all' ? undefined : selectedCategory.value
     })
-    rows.value = data.records || []
+    rows.value = (data.records || []).map(item => ({
+      ...item,
+      title: sanitizeTimeSlotText(item.title),
+      content: sanitizeTimeSlotText(item.content)
+    }))
     total.value = Number(data.total || 0)
     expandedIds.value = new Set()
     notificationStore.sync(data.summary)

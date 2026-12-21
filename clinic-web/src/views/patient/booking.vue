@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
-import { disablePastDate, isSlotExpired, localDateKey } from '../../utils/schedule'
+import { disablePastDate, formatVisitTime, isSlotExpired, localDateKey } from '../../utils/schedule'
 import bookingPhoto from '../../assets/illustrations/booking.webp'
 import successIllustration from '../../assets/illustrations/success.webp'
 import AppEmptyState from '../../components/AppEmptyState.vue'
@@ -277,7 +277,7 @@ onMounted(async () => {
                 :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
                 @click="choose(doctor, s)"
               >
-                {{ s.timeSlot }}（余 {{ s.remainNum }}）
+                {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
               </el-button>
             </div>
           </div>
@@ -335,7 +335,7 @@ onMounted(async () => {
         </div>
         <div class="field">
           <span class="label">就诊时间</span>
-          <span v-if="picked" class="value">{{ date }} {{ picked.slot.timeSlot }}</span>
+          <span v-if="picked" class="value">{{ formatVisitTime(date, picked.slot.timeSlot) }}</span>
           <span v-else class="placeholder">未选择号源</span>
         </div>
         <div class="field">
@@ -363,7 +363,7 @@ onMounted(async () => {
       <img :src="successIllustration" alt="挂号成功插画" loading="lazy" decoding="async" />
       <h2>预约已经安排好</h2>
       <p v-if="successRegistration">
-        {{ successRegistration.deptName }} · {{ successRegistration.doctorName }}，{{ successRegistration.workDate }} {{ successRegistration.timeSlot }}。请按时到院并在就诊日签到。
+        {{ successRegistration.deptName }} · {{ successRegistration.doctorName }}，{{ formatVisitTime(successRegistration.workDate, successRegistration.timeSlot) }}。请按时到院并在就诊日签到。
       </p>
     </div>
     <template #footer>

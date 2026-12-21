@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import FollowUpDialog from './FollowUpDialog.vue'
 import { clinicApi } from '../api/clinic'
+import { formatVisitTime } from '../utils/schedule'
 
 const route = useRoute()
 const router = useRouter()
@@ -122,7 +123,7 @@ function arrangeFollowUp(row) {
 
 async function supplement(row) {
   const confirmed = await ElMessageBox.confirm(
-    `将为 ${row.patientName} 补签到并开始接诊。原号源为 ${row.workDate} ${row.timeSlot}，是否继续？`,
+    `将为 ${row.patientName} 补签到并开始接诊。原号源为 ${formatVisitTime(row.workDate, row.timeSlot)}，是否继续？`,
     '补接诊确认',
     { confirmButtonText: '接诊', cancelButtonText: '取消', type: 'warning' }
   ).then(() => true).catch(() => false)
@@ -200,7 +201,7 @@ onMounted(load)
       <el-table-column label="号源日期与时段" min-width="165">
         <template #default="{ row }">
           <div class="primary-cell">
-            <strong>{{ row.workDate || '—' }} {{ row.timeSlot || '' }}</strong>
+            <strong>{{ formatVisitTime(row.workDate, row.timeSlot) }}</strong>
             <span v-if="row.checkinTime" class="checked">已签到</span>
             <span v-else>{{ activeTab === 'no_show' ? '原号源未到' : activeTab === 'completed' ? '已完成就诊' : '待签到' }}</span>
           </div>

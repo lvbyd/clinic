@@ -40,11 +40,14 @@ public class JwtUtils {
             throw new IllegalStateException("JWT_SECRET 必须通过环境变量提供，且不少于 32 字节");
         }
         if (LOCAL_DEV_SECRET.equals(secret) && !usingOnlyLocalProfile()) {
-            String profiles = String.join(",", environment.getActiveProfiles());
+            String[] activeProfiles = environment.getActiveProfiles();
+            String profiles = activeProfiles.length == 0
+                    ? "未显式启用（default）"
+                    : String.join(",", activeProfiles);
             log.warn("""
                     ============================================================
                     [SECURITY WARNING] 正在使用本地开发默认 JWT_SECRET
-                    当前非本地 profile：{}
+                    当前不是显式 local profile：{}
                     生产环境必须注入 JWT_SECRET 环境变量，禁止使用开发默认值上线。
                     ============================================================
                     """, profiles);
@@ -53,8 +56,8 @@ public class JwtUtils {
 
     private boolean usingOnlyLocalProfile() {
         String[] activeProfiles = environment.getActiveProfiles();
-        return activeProfiles.length == 0
-                || Arrays.stream(activeProfiles)
+        return activeProfiles.length > 0
+                && Arrays.stream(activeProfiles)
                 .allMatch(profile -> "local".equalsIgnoreCase(profile));
     }
 

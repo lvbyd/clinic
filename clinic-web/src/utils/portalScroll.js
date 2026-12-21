@@ -7,7 +7,8 @@ import { nextTick } from 'vue'
  *   或页面返回按钮调用 router.back() 时触发恢复；首次进入、登录回跳、子页间正向切换均回顶部。
  * - 各列表页/首页在异步接口数据渲染完成后调用 restorePortalScroll，避免 DOM 高度未撑开导致偏移。
  */
-const RESTORE_TTL_MS = 5000
+// 首页会并发加载医院、科室、医生、文章等接口；慢网下给足 30 秒，避免数据刚返回时待恢复位置已过期。
+export const RESTORE_TTL_MS = 30000
 
 let pendingRestore = null
 

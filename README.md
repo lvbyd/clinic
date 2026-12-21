@@ -93,6 +93,22 @@ docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroo
 4. 检查 `docker compose ps` 三服务健康状态及 `/api/ai/health`。
 5. 如升级失败，保留数据卷和日志，用备份恢复到隔离库排查，不要删除生产卷。
 
+#### 5.0 文章封面升级（必须先迁移再启动新后端）
+
+`m27_article_covers.sql` 为 `hospital_announcement` 增加 `cover` 列。新后端会直接读取该列；如果数据库仍停在 m25 或只执行了 m26，门户文章接口会因缺少 `cover` 列返回 500。已部署服务器请在 `bash` 中先执行 m26，再执行 m27，最后才重建并启动新后端：
+
+```bash
+cd /path/to/clinic
+docker compose stop backend web
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m26_seed_portal_articles.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m27_article_covers.sql
+docker compose build backend web
+docker compose up -d backend web
+docker compose ps
+```
+
+两个脚本均可重复执行，不会重复插入文章或重置已有绑定。
+
 ### 5. Nginx 中文编码与服务器更新
 
 仓库 `clinic-web/nginx.conf` 在 `server` 块内显式配置：
@@ -126,14 +142,36 @@ curl -sI "http://127.0.0.1${asset}" | grep -i '^Content-Type:'
 
 ## 本地开发启动
 
-数据库密码从环境变量读取，仓库不保存真实值。JWT 在本地默认使用仅供开发的 `local-dev-only-change-me-32chars-min`，无需额外配置即可启动：
+本地直跑 `jar` 时，数据源密码依次读取 `SPRING_DATASOURCE_PASSWORD`、旧变量 `MYSQL_PASSWORD`，都未设置时使用仅供本地开发的默认值 `123456`。生产环境和 Docker Compose 仍强制显式注入，不依赖该默认值。JWT 在本地默认使用仅供开发的 `local-dev-only-change-me-32chars-min`，无需额外配置即可启动：
 
 ```powershell
 $env:MYSQL_PASSWORD = "<本机 MySQL 密码>"
 .\start-clinic.ps1 -MysqlUser root
 ```
 
-未设置 `JWT_SECRET` 且未启用其他 profile（或仅启用 `local`）时使用本地开发默认值；如果启用 `prod` 等非本地 profile 仍使用该默认值，后端会输出醒目的 `[SECURITY WARNING]`。生产环境及 Docker Compose 必须注入不少于 32 字节的 `JWT_SECRET`。
+本地直接运行 `java -jar` 时，如本机 MySQL 密码就是开发默认值 `123456`，可以完全不设置数据库环境变量。
+
+JWT 规则：未设置 `JWT_SECRET` 且显式启用 `local` profile 时静默使用开发默认值；没有 active profile，或启用 `prod` 等非本地 profile，仍使用开发默认值时会输出醒目的 `[SECURITY WARNING]`。生产环境及 Docker Compose 必须注入不少于 32 字节的 `JWT_SECRET`。
+
+本地环境变量清单：
+
+| 环境变量 | 用途 | 本地默认/说明 |
+|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | Spring profile | 空；设为 `local` 才属于显式本地开发 |
+| `SPRING_DATASOURCE_URL` | JDBC 地址 | 本机 `clinic` 数据库 |
+| `SPRING_DATASOURCE_USERNAME` | 数据库用户 | `root` |
+| `SPRING_DATASOURCE_PASSWORD` | 数据源密码 | 未设置时兼容 `MYSQL_PASSWORD`，再缺省为 `123456` |
+| `MYSQL_PASSWORD` | `start-clinic.ps1` 密码；也是数据源旧变量名 | 直接运行 jar 时可作为 `SPRING_DATASOURCE_PASSWORD` 的兼容值 |
+| `MYSQL_USER` | `start-clinic.ps1` 数据库用户 | `root` |
+| `MYSQL_ROOT_PASSWORD` | 本地 Compose 的 MySQL root 密码 | 使用 Compose 时必须设置 |
+| `WEB_PORT` | 本地 Compose 前端映射端口 | 默认 `80` |
+| `JWT_SECRET` | JWT 签名密钥 | 本地开发默认值；生产不少于 32 字节 |
+| `JWT_EXPIRE_HOURS` | 登录令牌有效期 | `12` |
+| `CLINIC_REGISTRATION_PAYMENT_MINUTES` | 未缴挂号保留时限 | `30` |
+| `AI_ENABLED` | 是否启用 AI 助手 | `true` |
+| `AI_BASE_URL` | AI 服务地址 | `https://api.deepseek.com` |
+| `AI_API_KEY` | AI 服务密钥 | 空；未配置时明确告警但不阻断医疗业务 |
+| `AI_MODEL` | AI 模型名 | `deepseek-flash` |
 
 只初始化数据库、不启动应用：
 
@@ -144,7 +182,7 @@ $env:MYSQL_PASSWORD = "<本机 MySQL 密码>"
 脚本会依次执行现有迁移，Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。迁移执行遇到错误时会立即停止；修复 SQL 后可从失败文件重跑，已成功执行的幂等脚本可安全重复执行。也可手动启动后端：
 
 ```powershell
-$env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
+$env:SPRING_DATASOURCE_PASSWORD = "<本机 MySQL 密码>"
 .\mvnw.cmd -DskipTests package
 java -jar target\clinic-1.0.0.jar
 ```
@@ -230,7 +268,7 @@ java -jar target\clinic-1.0.0.jar
 ## 验证
 
 ```powershell
-$env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
+$env:SPRING_DATASOURCE_PASSWORD = "<本机 MySQL 密码>"
 .\mvnw.cmd test
 cd clinic-web
 npm run build

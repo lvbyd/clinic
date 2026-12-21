@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { clinicApi } from '../api/clinic'
+import { formatVisitTime } from '../utils/schedule'
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -97,7 +98,7 @@ watch(() => props.modelValue, (visible) => {
         :closable="false"
         show-icon
         title="本次就诊已经安排过复诊"
-        :description="`已有安排：${options.existingWorkDate || '待确认'} ${options.existingTimeSlot || ''}，挂号 ${options.existingFollowUpRegNo || ''}${options.existingReason ? `；原因：${options.existingReason}` : ''}。系统不会再占用号源或生成第二条复诊挂号。`"
+        :description="`已有安排：${formatVisitTime(options.existingWorkDate, options.existingTimeSlot)}，挂号 ${options.existingFollowUpRegNo || ''}${options.existingReason ? `；原因：${options.existingReason}` : ''}。系统不会再占用号源或生成第二条复诊挂号。`"
       />
 
       <template v-else>
@@ -123,7 +124,7 @@ watch(() => props.modelValue, (visible) => {
                 :disabled="!slot.available"
                 @click="selectedScheduleId = slot.scheduleId"
               >
-                <strong>{{ slot.timeSlot }}</strong>
+                <strong>{{ formatVisitTime('', slot.timeSlot) }}</strong>
                 <span v-if="slot.available">余 {{ slot.remainNum }} 个号源 · ¥{{ Number(slot.regFee).toFixed(2) }}</span>
                 <span v-else class="reason">{{ slot.unavailableReason }}</span>
               </button>

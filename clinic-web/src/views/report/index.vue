@@ -5,6 +5,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { reportApi } from '../../api/report'
+import { formatTimeSlot } from '../../utils/schedule'
 
 echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
@@ -175,7 +176,11 @@ async function loadAll() {
     pieOption(dept.map((i) => ({ name: i.label, value: i.value })))
   )
   init(medicineRef.value, hBarOption(medicine))
-  init(slotRef.value, barOption(slot.map((i) => i.label), slot.map((i) => i.value), '挂号量'))
+  init(slotRef.value, barOption(
+    slot.map(i => formatTimeSlot(i.label) || '时段待确认'),
+    slot.map(i => i.value),
+    '挂号量'
+  ))
 }
 
 function resize() {

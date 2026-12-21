@@ -1,5 +1,6 @@
 import router, { registerMenuRoutes } from './index'
 import { useUserStore } from '../store/user'
+import { resolvePostAuthLocation } from '../utils/authRedirect'
 
 const ROUTE_ACCESS = [
   { prefix: '/clinic/queue', permissions: ['clinic:view'] },
@@ -25,12 +26,6 @@ function routeAllowed(store, path) {
   const rule = ROUTE_ACCESS.find(item => path === item.prefix.replace(/\/$/, '')
     || path.startsWith(item.prefix))
   return !rule || rule.permissions.some(permission => store.hasPerm(permission))
-}
-
-function safeRedirect(value) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
-    ? value
-    : null
 }
 
 router.beforeEach(async (to) => {
@@ -60,7 +55,7 @@ router.beforeEach(async (to) => {
         await store.fetchMe()
         registerMenuRoutes(store.menus)
       }
-      return { path: safeRedirect(to.query.redirect) || store.homePath, replace: true }
+      return resolvePostAuthLocation(router, to.query.redirect, store.homePath)
     } catch {
       store.reset()
       return true
@@ -82,10 +77,9 @@ router.beforeEach(async (to) => {
       registerMenuRoutes(store.menus)
     } catch (e) {
       store.reset()
-      return { path: '/login' }
+      return { path: '/login', query: { redirect: target } }
     }
-    const resolved = router.resolve(target)
-    return { path: resolved.name === 'CatchAll' ? '/404' : target, replace: true }
+    return resolvePostAuthLocation(router, target, '/404')
   }
 
   if (store.isPatient && to.path === '/dashboard') {
@@ -98,8 +92,7 @@ router.beforeEach(async (to) => {
 
   registerMenuRoutes(store.menus)
   if (to.name === 'CatchAll') {
-    const resolved = router.resolve(to.fullPath)
-    return { path: resolved.name === 'CatchAll' ? '/404' : to.fullPath, replace: true }
+    return resolvePostAuthLocation(router, to.fullPath, '/404')
   }
   return true
 })

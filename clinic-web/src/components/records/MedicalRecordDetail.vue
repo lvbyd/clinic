@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import FollowUpDialog from '../FollowUpDialog.vue'
+import { formatVisitTime } from '../../utils/schedule'
 
 const props = defineProps({
   record: { type: Object, required: true },
@@ -40,6 +41,10 @@ const statusText = computed(() => {
 })
 const allergyText = computed(() => props.record.allergyHistory || props.record.allergySnapshot || '')
 const hasAllergy = computed(() => Boolean(allergyText.value))
+const visitSlotLabel = computed(() => {
+  const label = formatVisitTime('', props.record.timeSlot)
+  return label === '待确认' ? '' : label
+})
 
 const EXAM_STATUS = {
   1: { text: '待缴费', type: 'warning' },
@@ -91,7 +96,7 @@ function frequencyText(value) {
           <span v-if="record.regNo">挂号号 {{ record.regNo }}</span>
           <span v-if="record.departmentName">{{ record.departmentName }}</span>
           <span v-if="record.doctorName">{{ record.doctorName }}</span>
-          <span v-if="record.timeSlot">{{ record.timeSlot }}</span>
+          <span v-if="visitSlotLabel">{{ visitSlotLabel }}</span>
         </p>
         <p v-if="mode === 'doctor' || record.patientAge != null" class="patient-meta">
           {{ record.patientName || '患者' }}

@@ -20,12 +20,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class JwtUtilsTest {
 
     @Test
-    void localDevelopmentCanStartWithJwtDefaultAndSignTokens(CapturedOutput output) {
+    void noActiveProfileWithDevelopmentDefaultPrintsSecurityWarning(CapturedOutput output) {
         JwtUtils jwt = jwtWithSecret(new MockEnvironment(), JwtUtils.LOCAL_DEV_SECRET);
 
         assertDoesNotThrow(jwt::validateSecret);
         String token = jwt.createToken(7L, "doctor1", "doctor");
         assertEquals("7", jwt.parse(token).getSubject());
+        assertTrue(output.getAll().contains("SECURITY WARNING"));
+        assertTrue(output.getAll().contains("当前不是显式 local profile：未显式启用（default）"));
+        assertTrue(output.getAll().contains("生产环境必须注入 JWT_SECRET"));
+    }
+
+    @Test
+    void explicitLocalProfileWithDevelopmentDefaultDoesNotPrintSecurityWarning(CapturedOutput output) {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("local");
+        JwtUtils jwt = jwtWithSecret(environment, JwtUtils.LOCAL_DEV_SECRET);
+
+        assertDoesNotThrow(jwt::validateSecret);
         assertFalse(output.getAll().contains("SECURITY WARNING"));
     }
 
@@ -36,7 +48,7 @@ class JwtUtilsTest {
         JwtUtils jwt = jwtWithSecret(environment, JwtUtils.LOCAL_DEV_SECRET);
 
         assertDoesNotThrow(jwt::validateSecret);
-        assertTrue(output.getAll().contains("非本地 profile：prod"));
+        assertTrue(output.getAll().contains("当前不是显式 local profile：prod"));
         assertTrue(output.getAll().contains("生产环境必须注入 JWT_SECRET"));
     }
 

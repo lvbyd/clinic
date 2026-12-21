@@ -13,6 +13,7 @@ import paymentIcon from '../../assets/images/patient/payment.svg'
 import { experienceApi } from '../../api/experience'
 import ArticlePreviewDialog from '../../components/ArticlePreviewDialog.vue'
 import { assignArticleCovers } from '../../utils/articleCover'
+import { formatVisitTime } from '../../utils/schedule'
 
 const store = useUserStore()
 const summary = ref(null)
@@ -175,8 +176,7 @@ const nextStep = computed(() => {
         : '下一次就诊',
       department: appointment.deptName || '科室待确认',
       doctor: appointment.doctorName || '医生待确认',
-      date: appointment.workDate || '日期待确认',
-      slot: appointment.timeSlot || '时段待确认',
+      visitTime: formatVisitTime(appointment.workDate, appointment.timeSlot),
       status: appointmentStatus.value.text,
       statusTone: appointmentStatus.value.tone,
       primaryLabel: '查看就诊安排',
@@ -307,7 +307,7 @@ function recentStatus(record) {
         <template v-else-if="nextStep.type === 'appointment'">
           <div class="appointment-summary">
             <strong>{{ nextStep.department }} · {{ nextStep.doctor }}</strong>
-            <span>{{ nextStep.date }} {{ nextStep.slot }}</span>
+            <span>{{ nextStep.visitTime }}</span>
             <em :class="`status-tone-${nextStep.statusTone}`">{{ nextStep.status }}</em>
           </div>
         </template>
@@ -396,8 +396,8 @@ function recentStatus(record) {
 
         <article v-else class="recent-record">
           <div class="record-date">
-            <span>{{ recent.workDate || '日期待确认' }}</span>
-            <strong>{{ recent.timeSlot || '时段待确认' }}</strong>
+            <span>最近预约</span>
+            <strong>{{ formatVisitTime(recent.workDate, recent.timeSlot) }}</strong>
           </div>
           <div class="record-main">
             <strong>{{ recent.deptName || '科室待确认' }} · {{ recent.doctorName || '医生待确认' }}</strong>

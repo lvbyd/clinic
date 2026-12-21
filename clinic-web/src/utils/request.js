@@ -1,5 +1,6 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
+import { safeRedirect } from './authRedirect'
 
 const TOKEN_KEY = 'clinic_token'
 
@@ -54,9 +55,12 @@ service.interceptors.response.use(
 
 function redirectToLogin() {
   localStorage.removeItem(TOKEN_KEY)
-  if (window.location.pathname !== '/login') {
-    window.location.href = '/login'
-  }
+  if (window.location.pathname === '/login') return
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  const redirect = safeRedirect(current)
+  window.location.replace(redirect
+    ? `/login?redirect=${encodeURIComponent(redirect)}`
+    : '/login')
 }
 
 export default service

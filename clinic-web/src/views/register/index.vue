@@ -1,14 +1,17 @@
 <script setup>
-import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
 import AuthShell from '../../components/AuthShell.vue'
+import { authSwitchLocation, safeRedirect } from '../../utils/authRedirect'
 
+const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 const formRef = ref()
 const loading = ref(false)
+const loginLink = computed(() => authSwitchLocation('/login', route.query.redirect))
 
 const form = reactive({
   realName: '',
@@ -60,7 +63,7 @@ async function submit() {
       password: form.password
     })
     ElMessage.success('注册成功，已自动登录')
-    router.replace('/patient/home')
+    router.replace(safeRedirect(route.query.redirect) || '/patient/home')
   } finally {
     loading.value = false
   }
@@ -141,7 +144,7 @@ async function submit() {
     <template #footer>
       <div class="auth-switch">
         <span>已有账号？</span>
-        <router-link to="/login">去登录</router-link>
+        <router-link :to="loginLink">去登录</router-link>
       </div>
     </template>
   </AuthShell>

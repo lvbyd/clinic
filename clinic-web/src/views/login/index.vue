@@ -1,10 +1,11 @@
 <script setup>
-import { reactive, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
 import { resetPatientPassword } from '../../api/auth'
 import AuthShell from '../../components/AuthShell.vue'
+import { authSwitchLocation, safeRedirect } from '../../utils/authRedirect'
 
 const store = useUserStore()
 const route = useRoute()
@@ -15,6 +16,7 @@ const resetVisible = ref(false)
 const resetting = ref(false)
 const resetRef = ref()
 const demoMode = import.meta.env.VITE_DEMO_MODE === 'true'
+const registerLink = computed(() => authSwitchLocation('/register', route.query.redirect))
 
 const demoAccounts = [
   {
@@ -76,12 +78,6 @@ const resetRules = {
       trigger: 'blur'
     }
   ]
-}
-
-function safeRedirect(value) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
-    ? value
-    : null
 }
 
 function fillDemo(account) {
@@ -185,7 +181,7 @@ async function submitReset() {
     <template #footer>
       <div class="auth-switch">
         <span>没有账号？</span>
-        <router-link to="/register">去注册</router-link>
+        <router-link :to="registerLink">去注册</router-link>
         <span class="separator">·</span>
         <button type="button" @click="openReset">患者忘记密码</button>
       </div>

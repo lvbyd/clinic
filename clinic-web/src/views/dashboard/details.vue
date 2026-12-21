@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppEmptyState from '../../components/AppEmptyState.vue'
 import { dashboardApi } from '../../api/dashboard'
+import { sanitizeTimeSlotText } from '../../utils/schedule'
 
 const route = useRoute()
 const loading = ref(true)
@@ -21,7 +22,22 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    data.value = await dashboardApi.items(String(route.params.cardKey))
+    const result = await dashboardApi.items(String(route.params.cardKey))
+    data.value = result
+      ? {
+          ...result,
+          title: sanitizeTimeSlotText(result.title),
+          description: sanitizeTimeSlotText(result.description),
+          filters: (result.filters || []).map(sanitizeTimeSlotText),
+          items: (result.items || []).map(item => ({
+            ...item,
+            primaryText: sanitizeTimeSlotText(item.primaryText),
+            secondaryText: sanitizeTimeSlotText(item.secondaryText),
+            metaText: sanitizeTimeSlotText(item.metaText),
+            statusText: sanitizeTimeSlotText(item.statusText)
+          }))
+        }
+      : null
   } catch (requestError) {
     error.value = requestError?.message || '列表读取失败'
   } finally {

@@ -8,6 +8,7 @@ import { clinicApi } from '../../api/clinic'
 import { departmentApi } from '../../api/basic'
 import { useUserStore } from '../../store/user'
 import { useStaffBadgesStore } from '../../store/staffBadges'
+import { formatVisitTime } from '../../utils/schedule'
 
 const router = useRouter()
 const route = useRoute()
@@ -317,7 +318,7 @@ onBeforeUnmount(() => {
             过敏：{{ nextPatient(rows).allergyHistory }}
           </span>
           <span>
-            {{ nextPatient(rows).workDate }} {{ nextPatient(rows).timeSlot }}
+            {{ formatVisitTime(nextPatient(rows).workDate, nextPatient(rows).timeSlot) }}
             · 已等待 {{ waitingText(nextPatient(rows).regTime) }}
           </span>
         </div>
@@ -357,7 +358,7 @@ onBeforeUnmount(() => {
         <el-table-column label="时段与等待" min-width="190">
           <template #default="{ row }">
             <div class="time-cell">
-              <strong>{{ row.workDate }} {{ row.timeSlot }}</strong>
+              <strong>{{ formatVisitTime(row.workDate, row.timeSlot) }}</strong>
               <span>已等待 {{ waitingText(row.regTime) }}</span>
             </div>
           </template>
@@ -464,7 +465,7 @@ onBeforeUnmount(() => {
 
       <div v-if="filteredGroups.length" class="schedule-groups">
         <section v-for="group in filteredGroups" :key="group.timeSlot" class="schedule-group">
-          <h3>{{ group.timeSlot }} <small>{{ group.patients.length }} 人</small></h3>
+          <h3>{{ formatVisitTime(selectedDate, group.timeSlot) }} <small>{{ group.patients.length }} 人</small></h3>
           <div v-for="(patient, index) in group.patients" :key="patient.regId"
             class="schedule-patient" role="button" tabindex="0"
             @click="openPatientDetail(patient)" @keydown.enter="openPatientDetail(patient)">
@@ -501,7 +502,7 @@ onBeforeUnmount(() => {
       <el-descriptions :column="2" border>
         <el-descriptions-item label="患者">{{ selectedPatient.patientName }}</el-descriptions-item>
         <el-descriptions-item label="挂号号">{{ selectedPatient.regNo }}</el-descriptions-item>
-        <el-descriptions-item label="时段">{{ selectedPatient.timeSlot }}</el-descriptions-item>
+        <el-descriptions-item label="时段">{{ formatVisitTime(selectedDate, selectedPatient.timeSlot) }}</el-descriptions-item>
         <el-descriptions-item label="科室">{{ selectedPatient.deptName }}</el-descriptions-item>
         <el-descriptions-item label="过敏史" :span="2">{{ selectedPatient.allergyHistory || '未记录' }}</el-descriptions-item>
         <el-descriptions-item label="历史就诊次数">{{ selectedPatient.historyCount }} 次</el-descriptions-item>
