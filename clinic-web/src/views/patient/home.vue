@@ -5,16 +5,14 @@ import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
 import serviceHallPhoto from '../../assets/illustrations/home-hero.webp'
 import healthManagementPhoto from '../../assets/illustrations/health-management.webp'
-import articleChronic from '../../assets/illustrations/article-chronic.webp'
-import articleVaccine from '../../assets/illustrations/article-vaccine.webp'
-import articleDiet from '../../assets/illustrations/article-diet.webp'
-import articleExercise from '../../assets/illustrations/article-exercise.webp'
 import aiIllustration from '../../assets/illustrations/ai-assistant.webp'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
 import { experienceApi } from '../../api/experience'
+import ArticlePreviewDialog from '../../components/ArticlePreviewDialog.vue'
+import { assignArticleCovers } from '../../utils/articleCover'
 
 const store = useUserStore()
 const summary = ref(null)
@@ -25,14 +23,9 @@ const summaryError = ref('')
 const recentError = ref('')
 const articles = ref([])
 const recommendedDoctors = ref([])
-function articleCover(item) {
-  const title = item?.title || ''
-  if (/高血压|糖尿病|慢病|指标/.test(title)) return articleChronic
-  if (/流感|疫苗|发热/.test(title)) return articleVaccine
-  if (/饮食|营养/.test(title)) return articleDiet
-  if (/腰痛|运动|保健/.test(title)) return articleExercise
-  return [articleChronic, articleVaccine, articleDiet, articleExercise][Number(item?.id || 0) % 4]
-}
+const selectedArticle = ref(null)
+const articleDialogVisible = ref(false)
+const articleCards = computed(() => assignArticleCovers(articles.value))
 
 const REG_STATUS = {
   1: { text: '待接诊', tone: 'pending' },
@@ -104,6 +97,11 @@ async function loadRecent() {
 
 async function loadArticles() {
   try { articles.value = (await experienceApi.articles()).slice(0, 3) } catch { articles.value = [] }
+}
+
+function openArticle(article) {
+  selectedArticle.value = article
+  articleDialogVisible.value = true
 }
 
 async function loadRecommendedDoctors() {
@@ -451,13 +449,19 @@ function recentStatus(record) {
       </div>
     </section>
 
-    <section v-if="articles.length" class="science-section">
+    <section v-if="articleCards.length" class="science-section">
       <div class="section-heading"><h2>健康科普</h2><RouterLink to="/patient/hospital">查看全部科普 →</RouterLink></div>
       <div class="science-grid">
-        <RouterLink v-for="item in articles" :key="item.id" :to="`/patient/article/${item.id}`">
-          <figure class="science-cover"><img :src="articleCover(item)" :alt="`${item.title}封面`" loading="lazy" decoding="async" /></figure>
+        <button
+          v-for="item in articleCards"
+          :key="item.id"
+          type="button"
+          class="science-card"
+          @click="openArticle(item)"
+        >
+          <figure class="science-cover"><img :src="item.coverUrl" :alt="`${item.title}封面`" loading="lazy" decoding="async" /></figure>
           <span>健康科普</span><h3>{{ item.title }}</h3><p>{{ item.summary }}</p><b>阅读全文 →</b>
-        </RouterLink>
+        </button>
       </div>
     </section>
 
@@ -477,6 +481,11 @@ function recentStatus(record) {
         <RouterLink to="/patient/hospital" class="secondary-action">了解健康服务</RouterLink>
       </div>
     </section>
+    <ArticlePreviewDialog
+      v-model="articleDialogVisible"
+      :article="selectedArticle"
+      :load-detail="experienceApi.article"
+    />
   </div>
 </template>
 
@@ -524,14 +533,16 @@ function recentStatus(record) {
 .ai-entry-card > b { color: #fff; font-size: 14px; white-space: nowrap; }
 .ai-entry-image { display:block;width:126px;height:76px;object-fit:contain;border-radius:12px;background:rgba(255,255,255,.12) }
 .service-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
-.service-grid a,.science-grid a { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
+.service-grid a,.science-card { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
 .service-grid span,.science-grid span { color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.1em; }
 .service-grid h3,.science-grid h3 { margin:10px 0 7px; font-size:17px; }
 .service-grid p,.science-grid p { margin:0; color:var(--patient-muted); line-height:1.65; }
 .science-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
 .science-grid b { display:block; margin-top:14px; color:var(--patient-teal); font-size:13px; }
-.science-grid a { overflow:hidden;padding:0 }
-.science-grid a>span,.science-grid a>h3,.science-grid a>p,.science-grid a>b { margin-left:18px;margin-right:18px }
+.science-card { width:100%;overflow:hidden;padding:0;text-align:left;cursor:pointer;font:inherit }
+.science-card>span,.science-card>h3,.science-card>p,.science-card>b { margin-left:18px;margin-right:18px }
+.science-card:hover { box-shadow:var(--shadow-card);transform:translateY(-2px) }
+.science-card:focus-visible { outline:3px solid rgba(22,119,255,.28);outline-offset:3px }
 .science-cover { height:150px;margin:0 0 15px;overflow:hidden;background:#e8f1ff }
 .science-cover img { display:block;width:100%;height:100%;object-fit:cover }
 :global(.patient-shell.is-elder) .health-services,

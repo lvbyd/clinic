@@ -1,5 +1,11 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import MainLayout from '../layout/MainLayout.vue'
+import { clearPendingRestore, markPendingRestore } from '../utils/portalScroll'
+
+if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
+  // 交由 Vue Router scrollBehavior 与异步恢复工具统一管理，避免刷新/后退原生抢跳
+  window.history.scrollRestoration = 'manual'
+}
 
 const viewMap = {
   '/dashboard': () => import('../views/dashboard/index.vue'),
@@ -90,14 +96,26 @@ const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) {
+      if (to.meta?.publicPortal) {
+        markPendingRestore(to.fullPath, savedPosition)
+        return false
+      }
+      clearPendingRestore()
       return savedPosition
     }
+    clearPendingRestore()
     if (to.hash) {
-      return { el: to.hash, top: 84 }
+      return { el: to.hash, top: 84, behavior: 'smooth' }
     }
     return { top: 0, left: 0 }
   },
   routes: [
+    {
+      path: '/',
+      name: 'Portal',
+      component: () => import('../views/portal/index.vue'),
+      meta: { title: '医院门户', publicPortal: true }
+    },
     {
       path: '/login',
       name: 'Login',
@@ -109,10 +127,33 @@ const router = createRouter({
       component: () => import('../views/register/index.vue')
     },
     {
+      path: '/portal/departments',
+      name: 'PortalDepartments',
+      component: () => import('../views/portal/departments.vue'),
+      meta: { title: '临床科室', publicPortal: true }
+    },
+    {
+      path: '/portal/doctors',
+      name: 'PortalDoctors',
+      component: () => import('../views/portal/doctors.vue'),
+      meta: { title: '医生团队', publicPortal: true }
+    },
+    {
+      path: '/portal/articles',
+      name: 'PortalArticles',
+      component: () => import('../views/portal/articles.vue'),
+      meta: { title: '健康科普', publicPortal: true }
+    },
+    {
+      path: '/articles/:id',
+      name: 'PublicArticle',
+      component: () => import('../views/portal/article.vue'),
+      meta: { title: '健康科普', publicPortal: true }
+    },
+    {
       path: '/',
       name: 'Main',
       component: MainLayout,
-      redirect: '/dashboard',
       children: [
         {
           path: 'dashboard',

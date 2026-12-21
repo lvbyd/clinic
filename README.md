@@ -43,9 +43,9 @@ docker compose ps
 
 首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25`
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27`
 
-其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`25` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`27` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
 
 验证代理与页面：
 
@@ -93,15 +93,47 @@ docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroo
 4. 检查 `docker compose ps` 三服务健康状态及 `/api/ai/health`。
 5. 如升级失败，保留数据卷和日志，用备份恢复到隔离库排查，不要删除生产卷。
 
+### 5. Nginx 中文编码与服务器更新
+
+仓库 `clinic-web/nginx.conf` 在 `server` 块内显式配置：
+
+```nginx
+charset utf-8;
+charset_types text/html text/css application/javascript text/javascript application/json image/svg+xml;
+```
+
+`index.html` 的 `<meta charset="UTF-8">` 位于 head 前 1024 字节内。`npm run build` 会在 Vite 构建后执行 `scripts/verify-build-encoding.mjs`，检查所有 HTML/JS/CSS/SVG/JSON 为合法 UTF-8、没有替换字符和常见乱码片段，并检查 CSS 引用的本地字体文件不存在缺失。当前项目不包含私用区图标字体，Element Plus 图标使用内联 SVG，页面字体使用系统中文字体栈。
+
+已部署服务器同步本次修复时，必须更新仓库文件并重建 `web` 容器；只重启旧容器不会加载新的 Nginx 配置：
+
+```bash
+cd /path/to/clinic
+git pull --ff-only
+docker compose build web
+docker compose up -d --no-deps --force-recreate web
+docker compose exec web nginx -t
+```
+
+更新后检查响应头：
+
+```bash
+curl -sI http://127.0.0.1/ | grep -i '^Content-Type:'
+asset=$(curl -s http://127.0.0.1/ | grep -o '/assets/[^"]*\.js' | head -n 1)
+curl -sI "http://127.0.0.1${asset}" | grep -i '^Content-Type:'
+```
+
+预期首页为 `text/html; charset=utf-8`，JS 为 `application/javascript; charset=utf-8`。完成后在浏览器按 `Ctrl+F5` 硬刷新，确保旧的 `index.html` 或长缓存资产被替换。
+
 ## 本地开发启动
 
-数据库密码和 JWT 密钥同样只从环境变量读取，仓库不保存真实值：
+数据库密码从环境变量读取，仓库不保存真实值。JWT 在本地默认使用仅供开发的 `local-dev-only-change-me-32chars-min`，无需额外配置即可启动：
 
 ```powershell
 $env:MYSQL_PASSWORD = "<本机 MySQL 密码>"
-$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 .\start-clinic.ps1 -MysqlUser root
 ```
+
+未设置 `JWT_SECRET` 且未启用其他 profile（或仅启用 `local`）时使用本地开发默认值；如果启用 `prod` 等非本地 profile 仍使用该默认值，后端会输出醒目的 `[SECURITY WARNING]`。生产环境及 Docker Compose 必须注入不少于 32 字节的 `JWT_SECRET`。
 
 只初始化数据库、不启动应用：
 
@@ -113,7 +145,6 @@ $env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 
 ```powershell
 $env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
-$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 .\mvnw.cmd -DskipTests package
 java -jar target\clinic-1.0.0.jar
 ```
@@ -175,7 +206,7 @@ java -jar target\clinic-1.0.0.jar
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`。
+- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
 - `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
 - `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊、健康档案和适老服务所需数据。
@@ -188,6 +219,8 @@ java -jar target\clinic-1.0.0.jar
 - `m23_seed_departments_doctors.sql` 必须晚于 m22，可重复执行：按现有 8 个临床科室扩充到 20 个、医技 3 个排到 21–23；按 `emp_no` 只补缺新增 D013–D041 共 29 名医生，最终 41 名；按 username 幂等创建编号医生和患者账号，不重置已有密码、不覆盖已绑定关系或人工调整、不复活软删除科室医生，并为新医生预置未来 14 天错峰排班及 3 名患者的历史就诊数据。重跑还会清理未被挂号引用的未来孤儿排班。
 - `m24_merge_registrar_cashier.sql` 必须晚于 m23，可重复执行：把挂号、退号、签到与收费退费全部并入 `cashier`，原挂号员用户保留密码并转为挂号收费员，软删除独立挂号员演示账号，最后删除 `registrar` 角色。
 - `m25_payment_policy_and_accounts.sql` 必须晚于 m24：增加未缴挂号 `payment_deadline`，取消超时未缴并释放号源；把患者登录名收敛为 `13900000001`–`13900000010`；一次性清理新医生膨胀的未来排班并对齐历史过敏快照；增加 `cashier2` 用于四眼退费并统一角色名为“挂号收费员”。
+- `m26_seed_portal_articles.sql` 必须晚于 m25，可重复执行：写入“就医服务 / 门诊公告 / 便民服务”三类九条服务动态原文，发布时间在最近 30 天内错开，唯一置顶为“门诊时间说明”。
+- `m27_article_covers.sql` 必须晚于 m26，可重复执行：为 `hospital_announcement` 增加 `cover` 字段，按标题/主题回填九条专属封面、原有公告及科普封面，不新增文章；其他没有封面的存量文章按分类默认图池与文章 ID 轮换补全。
 
 ### 迁移缺失后果
 
@@ -198,7 +231,6 @@ java -jar target\clinic-1.0.0.jar
 
 ```powershell
 $env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
-$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 .\mvnw.cmd test
 cd clinic-web
 npm run build

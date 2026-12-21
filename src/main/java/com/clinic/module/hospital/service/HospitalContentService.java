@@ -102,6 +102,9 @@ public class HospitalContentService {
         entity.setPublishTime(dto.publishStatus() == 2 ? LocalDateTime.now() : null);
         entity.setCreateBy(StringUtils.hasText(operator) ? operator : "admin");
         announcementMapper.insert(entity);
+        announcementMapper.update(null, Wrappers.<HospitalAnnouncement>lambdaUpdate()
+                .eq(HospitalAnnouncement::getId, entity.getId())
+                .set(HospitalAnnouncement::getCover, defaultCover(dto.category(), entity.getId())));
         return entity.getId();
     }
 
@@ -120,6 +123,8 @@ public class HospitalContentService {
                 .set(HospitalAnnouncement::getCategory, dto.category().trim())
                 .set(HospitalAnnouncement::getSummary, blankToNull(dto.summary()))
                 .set(HospitalAnnouncement::getContent, dto.content().trim())
+                .set(HospitalAnnouncement::getCover, StringUtils.hasText(existing.getCover())
+                        ? existing.getCover() : defaultCover(dto.category(), id))
                 .set(HospitalAnnouncement::getIsTop, dto.isTop())
                 .set(HospitalAnnouncement::getPublishStatus, dto.publishStatus())
                 .set(HospitalAnnouncement::getPublishTime, publishTime)
@@ -179,11 +184,25 @@ public class HospitalContentService {
 
     private AnnouncementVO toAnnouncementVO(HospitalAnnouncement a) {
         return new AnnouncementVO(a.getId(), a.getNoticeCode(), a.getTitle(), a.getCategory(),
-                a.getSummary(), a.getContent(), a.getIsTop(), a.getPublishStatus(),
+                a.getSummary(), a.getContent(), a.getCover(), a.getIsTop(), a.getPublishStatus(),
                 a.getPublishTime(), a.getExpireTime(), a.getUpdateTime());
     }
 
     private String blankToNull(String value) {
         return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String defaultCover(String category, Long id) {
+        String[] pool = switch (StringUtils.hasText(category) ? category.trim() : "") {
+            case "就医服务" -> new String[]{"cover-booking.webp", "cover-checkin.webp", "cover-pharmacy.webp"};
+            case "门诊公告", "医院公告" -> new String[]{"cover-hours.webp", "cover-holiday.webp", "cover-suspension.webp"};
+            case "便民服务" -> new String[]{"cover-insurance.webp", "cover-report.webp", "cover-followup.webp"};
+            default -> new String[]{
+                    "article-chronic.webp", "article-vaccine.webp",
+                    "article-diet.webp", "article-exercise.webp"
+            };
+        };
+        long base = id == null ? 0 : Math.floorMod(id, pool.length);
+        return pool[(int) base];
     }
 }

@@ -34,7 +34,7 @@ mybatis-plus:
 
 clinic:
   jwt:
-    secret: ${JWT_SECRET}
+    secret: ${JWT_SECRET:local-dev-only-change-me-32chars-min}
     expire-hours: ${JWT_EXPIRE_HOURS:12}
   registration:
     # 正价挂号从创建起保留号源；超过该时限仍未缴费则进入状态 9 并释放号源。

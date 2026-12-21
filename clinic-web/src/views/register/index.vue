@@ -3,7 +3,7 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
-import careTeamPhoto from '../../assets/illustrations/login.webp'
+import AuthShell from '../../components/AuthShell.vue'
 
 const router = useRouter()
 const store = useUserStore()
@@ -68,169 +68,81 @@ async function submit() {
 </script>
 
 <template>
-  <div class="register-page">
-    <div class="brand">
-      <img :src="careTeamPhoto" alt="社区门诊在线医疗服务插画" width="1600" height="1066" loading="eager" decoding="async" />
-      <div class="brand-copy">
-        <h1>患者注册</h1>
-        <p>注册后可在手机上完成挂号、查看处方与在线缴费</p>
-        <ul>
-        <li>手机号作为登录账号</li>
-        <li>身份证用于建立门诊档案，可与现场建档信息对应</li>
-        <li>已有档案且尚未绑定账号时，姓名、手机号、身份证一致即可自动关联</li>
-        </ul>
-      </div>
-    </div>
+  <AuthShell
+    title="创建患者账号"
+    description="注册后可在手机上完成挂号、查看处方与在线缴费；手机号将作为登录账号。"
+  >
+    <el-form
+      ref="formRef"
+      class="auth-form"
+      :model="form"
+      :rules="rules"
+      label-position="top"
+      @keyup.enter="submit"
+    >
+      <el-form-item label="姓名" prop="realName">
+        <el-input v-model="form.realName" size="large" placeholder="请输入真实姓名" autocomplete="name" />
+      </el-form-item>
+      <el-form-item label="手机号" prop="phone">
+        <el-input
+          v-model="form.phone"
+          size="large"
+          maxlength="11"
+          placeholder="将作为登录账号"
+          autocomplete="tel"
+        />
+      </el-form-item>
+      <el-form-item label="性别">
+        <el-radio-group v-model="form.gender">
+          <el-radio :value="1">男</el-radio>
+          <el-radio :value="2">女</el-radio>
+        </el-radio-group>
+      </el-form-item>
+      <el-form-item label="身份证号（选填）" prop="idCard">
+        <el-input
+          v-model="form.idCard"
+          size="large"
+          maxlength="18"
+          placeholder="已建档患者请填写原身份证"
+          autocomplete="off"
+        />
+      </el-form-item>
+      <el-form-item label="密码" prop="password">
+        <el-input
+          v-model="form.password"
+          size="large"
+          type="password"
+          show-password
+          placeholder="6~20 位"
+          autocomplete="new-password"
+        />
+      </el-form-item>
+      <el-form-item label="确认密码" prop="confirm">
+        <el-input
+          v-model="form.confirm"
+          size="large"
+          type="password"
+          show-password
+          placeholder="再次输入密码"
+          autocomplete="new-password"
+        />
+      </el-form-item>
+      <el-button
+        class="auth-submit"
+        type="primary"
+        size="large"
+        :loading="loading"
+        @click="submit"
+      >
+        注册并登录
+      </el-button>
+    </el-form>
 
-    <el-card class="register-card">
-      <h2>创建患者账号</h2>
-      <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
-        <el-form-item label="姓名" prop="realName">
-          <el-input v-model="form.realName" placeholder="请输入真实姓名" />
-        </el-form-item>
-        <el-form-item label="手机号" prop="phone">
-          <el-input v-model="form.phone" maxlength="11" placeholder="将作为登录账号" />
-        </el-form-item>
-        <el-form-item label="性别">
-          <el-radio-group v-model="form.gender">
-            <el-radio :value="1">男</el-radio>
-            <el-radio :value="2">女</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="身份证号（选填）" prop="idCard">
-          <el-input v-model="form.idCard" maxlength="18" placeholder="已建档患者请填写原身份证" />
-        </el-form-item>
-        <el-form-item label="密码" prop="password">
-          <el-input v-model="form.password" type="password" show-password placeholder="6~20 位" />
-        </el-form-item>
-        <el-form-item label="确认密码" prop="confirm">
-          <el-input v-model="form.confirm" type="password" show-password placeholder="再次输入密码" />
-        </el-form-item>
-        <el-button type="primary" :loading="loading" style="width: 100%" @click="submit">
-          注册并登录
-        </el-button>
-      </el-form>
-      <div class="login-row">
+    <template #footer>
+      <div class="auth-switch">
         <span>已有账号？</span>
-        <router-link to="/login">返回登录</router-link>
+        <router-link to="/login">去登录</router-link>
       </div>
-    </el-card>
-  </div>
+    </template>
+  </AuthShell>
 </template>
-
-<style scoped>
-.register-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 80px;
-  background: #f0f4f8;
-  padding: 24px;
-}
-
-.brand h1 {
-  font-size: 26px;
-  margin: 0 0 12px;
-}
-
-.brand {
-  position: relative;
-  width: min(520px, 48vw);
-  min-height: 440px;
-  overflow: hidden;
-  border-radius: var(--radius-card);
-}
-
-.brand > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 70% center;
-}
-
-.brand::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(90deg, rgba(7, 39, 91, 0.9), rgba(7, 39, 91, 0.52) 62%, rgba(7, 39, 91, 0.08));
-  content: "";
-}
-
-.brand-copy {
-  position: relative;
-  z-index: 1;
-  max-width: 58%;
-  padding: 32px;
-  color: #fff;
-}
-
-.brand-copy p,
-.brand-copy ul {
-  color: #e5efff;
-}
-
-.brand p {
-  margin: 6px 0;
-  color: #606266;
-  font-size: 14px;
-}
-
-.brand ul {
-  margin: 16px 0 0;
-  padding-left: 18px;
-  color: #909399;
-  font-size: 13px;
-  line-height: 1.9;
-}
-
-.register-card {
-  width: 380px;
-}
-
-.register-card h2 {
-  font-size: 17px;
-  margin: 0 0 16px;
-}
-
-.login-row {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 12px;
-  font-size: 13px;
-  color: #909399;
-}
-
-.login-row a {
-  color: #409eff;
-  text-decoration: none;
-}
-
-@media (max-width: 760px) {
-  .register-page {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 16px;
-  }
-
-  .brand {
-    width: 100%;
-    min-height: 168px;
-  }
-
-  .brand-copy {
-    max-width: 70%;
-    padding: 20px;
-  }
-
-  .brand-copy ul {
-    display: none;
-  }
-
-  .register-card {
-    width: 100%;
-  }
-}
-</style>

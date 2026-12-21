@@ -2,22 +2,14 @@
 import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { experienceApi } from '../../api/experience'
-import articleChronic from '../../assets/illustrations/article-chronic.webp'
-import articleVaccine from '../../assets/illustrations/article-vaccine.webp'
-import articleDiet from '../../assets/illustrations/article-diet.webp'
-import articleExercise from '../../assets/illustrations/article-exercise.webp'
+import { resolveArticleCoverUrl } from '../../utils/articleCover'
 import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const route = useRoute()
 const article = ref(null)
 const loadFailed = ref(false)
 function articleCover(article) {
-  const title = article?.title || ''
-  if (/高血压|糖尿病|慢病|指标/.test(title)) return articleChronic
-  if (/流感|疫苗|发热/.test(title)) return articleVaccine
-  if (/饮食|营养/.test(title)) return articleDiet
-  if (/腰痛|运动|保健/.test(title)) return articleExercise
-  return [articleChronic, articleVaccine, articleDiet, articleExercise][Number(article?.id || 0) % 4]
+  return resolveArticleCoverUrl(article || {})
 }
 async function load() {
   loadFailed.value = false

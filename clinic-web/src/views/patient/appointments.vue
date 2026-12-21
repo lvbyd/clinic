@@ -6,6 +6,7 @@ import TablePage from '../../components/TablePage.vue'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
+import { formatTimeSlot, formatVisitTime } from '../../utils/schedule'
 
 const router = useRouter()
 const tableRef = ref()
@@ -100,6 +101,39 @@ function displayStatus(row) {
 function canCheckin(row) {
   return row.visitStatus === 1 && Boolean(row.validUntil)
     && (row.checkedIn || String(row.workDate || '') <= dateKey(new Date()))
+}
+
+function statusTone(row) {
+  if (row.visitStatus === 9) return 'danger'
+  if (row.paymentPending) return 'warning'
+  if (row.visitStatus === 1 && row.checkedIn) return 'active'
+  if (row.visitStatus === 1) return 'warning'
+  if ([2, 3, 8].includes(row.visitStatus)) return 'active'
+  if (row.visitStatus === 4) return 'done'
+  if ([5, 6].includes(row.visitStatus)) return 'danger'
+  return 'neutral'
+}
+
+function sourceLabel(row) {
+  if (row.source === 7) return '医生复诊安排'
+  return row.source === 2 ? '线上挂号' : '现场挂号'
+}
+
+function hasActionButtons(row) {
+  return Boolean(
+    row.paymentPending
+    || canCheckin(row)
+    || row.canReschedule
+    || (row.visitStatus === 1 && !row.checkedIn)
+    || [2, 4, 6].includes(row.visitStatus)
+    || [4, 6].includes(row.visitStatus)
+    || row.visitStatus === 4
+    || [7, 9].includes(row.visitStatus)
+  )
+}
+
+function formatSlotLabel(timeSlot) {
+  return formatTimeSlot(timeSlot) || '时段待确认'
 }
 
 function validityText(row) {
@@ -267,7 +301,7 @@ onBeforeUnmount(() => {
           <el-tag :type="row.paymentPending ? 'warning' : 'success'" effect="light">
             {{ row.paymentPending ? '复诊待缴费' : '医生复诊安排' }}
           </el-tag>
-          <strong>{{ row.workDate }} {{ row.timeSlot }}</strong>
+          <strong>{{ formatVisitTime(row.workDate, row.timeSlot) }}</strong>
         </div>
         <p>{{ row.deptName }} · {{ row.doctorName }} · 挂号 {{ row.regNo }}</p>
         <p v-if="row.followUpReason" class="follow-up-reason"><b>复诊原因：</b>{{ row.followUpReason }}</p>
@@ -302,95 +336,118 @@ onBeforeUnmount(() => {
     </template>
 
     <template #default="{ rows, loading }">
-      <el-table
-        v-loading="loading"
-        :data="rows"
-        :row-class-name="({ row }) => [7, 9].includes(row.visitStatus) ? 'expired-row' : ''"
-        border
-        stripe
-      >
-        <el-table-column prop="regNo" label="挂号单号" width="180" />
-        <el-table-column label="来源" width="155">
-          <template #default="{ row }">
-            <el-tag v-if="row.source === 7" type="success" effect="light">医生复诊安排</el-tag>
-            <span v-else>{{ row.source === 2 ? '线上挂号' : '现场挂号' }}</span>
-            <small v-if="row.followUpReason" class="follow-reason">原因：{{ row.followUpReason }}</small>
-          </template>
-        </el-table-column>
-        <el-table-column prop="deptName" label="科室" width="100" />
-        <el-table-column prop="doctorName" label="医生" width="100" />
-        <el-table-column label="就诊时间" width="190">
-          <template #default="{ row }">{{ row.workDate }} {{ row.timeSlot }}</template>
-        </el-table-column>
-        <el-table-column label="缴费时限 / 有效期" width="175">
-          <template #default="{ row }">
-            <div class="validity-cell" :class="{ expired: [7, 9].includes(row.visitStatus), deadline: row.paymentPending }">
+      <div v-loading="loading" class="appointment-list">
+        <article
+          v-for="row in rows"
+          :key="row.regId"
+          class="appointment-card"
+          :class="{ 'is-expired': [7, 9].includes(row.visitStatus) }"
+        >
+          <header class="card-head">
+            <div class="card-title-group">
+              <h3>{{ row.deptName || '门诊科室' }} · {{ row.doctorName || '接诊医生' }}</h3>
+              <span class="source-pill" :class="{ 'is-follow': row.source === 7 }">
+                {{ sourceLabel(row) }}
+              </span>
+            </div>
+            <div class="card-status-group">
+              <span v-if="row.noShow" class="no-show-pill">爽约 · 有效期内</span>
+              <span class="status-pill" :class="`tone-${statusTone(row)}`">
+                {{ displayStatus(row) }}
+              </span>
+            </div>
+          </header>
+
+          <div class="card-info-grid">
+            <div class="info-cell">
+              <small>就诊时间</small>
+              <strong class="tabular-nums">{{ formatVisitTime(row.workDate, row.timeSlot) }}</strong>
+            </div>
+            <div
+              class="info-cell"
+              :class="{ expired: [7, 9].includes(row.visitStatus), deadline: row.paymentPending }"
+            >
+              <small>缴费时限 / 有效期</small>
               <strong>{{ validityText(row) }}</strong>
               <template v-if="row.paymentPending">
                 <b class="payment-countdown" :class="{ zero: paymentCountdown(row) === '00:00' }">
                   剩余 {{ paymentCountdown(row) }}
                 </b>
-                <small>请于 {{ deadlineTime(row) }} 前缴费，超时自动释放</small>
+                <span class="cell-note">请于 {{ deadlineTime(row) }} 前缴费，超时自动释放</span>
               </template>
-              <small v-else-if="row.visitStatus === 9">30 分钟内未缴费，号源已释放</small>
-              <small v-else-if="row.remainingDays === 0 && row.visitStatus !== 7">今天到期</small>
-              <small v-else-if="row.remainingDays != null && row.visitStatus !== 7">还剩 {{ row.remainingDays }} 天</small>
+              <span v-else-if="row.visitStatus === 9" class="cell-note">30 分钟内未缴费，号源已释放</span>
+              <span v-else-if="row.remainingDays === 0 && row.visitStatus !== 7" class="cell-note">今天到期</span>
+              <span v-else-if="row.remainingDays != null && row.visitStatus !== 7" class="cell-note">
+                还剩 {{ row.remainingDays }} 天
+              </span>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="挂号费" width="100">
-          <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="STATUS[row.visitStatus]?.type" size="small">
-              {{ displayStatus(row) }}
-            </el-tag>
-            <small v-if="row.noShow" class="no-show-note">爽约 · 有效期内</small>
-          </template>
-        </el-table-column>
-        <el-table-column prop="regTime" label="挂号时间" width="170" />
-        <el-table-column label="操作" width="340" fixed="right">
-          <template #default="{ row }">
-            <el-button v-if="row.paymentPending" type="primary" @click="goPrescriptions">
-              去缴费
-            </el-button>
-            <el-button v-else-if="canCheckin(row)" type="primary" @click="openQueue(row)">
-              {{ row.checkedIn ? '候诊' : '签到 / 候诊' }}
-            </el-button>
-            <span v-else-if="row.visitStatus === 1" class="muted">号源当日起可签到</span>
-            <el-button v-if="row.canReschedule" type="primary" plain @click="openReschedule(row)">
-              重新选择时间
-            </el-button>
-            <el-button v-if="row.visitStatus === 1 && !row.checkedIn" type="danger" plain @click="cancel(row)">
-              退号
-            </el-button>
-            <el-button
-              v-if="[2, 4, 6].includes(row.visitStatus)"
-              type="primary"
-              plain
-              @click="goPrescriptions"
-            >
-              查看处方
-            </el-button>
-            <el-button
-              v-if="[4, 6].includes(row.visitStatus)"
-              type="primary"
-              plain
-              @click="rebook(row)"
-            >
-              再次挂号
-            </el-button>
-            <el-button v-if="row.visitStatus === 4" type="primary" plain @click="openEvaluation(row)">
-              评价
-            </el-button>
-            <el-button v-if="[7, 9].includes(row.visitStatus)" type="primary" @click="rebook(row)">
-              重新挂号
-            </el-button>
-            <span v-if="[2, 5, 6].includes(row.visitStatus)" class="muted">—</span>
-          </template>
-        </el-table-column>
-      </el-table>
+            <div class="info-cell fee-cell">
+              <small>挂号费</small>
+              <strong class="fee-value tabular-nums">¥{{ Number(row.regFee || 0).toFixed(2) }}</strong>
+            </div>
+          </div>
+
+          <p v-if="row.followUpReason" class="card-note">
+            <b>复诊原因：</b>{{ row.followUpReason }}
+          </p>
+
+          <footer class="card-foot">
+            <div class="card-meta">
+              <span class="reg-no" :title="`挂号单号：${row.regNo}`">单号：{{ row.regNo }}</span>
+              <span v-if="row.regTime" class="reg-time tabular-nums">{{ row.regTime }}</span>
+            </div>
+
+            <div class="card-actions">
+              <el-button v-if="row.paymentPending" type="primary" @click="goPrescriptions">
+                去缴费
+              </el-button>
+              <el-button v-else-if="canCheckin(row)" type="primary" @click="openQueue(row)">
+                {{ row.checkedIn ? '候诊' : '签到 / 候诊' }}
+              </el-button>
+              <span v-else-if="row.visitStatus === 1" class="muted-hint">号源当日起可签到</span>
+              <el-button
+                v-if="[7, 9].includes(row.visitStatus)"
+                type="primary"
+                @click="rebook(row)"
+              >
+                重新挂号
+              </el-button>
+
+              <el-button v-if="row.canReschedule" type="primary" plain @click="openReschedule(row)">
+                重新选择时间
+              </el-button>
+              <el-button
+                v-if="[2, 4, 6].includes(row.visitStatus)"
+                type="primary"
+                plain
+                @click="goPrescriptions"
+              >
+                查看处方
+              </el-button>
+              <el-button
+                v-if="[4, 6].includes(row.visitStatus)"
+                type="primary"
+                plain
+                @click="rebook(row)"
+              >
+                再次挂号
+              </el-button>
+              <el-button v-if="row.visitStatus === 4" type="primary" plain @click="openEvaluation(row)">
+                评价
+              </el-button>
+              <el-button
+                v-if="row.visitStatus === 1 && !row.checkedIn"
+                type="danger"
+                plain
+                @click="cancel(row)"
+              >
+                退号
+              </el-button>
+              <span v-if="!hasActionButtons(row) && row.visitStatus !== 1" class="muted-hint">—</span>
+            </div>
+          </footer>
+        </article>
+      </div>
     </template>
     </TablePage>
 
@@ -416,7 +473,7 @@ onBeforeUnmount(() => {
           <span>原挂号 {{ rescheduleRow.regNo }}</span>
         </div>
         <p>
-          原号源 {{ rescheduleRow.workDate }} {{ rescheduleRow.timeSlot }} ·
+          原号源 {{ formatVisitTime(rescheduleRow.workDate, rescheduleRow.timeSlot) }} ·
           {{ rescheduleRow.deptName }} · {{ rescheduleRow.doctorName }}。
           可更换同科室其他医生；改期后按新号源日期重新计算 7 天有效期。
         </p>
@@ -452,7 +509,7 @@ onBeforeUnmount(() => {
               :class="{ selected: selectedScheduleId === slot.id }"
               @click="selectedScheduleId = slot.id"
             >
-              <strong>{{ slot.timeSlot }}</strong>
+              <strong>{{ formatSlotLabel(slot.timeSlot) }}</strong>
               <span>余 {{ slot.remainNum }} 号</span>
             </button>
           </div>
@@ -486,19 +543,252 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.muted {
-  color: #909399;
+.appointment-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px 20px;
 }
-.validity-cell { display: flex; flex-direction: column; gap: 3px; color: #304d70; }
-.validity-cell strong { font-size: 13px; }
-.validity-cell small { color: #66819f; }
-.validity-cell.expired { color: #8a94a2; }
-.validity-cell.deadline { color: #a35a19; }
-.payment-countdown { color: #c2412d; font-size: 15px; font-variant-numeric: tabular-nums; }
+
+.appointment-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+  background: #fff;
+  border: 1px solid var(--line, #dce5f0);
+  border-radius: 14px;
+  box-shadow: 0 3px 14px rgba(35, 73, 126, 0.05);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.appointment-card:hover {
+  border-color: #9ec0ef;
+  box-shadow: 0 8px 22px rgba(27, 91, 186, 0.09);
+  transform: translateY(-1px);
+}
+
+.appointment-card.is-expired {
+  background: #f7f9fc;
+  border-color: #e4ebf3;
+}
+
+.appointment-card.is-expired .card-head h3,
+.appointment-card.is-expired .info-cell strong {
+  color: #6f7c8e;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.card-title-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.card-title-group h3 {
+  margin: 0;
+  color: var(--ink-primary, #1f2d3d);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  color: #4e637a;
+  background: #eef3f9;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.source-pill.is-follow {
+  color: var(--success, #16794f);
+  background: var(--success-soft, #e8f5ee);
+}
+
+.card-status-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.no-show-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  color: var(--warning, #b46914);
+  background: var(--warning-soft, #fff4e5);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tone-done {
+  color: #1d5c9c;
+  background: #e8f2ff;
+}
+
+.tone-warning {
+  color: #a35a19;
+  background: #fff4e5;
+}
+
+.tone-active {
+  color: #165f73;
+  background: #dff4f8;
+}
+
+.tone-danger {
+  color: var(--danger, #b9382c);
+  background: var(--danger-soft, #fdecea);
+}
+
+.tone-neutral {
+  color: #586679;
+  background: #eef2f7;
+}
+
+.card-info-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.45fr) minmax(110px, 0.7fr);
+  gap: 12px 18px;
+  padding: 12px 14px;
+  background: var(--bg-subtle, #f6f9fd);
+  border-radius: 10px;
+}
+
+.info-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.info-cell small {
+  color: var(--ink-muted, #8a99ad);
+  font-size: 12px;
+}
+
+.info-cell strong {
+  color: var(--ink-primary, #1f2d3d);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.info-cell.expired strong {
+  color: #7c8999;
+}
+
+.info-cell.deadline strong {
+  color: #a35a19;
+}
+
+.cell-note {
+  color: #5b6b7f;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.fee-cell {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.fee-value {
+  color: var(--accent-hover, #0b5cad) !important;
+  font-size: 17px !important;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.card-note {
+  margin: 0;
+  padding: 8px 12px;
+  color: #7d4c24;
+  background: #fff8ee;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding-top: 12px;
+  border-top: 1px solid #edf2f8;
+}
+
+.card-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink-muted, #8a99ad);
+  font-size: 12px;
+}
+
+.reg-no {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.reg-time {
+  white-space: nowrap;
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.card-actions :deep(.el-button) {
+  margin-left: 0;
+  min-height: 40px;
+}
+
+.muted-hint {
+  color: #909399;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.payment-countdown { color: #c2412d; font-size: 14px; font-variant-numeric: tabular-nums; }
 .payment-countdown.zero { color: #a52e25; }
-.no-show-note { display: block; margin-top: 4px; color: #a35a19; font-size: 11px; }
-.patient-appointments :deep(.expired-row) { color: #8a94a2; background: #f3f5f8 !important; }
-.patient-appointments :deep(.expired-row .cell) { opacity: .72; }
 .reschedule-context { margin-bottom: 16px; padding: 14px 16px; color: #36536f; background: #f0f6fd; border: 1px solid #cfe0f4; border-radius: 12px; }
 .reschedule-context > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .reschedule-context p { margin: 8px 0 5px; line-height: 1.65; }
@@ -529,5 +819,17 @@ onBeforeUnmount(() => {
 .queue-stats span { display:flex; flex-direction:column; color:#64807b; }
 .queue-stats b { color:#173d38; font-size:22px; }
 .poll-tip { color:#82928f; text-align:center; font-size:12px; }
-@media(max-width:640px){.queue-card>strong{font-size:52px}.queue-stats{gap:18px}}
+@media(max-width:767px){
+  .appointment-list { padding: 12px 14px; gap: 12px; }
+  .appointment-card { padding: 14px; }
+  .card-info-grid { grid-template-columns: 1fr; gap: 10px; }
+  .fee-cell { align-items: flex-start; text-align: left; }
+  .card-foot { flex-direction: column; align-items: stretch; gap: 10px; }
+  .card-meta { flex-wrap: wrap; gap: 4px 10px; }
+  .reg-no { max-width: 100%; }
+  .card-actions { width: 100%; margin-left: 0; justify-content: flex-end; }
+  .card-actions :deep(.el-button) { min-height: 44px; }
+  .queue-card>strong{font-size:52px}
+  .queue-stats{gap:18px}
+}
 </style>

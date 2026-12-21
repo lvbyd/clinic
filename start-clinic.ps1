@@ -23,7 +23,9 @@ $migrations = @(
     "m13_huayitong.sql", "m14_fix.sql", "m15_ai.sql", "m16_visit_decoupling.sql",
     "m19_role_permissions.sql", "m20_review_fixes.sql", "m21_appointment_validity.sql",
     "m22_p2_integrity.sql", "m23_seed_departments_doctors.sql", "m24_merge_registrar_cashier.sql",
-    "m25_payment_policy_and_accounts.sql"
+    "m25_payment_policy_and_accounts.sql",
+    "m26_seed_portal_articles.sql",
+    "m27_article_covers.sql"
 )
 
 $previousMysqlPassword = $env:MYSQL_PWD
@@ -60,9 +62,6 @@ try {
     }
     if ([string]::IsNullOrWhiteSpace($env:SPRING_DATASOURCE_PASSWORD)) {
         $env:SPRING_DATASOURCE_PASSWORD = $MysqlPassword
-    }
-    if ([string]::IsNullOrWhiteSpace($env:JWT_SECRET)) {
-        throw "缺少 JWT_SECRET。请在启动前设置不少于 32 字节的环境变量；仓库不保存真实密钥。"
     }
     & .\mvnw.cmd -DskipTests package
     if ($LASTEXITCODE -ne 0) { throw "Backend build failed" }

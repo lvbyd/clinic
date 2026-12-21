@@ -27,11 +27,44 @@ function routeAllowed(store, path) {
   return !rule || rule.permissions.some(permission => store.hasPerm(permission))
 }
 
+function safeRedirect(value) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+    ? value
+    : null
+}
+
 router.beforeEach(async (to) => {
   const store = useUserStore()
 
+  if (to.meta?.publicPortal) {
+    if (!store.token) {
+      return true
+    }
+    try {
+      if (!store.user) {
+        await store.fetchMe()
+        registerMenuRoutes(store.menus)
+      }
+    } catch {
+      store.reset()
+    }
+    return true
+  }
+
   if (to.path === '/login') {
-    return store.token ? { path: store.homePath } : true
+    if (!store.token) {
+      return true
+    }
+    try {
+      if (!store.user) {
+        await store.fetchMe()
+        registerMenuRoutes(store.menus)
+      }
+      return { path: safeRedirect(to.query.redirect) || store.homePath, replace: true }
+    } catch {
+      store.reset()
+      return true
+    }
   }
 
   if (to.path === '/register') {

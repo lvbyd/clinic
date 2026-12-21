@@ -47,6 +47,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/public/hospital",
+                                "/api/public/departments",
+                                "/api/public/doctors",
+                                "/api/public/articles",
+                                "/api/public/articles/*").permitAll()
                         .requestMatchers("/api/auth/login", "/api/auth/register",
                                 "/api/auth/patient/reset-password",
                                 "/api/ai/health", "/error").permitAll()

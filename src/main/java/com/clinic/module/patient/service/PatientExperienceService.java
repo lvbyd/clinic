@@ -1266,7 +1266,7 @@ public class PatientExperienceService {
     // ---------- 科普文章 ----------
     public List<Map<String, Object>> articles() {
         return jdbc.queryForList("""
-                SELECT id,title,summary,category,publish_time publishTime
+                SELECT id,title,summary,category,cover,publish_time publishTime
                 FROM hospital_announcement WHERE publish_status=2 AND deleted=0 AND category='科普'
                   AND (expire_time IS NULL OR expire_time>NOW())
                 ORDER BY publish_time DESC,id DESC
@@ -1275,7 +1275,7 @@ public class PatientExperienceService {
 
     public Map<String, Object> article(Long id) {
         return one("""
-                SELECT id,title,summary,category,content,publish_time publishTime
+                SELECT id,title,summary,category,content,cover,publish_time publishTime
                 FROM hospital_announcement WHERE id=? AND publish_status=2 AND deleted=0
                 """, id);
     }

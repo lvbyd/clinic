@@ -27,6 +27,8 @@ public class HospitalAnnouncement {
 
     private String content;
 
+    private String cover;
+
     private Integer isTop;
 
     private Integer publishStatus;

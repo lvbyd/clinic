@@ -9,6 +9,7 @@ public record AnnouncementVO(
         String category,
         String summary,
         String content,
+        String cover,
         Integer isTop,
         Integer publishStatus,
         LocalDateTime publishTime,

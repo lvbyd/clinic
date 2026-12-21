@@ -4,11 +4,9 @@ import { useRouter } from 'vue-router'
 import { hospitalApi } from '../../api/hospital'
 import consultationPhoto from '../../assets/illustrations/hospital.webp'
 import medicalTeamPhoto from '../../assets/illustrations/medical-team.webp'
-import articleChronic from '../../assets/illustrations/article-chronic.webp'
-import articleVaccine from '../../assets/illustrations/article-vaccine.webp'
-import articleDiet from '../../assets/illustrations/article-diet.webp'
-import articleExercise from '../../assets/illustrations/article-exercise.webp'
 import AppEmptyState from '../../components/AppEmptyState.vue'
+import ArticlePreviewDialog from '../../components/ArticlePreviewDialog.vue'
+import { assignArticleCovers } from '../../utils/articleCover'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import paymentIcon from '../../assets/images/patient/payment.svg'
@@ -20,6 +18,7 @@ const portal = ref({ info: null, announcements: [] })
 const selectedNotice = ref(null)
 const noticeVisible = ref(false)
 const activeCategory = ref('全部')
+const announcementList = computed(() => assignArticleCovers(portal.value.announcements || []))
 
 const features = computed(() => {
   const value = portal.value.info?.features || ''
@@ -30,23 +29,23 @@ const features = computed(() => {
 })
 
 const categories = computed(() => {
-  const values = portal.value.announcements
+  const values = announcementList.value
     .map((notice) => notice.category)
     .filter(Boolean)
   return ['全部', ...new Set(values)]
 })
 
 const filteredAnnouncements = computed(() => {
-  if (activeCategory.value === '全部') {
-    return portal.value.announcements
-  }
-  return portal.value.announcements.filter(
-    (notice) => notice.category === activeCategory.value
-  )
+  const source = activeCategory.value === '全部'
+    ? portal.value.announcements || []
+    : (portal.value.announcements || []).filter(
+        (notice) => notice.category === activeCategory.value
+      )
+  return assignArticleCovers(source)
 })
 
 const featuredNotice = computed(() => {
-  const announcements = portal.value.announcements || []
+  const announcements = announcementList.value
   return announcements.find((notice) => notice.isTop === 1) || announcements[0] || null
 })
 
@@ -66,7 +65,7 @@ const remainingNotices = computed(() => {
     return []
   }
   if (activeCategory.value === '全部') {
-    return portal.value.announcements.filter((notice) => notice.id !== first.id)
+    return announcementList.value.filter((notice) => notice.id !== first.id)
   }
   return filteredAnnouncements.value.filter((notice) => notice.id !== first.id)
 })
@@ -133,15 +132,6 @@ function formatDate(value) {
 function formatMonthDay(value) {
   const date = formatDate(value)
   return date === '—' ? date : date.slice(5)
-}
-
-function articleCover(item) {
-  const title = item?.title || ''
-  if (/高血压|糖尿病|慢病|指标/.test(title)) return articleChronic
-  if (/流感|疫苗|发热/.test(title)) return articleVaccine
-  if (/饮食|营养/.test(title)) return articleDiet
-  if (/腰痛|运动|保健/.test(title)) return articleExercise
-  return [articleChronic, articleVaccine, articleDiet, articleExercise][Number(item?.id || 0) % 4]
 }
 
 onMounted(load)
@@ -324,6 +314,9 @@ onMounted(load)
               <small>{{ formatDate(featuredNotice.publishTime).slice(0, 4) }}</small>
             </span>
             <span class="featured-copy">
+              <span class="featured-cover">
+                <img :src="featuredNotice.coverUrl" :alt="`${featuredNotice.title}封面`" loading="lazy" decoding="async" />
+              </span>
               <strong>{{ featuredNotice.title }}</strong>
               <small>{{ featuredNotice.summary || featuredNotice.content }}</small>
             </span>
@@ -343,8 +336,8 @@ onMounted(load)
                 <small>{{ formatDate(notice.publishTime).slice(0, 4) }}</small>
               </span>
               <span class="notice-copy">
-                <span v-if="notice.category === '科普'" class="notice-cover">
-                  <img :src="articleCover(notice)" :alt="`${notice.title}封面`" loading="lazy" decoding="async" />
+                <span class="notice-cover">
+                  <img :src="notice.coverUrl" :alt="`${notice.title}封面`" loading="lazy" decoding="async" />
                 </span>
                 <span class="notice-meta">
                   <el-tag v-if="notice.isTop === 1" type="danger" size="small">置顶</el-tag>
@@ -399,26 +392,7 @@ onMounted(load)
       </section>
     </template>
 
-    <el-dialog
-      v-model="noticeVisible"
-      title="医院公告"
-      width="min(680px, calc(100vw - 28px))"
-      append-to-body
-    >
-      <article v-if="selectedNotice" class="notice-detail">
-        <div class="detail-meta">
-          <el-tag v-if="selectedNotice.isTop === 1" type="danger" size="small">置顶公告</el-tag>
-          <el-tag type="info" size="small">{{ selectedNotice.category }}</el-tag>
-          <span>{{ selectedNotice.publishTime }}</span>
-        </div>
-        <h2>{{ selectedNotice.title }}</h2>
-        <p v-if="selectedNotice.summary" class="detail-summary">{{ selectedNotice.summary }}</p>
-        <div class="detail-content">{{ selectedNotice.content }}</div>
-      </article>
-      <template #footer>
-        <el-button type="primary" @click="noticeVisible = false">我知道了</el-button>
-      </template>
-    </el-dialog>
+    <ArticlePreviewDialog v-model="noticeVisible" :article="selectedNotice" />
   </div>
 </template>
 
@@ -1004,6 +978,23 @@ onMounted(load)
   gap: 8px;
 }
 
+.featured-cover {
+  display: block;
+  width: min(190px, 100%);
+  margin-bottom: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 9px;
+  aspect-ratio: 16 / 9;
+}
+
+.featured-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .featured-copy strong {
   color: #fff;
   font-family: var(--patient-font-display);
@@ -1057,7 +1048,7 @@ onMounted(load)
   transform: translateY(-2px);
 }
 
-.notice-cover { display:block;height:112px;margin-bottom:11px;overflow:hidden;background:#e8f1ff;border-radius:9px }
+.notice-cover { display:block;width:100%;margin-bottom:11px;overflow:hidden;background:#e8f1ff;border-radius:9px;aspect-ratio:16/9 }
 .notice-cover img { display:block;width:100%;height:100%;object-fit:cover }
 
 .notice-date {
@@ -1174,40 +1165,6 @@ onMounted(load)
 
 .guide-card :deep(.el-button) {
   margin-top: 15px;
-}
-
-.detail-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #909399;
-  font-size: 12px;
-}
-
-.notice-detail h2 {
-  margin: 18px 0 10px;
-  color: var(--patient-ink);
-  font-family: var(--patient-font-display);
-  font-size: 24px;
-  line-height: 1.45;
-}
-
-.detail-summary {
-  margin: 0 0 18px;
-  padding: 12px 14px;
-  color: #52606d;
-  background: var(--patient-teal-wash);
-  border: 1px solid #c8ded7;
-  border-radius: 10px;
-  line-height: 1.7;
-}
-
-.detail-content {
-  min-height: 120px;
-  color: #4b5563;
-  font-size: 15px;
-  line-height: 2;
-  white-space: pre-wrap;
 }
 
 @media (max-width: 1020px) {
