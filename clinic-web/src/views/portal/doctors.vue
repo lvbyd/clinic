@@ -31,8 +31,9 @@ const filteredDoctors = computed(() => {
       return true
     }
     const nameMatch = String(doctor.name || '').toLowerCase().includes(q)
+    const empNoMatch = String(doctor.empNo || '').toLowerCase().includes(q)
     const specMatch = String(doctor.specialty || '').toLowerCase().includes(q)
-    return nameMatch || specMatch
+    return nameMatch || empNoMatch || specMatch
   })
 })
 
@@ -103,8 +104,8 @@ onMounted(async () => {
             v-model="keyword"
             clearable
             size="large"
-            placeholder="搜索医生姓名或擅长领域"
-            aria-label="搜索医生姓名或专长"
+            placeholder="搜索医生姓名、工号或擅长领域"
+            aria-label="搜索医生姓名、工号或专长"
             class="search-input"
           />
           <span class="result-count">当前匹配 {{ filteredDoctors.length }} 名医生</span>
@@ -152,7 +153,7 @@ onMounted(async () => {
                 <span class="doctor-title-pill">{{ doctor.title || '医师' }}</span>
               </div>
             </div>
-            <div class="doctor-dept">{{ doctor.deptName }}</div>
+            <div class="doctor-dept">{{ doctor.empNo }} · {{ doctor.deptName }}</div>
             <p class="doctor-specialty">{{ doctor.specialty || '常见病诊疗与慢病健康管理' }}</p>
             <span class="book-link">预选挂号 →</span>
           </button>

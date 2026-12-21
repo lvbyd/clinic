@@ -76,3 +76,54 @@ export function isSlotExpired(dateKey, timeSlot, now = new Date()) {
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
   return endMinutes <= nowMinutes
 }
+
+export const ALL_DAY_SLOTS = Array.from({ length: 24 }, (_, hour) =>
+  `${String(hour).padStart(2, '0')}:00-${String(hour + 1).padStart(2, '0')}:00`)
+
+const SLOT_GROUPS = [
+  { key: 'night', label: '夜间 00:00–06:00', from: 0, to: 6 },
+  { key: 'morning', label: '上午 06:00–12:00', from: 6, to: 12 },
+  { key: 'afternoon', label: '下午 12:00–18:00', from: 12, to: 18 },
+  { key: 'evening', label: '晚间 18:00–24:00', from: 18, to: 24 }
+]
+
+function slotStartHour(timeSlot) {
+  const match = String(timeSlot || '').match(/^\s*(\d{1,2}):(\d{2})\s*[-~–]/)
+  if (!match) return null
+  const hour = Number(match[1])
+  return Number.isNaN(hour) ? null : hour
+}
+
+/**
+ * 按夜间/上午/下午/晚间把号源时段分组，避免 24 个时段挤成一长条。
+ * 非标准历史时段归入「其他时段」，不丢弃。
+ */
+export function groupSlots(slots) {
+  const buckets = SLOT_GROUPS.map(group => ({ ...group, slots: [] }))
+  const others = []
+  ;(slots || []).forEach(slot => {
+    const hour = slotStartHour(slot?.timeSlot)
+    const target = hour === null ? null : buckets.find(group => hour >= group.from && hour < group.to)
+    if (target) {
+      target.slots.push(slot)
+    } else {
+      others.push(slot)
+    }
+  })
+  const groups = buckets.filter(group => group.slots.length)
+  if (others.length) {
+    groups.push({ key: 'other', label: '其他时段', from: null, to: null, slots: others })
+  }
+  return groups
+}
+
+export function isSlotCurrent(dateKey, timeSlot, now = new Date()) {
+  if (!dateKey || !timeSlot) return false
+  if (dateKey !== localDateKey(now)) return false
+  const match = String(timeSlot).match(/^\s*(\d{1,2}):(\d{2})\s*[-~]\s*(\d{1,2}):(\d{2})/)
+  if (!match) return false
+  const startMinutes = Number(match[1]) * 60 + Number(match[2])
+  const endMinutes = Number(match[3]) * 60 + Number(match[4])
+  const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  return startMinutes <= nowMinutes && nowMinutes < endMinutes
+}

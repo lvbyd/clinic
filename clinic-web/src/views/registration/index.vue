@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { registrationApi } from '../../api/registration'
 import { useUserStore } from '../../store/user'
-import { disablePastDate, formatVisitTime, isSlotExpired } from '../../utils/schedule'
+import { disablePastDate, formatVisitTime, groupSlots, isSlotCurrent, isSlotExpired } from '../../utils/schedule'
 
 const route = useRoute()
 const date = ref(typeof route.query.date === 'string' && route.query.date ? route.query.date : today())
@@ -319,18 +319,24 @@ onMounted(async () => {
               <el-tag size="small" type="info">{{ doctor.title || '医师' }}</el-tag>
               <span class="muted">擅长：{{ doctor.specialty || '普通门诊' }}</span>
             </div>
-            <div class="slots">
-              <el-button
-                v-for="s in doctor.slots"
-                :key="s.id"
-                size="small"
-                :type="isPicked(s) ? 'primary' : 'default'"
-                :plain="isPicked(s)"
-                :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
-                @click="chooseSlot(doctor, s)"
-              >
-                {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
-              </el-button>
+            <div class="slot-groups">
+              <div v-for="group in groupSlots(doctor.slots)" :key="group.key" class="slot-group">
+                <div class="slot-group-label">{{ group.label }}</div>
+                <div class="slots">
+                  <el-button
+                    v-for="s in group.slots"
+                    :key="s.id"
+                    size="small"
+                    :type="isPicked(s) ? 'primary' : 'default'"
+                    :plain="isPicked(s)"
+                    :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
+                    :class="{ 'slot-current': isSlotCurrent(date, s.timeSlot) }"
+                    @click="chooseSlot(doctor, s)"
+                  >
+                    {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
+                  </el-button>
+                </div>
+              </div>
             </div>
           </div>
           <el-empty
@@ -637,8 +643,24 @@ onMounted(async () => {
   gap: 8px;
 }
 
+.slot-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slot-group-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
 .slots .el-button {
   margin-left: 0;
+}
+
+.slots .slot-current {
+  border-color: #8eb8b1;
 }
 
 .confirm-block {

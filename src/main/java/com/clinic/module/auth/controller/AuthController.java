@@ -1,6 +1,7 @@
 package com.clinic.module.auth.controller;
 
 import com.clinic.common.Result;
+import com.clinic.module.auth.dto.ChangePasswordDTO;
 import com.clinic.module.auth.dto.LoginDTO;
 import com.clinic.module.auth.dto.LoginVO;
 import com.clinic.module.auth.dto.RegisterDTO;
@@ -12,6 +13,7 @@ import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,5 +47,12 @@ public class AuthController {
     @GetMapping("/me")
     public Result<UserVO> me(@AuthenticationPrincipal LoginUser loginUser) {
         return Result.ok(authService.current(loginUser.getId()));
+    }
+
+    @PutMapping("/password")
+    public Result<Void> changeOwnPassword(@Valid @RequestBody ChangePasswordDTO dto,
+                                          @AuthenticationPrincipal LoginUser loginUser) {
+        authService.changeOwnPassword(loginUser.getId(), dto);
+        return Result.ok();
     }
 }

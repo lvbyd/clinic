@@ -34,7 +34,7 @@ class DemoSeedExpansionIntegrationTest {
         assertEquals(41, count("SELECT COUNT(*) FROM employee WHERE emp_type=1 AND deleted=0"));
         assertEquals(29, count("""
                 SELECT COUNT(*) FROM employee
-                WHERE emp_type=1 AND deleted=0 AND emp_no BETWEEN 'D013' AND 'D041'
+                WHERE emp_type=1 AND deleted=0 AND create_by='m23'
                 """));
         assertEquals(0, count("""
                 SELECT COUNT(*) FROM (
@@ -54,15 +54,16 @@ class DemoSeedExpansionIntegrationTest {
     }
 
     @Test
-    void numberedDoctorAccountsAreContinuousBoundAndOldDocNamesAreGone() {
+    void numberedDoctorAccountsAreContinuousBoundAndOldNamesAreGone() {
         Set<String> usernames = jdbc.queryForList("""
                 SELECT username FROM sys_user WHERE deleted=0 AND username REGEXP '^doctor[0-9]+$'
                 """, String.class).stream().collect(Collectors.toSet());
-        Set<String> expected = java.util.stream.IntStream.rangeClosed(1, 22)
+        Set<String> expected = java.util.stream.IntStream.rangeClosed(1, 41)
                 .mapToObj(number -> "doctor" + number).collect(Collectors.toSet());
         assertEquals(expected, usernames);
+        assertEquals(0, count("SELECT COUNT(*) FROM sys_user WHERE username='doctor'"));
         assertEquals(0, count("SELECT COUNT(*) FROM sys_user WHERE username REGEXP '^doc[0-9][0-9]$'"));
-        assertEquals(22, count("""
+        assertEquals(41, count("""
                 SELECT COUNT(*) FROM sys_user u JOIN sys_role r ON r.id=u.role_id
                 WHERE u.deleted=0 AND u.username REGEXP '^doctor[0-9]+$' AND r.role_code='doctor'
                 """));
@@ -71,22 +72,32 @@ class DemoSeedExpansionIntegrationTest {
                 JOIN employee e ON e.dept_id=d.id AND e.emp_type=1 AND e.deleted=0
                 JOIN sys_user u ON u.id=e.user_id AND u.deleted=0
                 WHERE d.deleted=0 AND d.can_reg=1
-                  AND (u.username='doctor' OR u.username REGEXP '^doctor[0-9]+$')
+                  AND u.username REGEXP '^doctor[0-9]+$'
                 """));
         assertEquals("D004", jdbc.queryForObject("""
                 SELECT e.emp_no FROM employee e JOIN sys_user u ON u.id=e.user_id WHERE u.username='doctor4'
                 """, String.class));
-        assertEquals("D012", jdbc.queryForObject("""
-                SELECT e.emp_no FROM employee e JOIN sys_user u ON u.id=e.user_id WHERE u.username='doctor12'
+        assertEquals("D001", jdbc.queryForObject("""
+                SELECT e.emp_no FROM employee e JOIN sys_user u ON u.id=e.user_id WHERE u.username='doctor1'
                 """, String.class));
-        assertEquals("D022", jdbc.queryForObject("""
-                SELECT e.emp_no FROM employee e JOIN sys_user u ON u.id=e.user_id WHERE u.username='doctor13'
+        assertEquals("D041", jdbc.queryForObject("""
+                SELECT e.emp_no FROM employee e JOIN sys_user u ON u.id=e.user_id WHERE u.username='doctor41'
                 """, String.class));
-        assertEquals(22, count("""
+        assertEquals(41, count("""
+                SELECT COUNT(*) FROM employee e JOIN sys_user u ON u.id=e.user_id
+                WHERE e.emp_type=1 AND e.status=1 AND e.deleted=0 AND u.deleted=0
+                  AND u.username REGEXP '^doctor[0-9]+$'
+                  AND e.emp_no=CONCAT('D',LPAD(CAST(SUBSTRING(u.username,7) AS UNSIGNED),3,'0'))
+                """));
+        assertEquals(40, count("""
                 SELECT COUNT(*) FROM sys_user WHERE username REGEXP '^doctor[0-9]+$'
                   AND password='$2a$10$4l6AP/icorq1hAJepnecleA7EKafKDA9tGzGdhiQ427xjAogAmyYC'
                 """));
-        assertEquals(22, count("""
+        assertEquals("$2a$10$Nj2X9q/CU.K0t74ImC0sS..9recSxK.blTIyiPnTEhzkqtcHNOjty",
+                jdbc.queryForObject("""
+                        SELECT password FROM sys_user WHERE username='doctor4'
+                        """, String.class));
+        assertEquals(41, count("""
                 SELECT COUNT(*) FROM sys_user u JOIN employee e ON e.user_id=u.id AND e.emp_type=1
                 WHERE u.username REGEXP '^doctor[0-9]+$'
                 """));
@@ -130,7 +141,8 @@ class DemoSeedExpansionIntegrationTest {
     @Test
     void phonePatientUsernamesAndNumberedDoctorsCanLoginWithDefaultPassword() {
         assertEquals("doctor", authService.login(new LoginDTO("doctor1", "123456")).user().roleCode());
-        assertEquals("doctor", authService.login(new LoginDTO("doctor22", "123456")).user().roleCode());
+        assertEquals("doctor", authService.login(new LoginDTO("doctor4", "123456")).user().roleCode());
+        assertEquals("doctor", authService.login(new LoginDTO("doctor41", "123456")).user().roleCode());
         for (int index = 1; index <= 10; index++) {
             String username = "139000000" + String.format("%02d", index);
             assertEquals("patient", authService.login(new LoginDTO(username, "123456")).user().roleCode(),
@@ -142,12 +154,13 @@ class DemoSeedExpansionIntegrationTest {
     @Test
     void newDoctorsHaveFourteenFutureDaysAndOnlyThreePatientsHaveHistory() {
         scheduleService.renewFutureSchedules();
+        scheduleService.renewFutureSchedules();
         assertEquals(14, count("""
                 SELECT MIN(days) FROM (
                   SELECT COUNT(DISTINCT s.work_date) days
                   FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
                     AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
-                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                  WHERE e.create_by='m23' AND e.emp_type=1 AND e.deleted=0
                   GROUP BY e.id
                 ) x
                 """));
@@ -156,26 +169,36 @@ class DemoSeedExpansionIntegrationTest {
                   SELECT COUNT(DISTINCT s.work_date) days
                   FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
                     AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
-                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                  WHERE e.create_by='m23' AND e.emp_type=1 AND e.deleted=0
                   GROUP BY e.id
                 ) x
                 """));
-        assertEquals(1, count("""
+        assertEquals(24, count("""
                 SELECT MIN(slot_count) FROM (
                   SELECT COUNT(*) slot_count
                   FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
-                    AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
-                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                    AND s.work_date BETWEEN DATE_ADD(CURDATE(),INTERVAL 1 DAY)
+                                        AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
+                  WHERE e.create_by='m23' AND e.emp_type=1 AND e.deleted=0
                   GROUP BY e.id,s.work_date
                 ) x
                 """));
-        assertEquals(1, count("""
+        assertEquals(24, count("""
                 SELECT MAX(slot_count) FROM (
                   SELECT COUNT(*) slot_count
                   FROM employee e JOIN schedule s ON s.doctor_id=e.id AND s.deleted=0
-                    AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
-                  WHERE e.emp_no BETWEEN 'D013' AND 'D041' AND e.emp_type=1 AND e.deleted=0
+                    AND s.work_date BETWEEN DATE_ADD(CURDATE(),INTERVAL 1 DAY)
+                                        AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
+                  WHERE e.create_by='m23' AND e.emp_type=1 AND e.deleted=0
                   GROUP BY e.id,s.work_date
+                ) x
+                """));
+        assertEquals(0, count("""
+                SELECT COUNT(*) FROM (
+                  SELECT s.doctor_id,s.work_date,s.time_slot,COUNT(*) c
+                  FROM schedule s WHERE s.deleted=0
+                    AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(),INTERVAL 13 DAY)
+                  GROUP BY s.doctor_id,s.work_date,s.time_slot HAVING c>1
                 ) x
                 """));
         assertEquals(3, count("""

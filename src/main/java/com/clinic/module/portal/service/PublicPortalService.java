@@ -16,7 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 公开门户只读查询。这里显式挑选可公开的列，禁止复用带手机号、工号、账号 ID
+ * 公开门户只读查询。这里显式挑选可公开的列，禁止复用带手机号、账号 ID
  * 或患者信息的后台 DTO。
  */
 @Service
@@ -51,7 +51,7 @@ public class PublicPortalService {
 
     public List<PublicDoctorVO> doctors() {
         return jdbc.query("""
-                SELECT e.id,e.name,e.title,e.dept_id,d.dept_name,e.specialty
+                SELECT e.id,e.emp_no,e.name,e.title,e.dept_id,d.dept_name,e.specialty
                 FROM employee e
                 JOIN department d ON d.id=e.dept_id AND d.deleted=0
                   AND d.status=1 AND d.can_reg=1
@@ -60,6 +60,7 @@ public class PublicPortalService {
                   FIELD(e.title,'主任医师','副主任医师','主治医师','住院医师'),e.id
                 """, (rs, rowNum) -> new PublicDoctorVO(
                 rs.getLong("id"),
+                rs.getString("emp_no"),
                 rs.getString("name"),
                 rs.getString("title"),
                 rs.getLong("dept_id"),

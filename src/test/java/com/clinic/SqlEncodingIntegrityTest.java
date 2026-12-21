@@ -26,8 +26,9 @@ class SqlEncodingIntegrityTest {
                     .toList();
         }
 
-        assertTrue(migrations.size() >= 26, "SQL 迁移文件数量异常");
+        assertTrue(migrations.size() >= 27, "SQL 迁移文件数量异常");
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m28_mojibake_fix.sql")));
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m29_doctor_accounts.sql")));
 
         String leadChars = "ãäåæçèé";
         for (Path migration : migrations) {
@@ -43,6 +44,10 @@ class SqlEncodingIntegrityTest {
         assertTrue(m28.contains("CONVERT(CAST(CONVERT("));
         assertTrue(m28.contains("M28_REVERSIBLE_PREVIEW"));
         assertTrue(m28.contains("M28_REVERSIBLE_REMAINING"));
+        String m29 = decodeStrictUtf8(Path.of("sql", "m29_doctor_accounts.sql"));
+        assertTrue(m29.contains("M29_DOCTOR_ACCOUNT_SUMMARY"));
+        assertTrue(m29.contains("'doctor', '医生'"));
+        assertTrue(m29.contains("ROW_NUMBER() OVER"));
     }
 
     private String decodeStrictUtf8(Path path) throws CharacterCodingException {

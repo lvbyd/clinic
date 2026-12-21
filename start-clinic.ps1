@@ -26,7 +26,8 @@ $migrations = @(
     "m25_payment_policy_and_accounts.sql",
     "m26_seed_portal_articles.sql",
     "m27_article_covers.sql",
-    "m28_mojibake_fix.sql"
+    "m28_mojibake_fix.sql",
+    "m29_doctor_accounts.sql"
 )
 
 $previousMysqlPassword = $env:MYSQL_PWD

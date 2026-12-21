@@ -6,13 +6,27 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
 import com.clinic.module.audit.service.AuditLogService;
+import com.clinic.module.basic.entity.Department;
+import com.clinic.module.basic.entity.Employee;
+import com.clinic.module.basic.entity.Patient;
+import com.clinic.module.basic.mapper.DepartmentMapper;
+import com.clinic.module.basic.mapper.EmployeeMapper;
+import com.clinic.module.basic.mapper.PatientMapper;
+import com.clinic.module.clinic.support.VisitStatuses;
+import com.clinic.module.registration.entity.Registration;
+import com.clinic.module.registration.mapper.RegistrationMapper;
+import com.clinic.module.system.dto.CreateUserDTO;
+import com.clinic.module.system.dto.CreateUserVO;
+import com.clinic.module.system.dto.EmployeeOptionVO;
+import com.clinic.module.system.dto.SaveRolePermissionsDTO;
+import com.clinic.module.system.dto.SystemPermissionVO;
 import com.clinic.module.system.dto.SystemRoleVO;
 import com.clinic.module.system.dto.SystemUserVO;
 import com.clinic.module.system.dto.UpdateUserPasswordDTO;
-import com.clinic.module.system.dto.UpdateUserStatusDTO;
-import com.clinic.module.system.dto.SystemPermissionVO;
-import com.clinic.module.system.dto.SaveRolePermissionsDTO;
 import com.clinic.module.system.dto.UpdateUserRoleDTO;
+import com.clinic.module.system.dto.UpdateUserStatusDTO;
+import com.clinic.module.system.dto.UserDisableCheckVO;
+import com.clinic.module.system.dto.UsernameSuggestionVO;
 import com.clinic.module.system.entity.SysPermission;
 import com.clinic.module.system.entity.SysRole;
 import com.clinic.module.system.entity.SysRolePermission;
@@ -22,6 +36,7 @@ import com.clinic.module.system.mapper.SysRoleMapper;
 import com.clinic.module.system.mapper.SysRolePermissionMapper;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.PermissionService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,13 +51,25 @@ import java.util.stream.Collectors;
 
 @Service
 public class SystemManageService {
-    /**
-     * 这些角色具备临床、收费或药品发放能力，不能通过通用“用户角色”入口授予。
-     * 新员工岗位应由受控初始化流程配置，避免管理员把自己或普通账号提权成经办角色。
-     */
+
     private static final Set<String> PROTECTED_ASSIGNABLE_ROLES =
             Set.of(PermissionService.ROLE_DOCTOR, PermissionService.ROLE_CASHIER,
                     PermissionService.ROLE_PHARMACIST, PermissionService.ROLE_EXAMINER);
+
+    private static final Map<String, Integer> ROLE_EMPLOYEE_TYPE = Map.of(
+            PermissionService.ROLE_DOCTOR, 1,
+            PermissionService.ROLE_PHARMACIST, 2,
+            PermissionService.ROLE_CASHIER, 3,
+            PermissionService.ROLE_EXAMINER, 4);
+
+    private static final Map<Integer, String> EMPLOYEE_TYPE_LABEL = Map.of(
+            1, "医生", 2, "药师", 3, "挂号收费员", 4, "检验检查医生");
+
+    private static final Set<String> CREATABLE_ROLES = Set.of(
+            PermissionService.ROLE_ADMIN, PermissionService.ROLE_DOCTOR, PermissionService.ROLE_PHARMACIST,
+            PermissionService.ROLE_CASHIER, PermissionService.ROLE_EXAMINER);
+
+    private static final String DEFAULT_INITIAL_PASSWORD = "123456";
 
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
@@ -51,11 +78,20 @@ public class SystemManageService {
     private final AuditLogService auditLogService;
     private final SysPermissionMapper permissionMapper;
     private final SysRolePermissionMapper rolePermissionMapper;
+    private final EmployeeMapper employeeMapper;
+    private final DepartmentMapper departmentMapper;
+    private final RegistrationMapper registrationMapper;
+    private final PatientMapper patientMapper;
+
+    @Value("${clinic.security.force-password-change:true}")
+    private boolean forcePasswordChange;
 
     public SystemManageService(SysUserMapper userMapper, SysRoleMapper roleMapper,
                                PasswordEncoder passwordEncoder, PermissionService permissionService,
                                AuditLogService auditLogService, SysPermissionMapper permissionMapper,
-                               SysRolePermissionMapper rolePermissionMapper) {
+                               SysRolePermissionMapper rolePermissionMapper, EmployeeMapper employeeMapper,
+                               DepartmentMapper departmentMapper, RegistrationMapper registrationMapper,
+                               PatientMapper patientMapper) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.passwordEncoder = passwordEncoder;
@@ -63,6 +99,10 @@ public class SystemManageService {
         this.auditLogService = auditLogService;
         this.permissionMapper = permissionMapper;
         this.rolePermissionMapper = rolePermissionMapper;
+        this.employeeMapper = employeeMapper;
+        this.departmentMapper = departmentMapper;
+        this.registrationMapper = registrationMapper;
+        this.patientMapper = patientMapper;
     }
 
     public IPage<SystemUserVO> userPage(long page, long size, String keyword, Long roleId, Integer status) {
@@ -84,9 +124,14 @@ public class SystemManageService {
         IPage<SysUser> userPage = userMapper.selectPage(new Page<>(page, size), wrapper);
         Map<Long, SysRole> roleMap = roleMapper.selectList(Wrappers.emptyWrapper()).stream()
                 .collect(Collectors.toMap(SysRole::getId, Function.identity()));
+        Map<Long, Employee> employeeMap = employeesByUserId(userPage.getRecords().stream()
+                .map(SysUser::getId).filter(Objects::nonNull).toList());
+        Map<Long, String> deptNameMap = departmentNames(employeeMap.values().stream()
+                .map(Employee::getDeptId).filter(Objects::nonNull).distinct().toList());
 
         return userPage.convert(u -> {
             SysRole role = roleMap.get(u.getRoleId());
+            Employee employee = employeeMap.get(u.getId());
             return new SystemUserVO(
                     u.getId(),
                     u.getUsername(),
@@ -96,6 +141,11 @@ public class SystemManageService {
                     role == null ? "" : role.getRoleCode(),
                     role == null ? "-" : role.getRoleName(),
                     u.getStatus(),
+                    u.getMustChangePassword(),
+                    employee == null ? null : employee.getId(),
+                    employee == null ? null : employee.getName(),
+                    employee == null ? null : deptNameMap.get(employee.getDeptId()),
+                    employee == null ? null : employee.getTitle(),
                     u.getCreateTime(),
                     u.getUpdateTime()
             );
@@ -213,15 +263,204 @@ public class SystemManageService {
                 "角色：" + target.getRoleName());
     }
 
+    @Transactional(noRollbackFor = BizException.class)
+    public CreateUserVO createUser(CreateUserDTO dto, Long operatorId) {
+        SysRole role = roleMapper.selectById(dto.roleId());
+        if (role == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "角色不存在");
+        }
+        String roleCode = role.getRoleCode();
+        if (PermissionService.ROLE_PATIENT.equals(roleCode)) {
+            throw reject("USER_CREATE_BLOCKED", null, dto.username(), operatorId,
+                    "【建号拦截】患者账号不走系统管理入口",
+                    "患者账号请通过自助注册或窗口建档创建");
+        }
+        if (!CREATABLE_ROLES.contains(roleCode)) {
+            throw reject("USER_CREATE_BLOCKED", null, dto.username(), operatorId,
+                    "【建号拦截】角色不支持在此创建账号：" + role.getRoleName(),
+                    "该角色不支持在系统管理中创建账号");
+        }
+
+        String username = dto.username().trim();
+        if (userMapper.countByUsernameIncludingDeleted(username) > 0) {
+            throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                    "【建号拦截】登录账号已被占用：" + username,
+                    "登录账号 " + username + " 已被占用（含已删除账号），请更换");
+        }
+
+        String phone = dto.phone().trim();
+        if (userMapper.countByPhoneIncludingDeleted(phone) > 0) {
+            throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                    "【建号拦截】手机号已被占用：" + phone,
+                    "手机号 " + phone + " 已被其他账号使用，请更换");
+        }
+
+        String rawPassword = StringUtils.hasText(dto.password()) ? dto.password() : DEFAULT_INITIAL_PASSWORD;
+        if (rawPassword.length() < 6 || rawPassword.length() > 20) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "初始密码长度需为 6~20 位");
+        }
+        if (!isStrongPassword(rawPassword) && !forcePasswordChange) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "初始密码需至少 8 位且同时包含字母和数字；演示豁免关闭时不允许弱口令");
+        }
+
+        Integer requiredEmpType = ROLE_EMPLOYEE_TYPE.get(roleCode);
+        Employee employee = null;
+        if (requiredEmpType != null) {
+            if (dto.employeeId() == null) {
+                throw new BizException(ErrorCode.PARAM_ERROR,
+                        role.getRoleName() + "账号必须绑定职工档案");
+            }
+            employee = employeeMapper.selectById(dto.employeeId());
+            if (employee == null) {
+                throw new BizException(ErrorCode.NOT_FOUND, "职工不存在");
+            }
+            if (employee.getUserId() != null) {
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】职工已绑定其他账号：" + employee.getName(),
+                        "职工 " + employee.getName() + " 已绑定其他账号，不能重复绑定");
+            }
+            if (employee.getStatus() == null || employee.getStatus() != 1) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "只能绑定在职职工：" + employee.getName());
+            }
+            if (!Objects.equals(employee.getEmpType(), requiredEmpType)) {
+                String expected = EMPLOYEE_TYPE_LABEL.getOrDefault(requiredEmpType, "对应岗位");
+                String actual = EMPLOYEE_TYPE_LABEL.getOrDefault(employee.getEmpType(), "其他岗位");
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】角色与职工类型不匹配：" + role.getRoleName() + " / " + actual,
+                        role.getRoleName() + "角色只能绑定" + expected + "职工，当前职工为" + actual);
+            }
+            if (StringUtils.hasText(dto.realName()) && !employee.getName().equals(dto.realName().trim())) {
+                throw new BizException(ErrorCode.BIZ_ERROR,
+                        "姓名需与职工档案一致，应为：" + employee.getName());
+            }
+        } else if (dto.employeeId() != null) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "管理员账号不能绑定职工档案");
+        }
+
+        String realName = employee != null ? employee.getName() : trimToNull(dto.realName());
+        if (!StringUtils.hasText(realName)) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "请输入姓名");
+        }
+
+        boolean mustChange = forcePasswordChange;
+        SysUser user = new SysUser();
+        user.setUsername(username);
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        user.setRealName(realName);
+        user.setPhone(phone);
+        user.setRoleId(role.getId());
+        user.setStatus(1);
+        user.setMustChangePassword(mustChange ? 1 : 0);
+        user.setCreateBy("system:" + operatorId);
+        user.setDeleted(0);
+        userMapper.insert(user);
+
+        if (employee != null) {
+            employee.setUserId(user.getId());
+            employeeMapper.updateById(employee);
+            auditLogService.record("SYSTEM", "USER_EMPLOYEE_BIND", "EMPLOYEE", employee.getId(),
+                    employee.getEmpNo(), operatorId,
+                    "账号 " + username + " 绑定职工 " + employee.getName() + "（" + employee.getEmpNo() + "）",
+                    "user_id=空", "user_id=" + user.getId() + "；角色=" + role.getRoleName());
+        }
+
+        auditLogService.record("SYSTEM", "USER_CREATE", "SYS_USER", user.getId(), username, operatorId,
+                "管理员创建账号：" + username + "（" + realName + "），角色：" + role.getRoleName(),
+                "无",
+                "角色=" + role.getRoleName() + "；手机号=" + phone
+                        + "；绑定职工=" + (employee == null ? "无" : employee.getName())
+                        + "；首次登录强制改密=" + (mustChange ? "是" : "否"));
+
+        String loginHint = PermissionService.ROLE_DOCTOR.equals(roleCode)
+                ? "可使用编号账号 " + username + " 或姓名「" + realName + "」登录"
+                : "可使用账号 " + username + " 登录";
+        return new CreateUserVO(user.getId(), username, realName, phone, role.getId(), roleCode,
+                role.getRoleName(), employee == null ? null : employee.getId(),
+                employee == null ? null : employee.getName(),
+                employee == null ? null : departmentName(employee.getDeptId()),
+                mustChange, loginHint);
+    }
+
+    public List<EmployeeOptionVO> employeeOptions(String roleCode) {
+        Integer empType = ROLE_EMPLOYEE_TYPE.get(roleCode);
+        if (empType == null) {
+            return List.of();
+        }
+        List<Employee> employees = employeeMapper.selectList(Wrappers.<Employee>lambdaQuery()
+                .eq(Employee::getEmpType, empType)
+                .eq(Employee::getStatus, 1)
+                .isNull(Employee::getUserId)
+                .orderByAsc(Employee::getEmpNo));
+        Map<Long, String> deptNameMap = departmentNames(employees.stream()
+                .map(Employee::getDeptId).filter(Objects::nonNull).distinct().toList());
+        return employees.stream()
+                .map(e -> new EmployeeOptionVO(e.getId(), e.getEmpNo(), e.getName(),
+                        deptNameMap.get(e.getDeptId()), e.getTitle(), e.getEmpType(), e.getPhone()))
+                .toList();
+    }
+
+    public UsernameSuggestionVO suggestUsername(String roleCode) {
+        if (!CREATABLE_ROLES.contains(roleCode)) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该角色不支持在系统管理中创建账号");
+        }
+        int max = 0;
+        for (String username : userMapper.selectUsernamesByPrefixIncludingDeleted(roleCode)) {
+            String suffix = username.substring(roleCode.length());
+            if (suffix.isEmpty()) {
+                max = Math.max(max, 1);
+            } else if (suffix.chars().allMatch(Character::isDigit)) {
+                max = Math.max(max, Integer.parseInt(suffix));
+            }
+        }
+        return new UsernameSuggestionVO(roleCode + (max + 1));
+    }
+
+    public UserDisableCheckVO disableCheck(Long userId) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
+        }
+        SysRole role = roleMapper.selectById(user.getRoleId());
+        boolean doctor = role != null && PermissionService.ROLE_DOCTOR.equals(role.getRoleCode());
+        if (!doctor) {
+            return new UserDisableCheckVO(false, 0, List.of());
+        }
+        Employee employee = employeeMapper.selectOne(Wrappers.<Employee>lambdaQuery()
+                .eq(Employee::getUserId, userId).last("LIMIT 1"));
+        if (employee == null) {
+            return new UserDisableCheckVO(true, 0, List.of());
+        }
+        var wrapper = Wrappers.<Registration>lambdaQuery()
+                .eq(Registration::getDoctorId, employee.getId())
+                .eq(Registration::getVisitStatus, VisitStatuses.WAITING);
+        long count = registrationMapper.selectCount(wrapper);
+        List<Registration> registrations = registrationMapper.selectList(Wrappers.<Registration>lambdaQuery()
+                .eq(Registration::getDoctorId, employee.getId())
+                .eq(Registration::getVisitStatus, VisitStatuses.WAITING)
+                .orderByAsc(Registration::getRegTime)
+                .last("LIMIT 10"));
+        Map<Long, String> patientNames = patientNames(registrations.stream()
+                .map(Registration::getPatientId).filter(Objects::nonNull).distinct().toList());
+        List<UserDisableCheckVO.PendingRegistrationVO> items = registrations.stream()
+                .map(r -> new UserDisableCheckVO.PendingRegistrationVO(r.getId(), r.getRegNo(),
+                        patientNames.get(r.getPatientId()), r.getRegTime()))
+                .toList();
+        return new UserDisableCheckVO(true, count, items);
+    }
+
     @Transactional
     public void updatePassword(Long userId, UpdateUserPasswordDTO dto, Long operatorId) {
         SysUser user = userMapper.selectById(userId);
         if (user == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
         }
-        user.setPassword(passwordEncoder.encode(dto.newPassword()));
-        userMapper.updateById(user);
+        SysRole role = roleMapper.selectById(user.getRoleId());
+        String roleName = role == null ? "-" : role.getRoleName();
         boolean resettingAnotherAccount = !Objects.equals(user.getId(), operatorId);
+        user.setPassword(passwordEncoder.encode(dto.newPassword()));
+        user.setMustChangePassword(resettingAnotherAccount && forcePasswordChange ? 1 : 0);
+        userMapper.updateById(user);
         auditLogService.record(
                 "SYSTEM",
                 resettingAnotherAccount ? "USER_PASSWORD_RESET" : "USER_PASSWORD_UPDATE",
@@ -230,10 +469,10 @@ public class SystemManageService {
                 user.getUsername(),
                 operatorId,
                 resettingAnotherAccount
-                        ? "【高风险】管理员重置他人密码：" + user.getUsername() + "（" + safeName(user) + "）"
-                        : "用户修改当前账号密码：" + user.getUsername(),
+                        ? "【高风险】管理员重置他人密码：" + user.getUsername() + "（" + safeName(user) + "），角色：" + roleName
+                        : "用户修改当前账号密码：" + user.getUsername() + "，角色：" + roleName,
                 "密码哈希已设置",
-                resettingAnotherAccount ? "密码哈希已由管理员重置" : "密码哈希已更新"
+                resettingAnotherAccount ? "密码哈希已由管理员重置；下次登录需修改密码" : "密码哈希已更新"
         );
     }
 
@@ -281,6 +520,61 @@ public class SystemManageService {
                 "状态=" + beforeLabel,
                 "状态=" + afterLabel
         );
+    }
+
+    private Map<Long, Employee> employeesByUserId(List<Long> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return employeeMapper.selectList(Wrappers.<Employee>lambdaQuery()
+                        .in(Employee::getUserId, userIds))
+                .stream()
+                .filter(e -> e.getUserId() != null)
+                .collect(Collectors.toMap(Employee::getUserId, Function.identity(), (a, b) -> a));
+    }
+
+    private Map<Long, String> departmentNames(List<Long> deptIds) {
+        if (deptIds.isEmpty()) {
+            return Map.of();
+        }
+        return departmentMapper.selectBatchIds(deptIds).stream()
+                .collect(Collectors.toMap(Department::getId, Department::getDeptName, (a, b) -> a));
+    }
+
+    private Map<Long, String> patientNames(List<Long> patientIds) {
+        if (patientIds.isEmpty()) {
+            return Map.of();
+        }
+        return patientMapper.selectBatchIds(patientIds).stream()
+                .collect(Collectors.toMap(Patient::getId, Patient::getName, (a, b) -> a));
+    }
+
+    private String departmentName(Long deptId) {
+        if (deptId == null) {
+            return null;
+        }
+        Department department = departmentMapper.selectById(deptId);
+        return department == null ? null : department.getDeptName();
+    }
+
+    private BizException reject(String actionCode, Long bizId, String bizNo, Long operatorId,
+                                String summary, String message) {
+        auditLogService.record("SYSTEM", actionCode, "SYS_USER", bizId, bizNo, operatorId,
+                summary, "-", message);
+        return new BizException(ErrorCode.BIZ_ERROR, message);
+    }
+
+    private boolean isStrongPassword(String password) {
+        boolean hasLetter = password.chars().anyMatch(Character::isLetter);
+        boolean hasDigit = password.chars().anyMatch(Character::isDigit);
+        return password.length() >= 8 && hasLetter && hasDigit;
+    }
+
+    private String trimToNull(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        return value.trim();
     }
 
     private String safeName(SysUser user) {

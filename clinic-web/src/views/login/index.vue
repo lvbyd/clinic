@@ -149,12 +149,12 @@ async function submitReset() {
       label-position="top"
       @keyup.enter="submit"
     >
-      <el-form-item label="用户名" prop="username">
+      <el-form-item label="账号或医生姓名" prop="username">
         <el-input
           v-model="form.username"
           size="large"
           autocomplete="username"
-          placeholder="请输入用户名或手机号"
+          placeholder="请输入编号账号、医生姓名或手机号"
         />
       </el-form-item>
       <el-form-item label="密码" prop="password">
@@ -202,7 +202,7 @@ async function submitReset() {
           </button>
         </div>
         <p>
-          医护：admin / doctor / pharmacist / cashier，密码均为 123456<br />
+          医生：doctor1–doctor41；管理：admin；其他岗位：pharmacist / cashier，密码均为 123456<br />
           患者：13900000001 / 123456
         </p>
       </details>

@@ -23,6 +23,7 @@ import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
 import com.clinic.module.schedule.service.ScheduleService;
+import com.clinic.module.schedule.support.ScheduleSlots;
 import com.clinic.security.LoginUser;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,6 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -241,21 +241,9 @@ public class FollowUpService {
     }
 
     private boolean isExpired(Schedule schedule, LocalDateTime now) {
-        if (schedule.getWorkDate() == null || schedule.getWorkDate().isBefore(now.toLocalDate())) {
+        if (schedule.getWorkDate() == null) {
             return true;
         }
-        if (schedule.getWorkDate().isAfter(now.toLocalDate())) {
-            return false;
-        }
-        String slot = schedule.getTimeSlot();
-        if (!StringUtils.hasText(slot)) {
-            return false;
-        }
-        String end = slot.contains("-") ? slot.substring(slot.indexOf('-') + 1) : slot;
-        try {
-            return !LocalTime.parse(end.trim()).isAfter(now.toLocalTime());
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        return ScheduleSlots.ended(schedule.getTimeSlot(), schedule.getWorkDate(), now);
     }
 }

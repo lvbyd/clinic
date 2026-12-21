@@ -3,6 +3,7 @@ package com.clinic.module.auth.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.auth.dto.ChangePasswordDTO;
 import com.clinic.module.auth.dto.LoginDTO;
 import com.clinic.module.auth.dto.LoginVO;
 import com.clinic.module.auth.dto.RegisterDTO;
@@ -22,6 +23,8 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+
+import java.util.List;
 
 @Service
 public class AuthServiceImpl implements AuthService {
@@ -49,9 +52,17 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginVO login(LoginDTO dto) {
+        String loginName = dto.username().trim();
         SysUser user = userMapper.selectOne(
-                Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, dto.username()));
+                Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, loginName));
+        if (user == null) {
+            user = resolveDoctorByRealName(loginName);
+        }
         if (user == null || !passwordEncoder.matches(dto.password(), user.getPassword())) {
+            if (user == null && (loginName.equals("doctor") || loginName.matches("doctor\\d+"))) {
+                throw new BizException(ErrorCode.LOGIN_FAILED,
+                        "账号 " + loginName + " 不存在，请使用当前 doctorN 编号账号登录");
+            }
             throw new BizException(ErrorCode.LOGIN_FAILED);
         }
         if (user.getStatus() == null || user.getStatus() != 1) {
@@ -61,6 +72,37 @@ public class AuthServiceImpl implements AuthService {
         String roleCode = role == null ? "" : role.getRoleCode();
         String token = jwtUtils.createToken(user.getId(), user.getUsername(), roleCode);
         return new LoginVO(token, toUserVO(user, role));
+    }
+
+    /**
+     * 除编号账号外，医生可使用真实姓名登录；非医生姓名和重名情况都明确拒绝。
+     */
+    private SysUser resolveDoctorByRealName(String realName) {
+        SysRole doctorRole = roleMapper.selectOne(Wrappers.<SysRole>lambdaQuery()
+                .eq(SysRole::getRoleCode, "doctor").last("LIMIT 1"));
+        if (doctorRole == null) {
+            return null;
+        }
+        List<SysUser> doctors = userMapper.selectList(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRealName, realName)
+                .eq(SysUser::getRoleId, doctorRole.getId())
+                .eq(SysUser::getStatus, 1)
+                .last("LIMIT 2"));
+        if (doctors.size() > 1) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "存在多名同名医生，请使用 doctorN 编号账号登录");
+        }
+        if (doctors.size() == 1) {
+            return doctors.get(0);
+        }
+        long nonDoctorMatches = userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRealName, realName)
+                .eq(SysUser::getStatus, 1));
+        if (nonDoctorMatches > 0) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "仅医生账号支持姓名登录，请使用用户名或手机号登录");
+        }
+        return null;
     }
 
     @Override
@@ -142,6 +184,35 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
+    @Transactional
+    public void changeOwnPassword(Long userId, ChangePasswordDTO dto) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
+        if (!passwordEncoder.matches(dto.oldPassword(), user.getPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "当前密码不正确");
+        }
+        if (passwordEncoder.matches(dto.newPassword(), user.getPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "新密码不能与当前密码相同");
+        }
+        boolean forced = user.getMustChangePassword() != null && user.getMustChangePassword() == 1;
+        if (forced && !isStrongPassword(dto.newPassword())) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "首次登录修改初始密码时，新密码需至少 8 位且同时包含字母和数字");
+        }
+        SysRole role = roleMapper.selectById(user.getRoleId());
+        user.setPassword(passwordEncoder.encode(dto.newPassword()));
+        user.setMustChangePassword(0);
+        userMapper.updateById(user);
+        auditLogService.record("SYSTEM", forced ? "USER_INITIAL_PASSWORD_CHANGE" : "USER_PASSWORD_CHANGE",
+                "SYS_USER", user.getId(), user.getUsername(), user.getId(),
+                (forced ? "账号首次登录修改初始密码：" : "用户修改当前账号密码：") + user.getUsername()
+                        + "，角色：" + (role == null ? "-" : role.getRoleName()),
+                "密码哈希已设置", "密码哈希已更新；强制改密已解除");
+    }
+
+    @Override
     public UserVO current(Long userId) {
         SysUser user = userMapper.selectById(userId);
         if (user == null) {
@@ -159,6 +230,13 @@ public class AuthServiceImpl implements AuthService {
         String roleName = role == null ? "" : role.getRoleName();
         return new UserVO(user.getId(), user.getUsername(), user.getRealName(),
                 roleCode, roleName, permissionService.menusOf(roleCode),
-                permissionService.permissionCodesOf(roleCode));
+                permissionService.permissionCodesOf(roleCode),
+                user.getMustChangePassword() != null && user.getMustChangePassword() == 1);
+    }
+
+    private boolean isStrongPassword(String password) {
+        boolean hasLetter = password.chars().anyMatch(Character::isLetter);
+        boolean hasDigit = password.chars().anyMatch(Character::isDigit);
+        return password.length() >= 8 && hasLetter && hasDigit;
     }
 }

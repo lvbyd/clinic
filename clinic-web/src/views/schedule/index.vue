@@ -5,7 +5,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import TablePage from '../../components/TablePage.vue'
 import { scheduleApi } from '../../api/schedule'
 import { departmentApi } from '../../api/basic'
-import { formatTimeSlot, formatVisitTime } from '../../utils/schedule'
+import { ALL_DAY_SLOTS, formatTimeSlot, formatVisitTime, groupSlots } from '../../utils/schedule'
 
 const route = useRoute()
 const tightMode = route.query.tight === '1'
@@ -19,10 +19,8 @@ const batchVisible = ref(false)
 const editingId = ref(null)
 const futureSevenDaysMissing = ref(false)
 
-const TIME_SLOTS = [
-  '08:00-09:00', '09:00-10:00', '10:00-11:00',
-  '14:00-15:00', '15:00-16:00', '16:00-17:00'
-]
+const TIME_SLOTS = ALL_DAY_SLOTS
+const SLOT_GROUPS = groupSlots(ALL_DAY_SLOTS.map(slot => ({ timeSlot: slot })))
 
 const STATUS = {
   1: { text: '可挂号', type: 'success' },
@@ -30,11 +28,11 @@ const STATUS = {
   3: { text: '已停诊', type: 'info' }
 }
 
-const form = reactive({ doctorId: null, workDate: '', timeSlot: '08:00-09:00', totalNum: 10, regFee: 10 })
+const form = reactive({ doctorId: null, workDate: '', timeSlot: '09:00-10:00', totalNum: 10, regFee: 10 })
 const batchForm = reactive({
   doctorId: null,
   range: [],
-  timeSlots: ['08:00-09:00', '09:00-10:00'],
+  timeSlots: [...TIME_SLOTS],
   totalNum: 10,
   regFee: 10
 })
@@ -90,7 +88,7 @@ async function checkFutureSevenDays() {
 
 function openCreate() {
   editingId.value = null
-  Object.assign(form, { doctorId: null, workDate: today(), timeSlot: '08:00-09:00', totalNum: 10, regFee: 10 })
+  Object.assign(form, { doctorId: null, workDate: today(), timeSlot: '09:00-10:00', totalNum: 10, regFee: 10 })
   dialogVisible.value = true
 }
 
@@ -128,7 +126,7 @@ function openBatch() {
   Object.assign(batchForm, {
     doctorId: null,
     range: [today(), today()],
-    timeSlots: ['08:00-09:00', '09:00-10:00'],
+    timeSlots: [...TIME_SLOTS],
     totalNum: 10,
     regFee: 10
   })
@@ -349,7 +347,12 @@ async function remove(row) {
       </el-form-item>
       <el-form-item label="时段">
         <el-checkbox-group v-model="batchForm.timeSlots">
-          <el-checkbox v-for="slot in TIME_SLOTS" :key="slot" :value="slot">{{ formatTimeSlot(slot) }}</el-checkbox>
+          <div v-for="group in SLOT_GROUPS" :key="group.key" class="slot-batch-group">
+            <div class="slot-batch-label">{{ group.label }}</div>
+            <el-checkbox v-for="slot in group.slots" :key="slot.timeSlot" :value="slot.timeSlot">
+              {{ formatTimeSlot(slot.timeSlot) }}
+            </el-checkbox>
+          </div>
         </el-checkbox-group>
       </el-form-item>
       <el-form-item label="每时段号数">
@@ -405,6 +408,17 @@ async function remove(row) {
 
 .tip {
   margin-left: 10px;
+  font-size: 12px;
+  color: #909399;
+}
+
+.slot-batch-group {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.slot-batch-label {
+  margin-bottom: 4px;
   font-size: 12px;
   color: #909399;
 }

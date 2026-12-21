@@ -43,9 +43,9 @@ docker compose ps
 
 首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28`
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28` → `m29` → `m30_admin_user_provisioning` → `m30_schedule_allday`
 
-其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`28` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+其中 `m17`、`m18` 在当前仓库不存在；两个 `m30` 脚本相互独立，按 `m30_admin_user_provisioning` → `m30_schedule_allday` 顺序执行即可。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`31` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
 
 中文导入链路固定为 UTF-8：`deploy/mysql/utf8mb4.cnf` 为容器内 `mysql` 客户端设置 `utf8mb4`，Compose 为 `mysqld` 设置 `utf8mb4`、`utf8mb4_general_ci` 并关闭客户端字符集协商；后端 JDBC 使用 `characterEncoding=UTF-8&connectionCollation=utf8mb4_general_ci`；`sql/*.sql` 均以无 BOM 的 UTF-8 保存。空库初始化时官方 MySQL entrypoint 会按 UTF-8 依次导入这些文件。
 
@@ -97,7 +97,7 @@ docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroo
 
 #### 5.0 数据修复与文章封面升级（必须先迁移再启动新后端）
 
-`m27_article_covers.sql` 为 `hospital_announcement` 增加 `cover` 列，`m28_mojibake_fix.sql` 修复历史双重编码中文。新后端会直接读取 `cover` 列；如果数据库只执行到 m26，门户文章接口会因缺少该列返回 500。已部署服务器必须先在旧后端停止状态下按 `m26 → m27 → m28` 执行迁移，再重建并启动容器：
+`m27_article_covers.sql` 为 `hospital_announcement` 增加 `cover` 列，`m28_mojibake_fix.sql` 修复历史双重编码中文，`m29_doctor_accounts.sql` 为全部临床医生补齐连续编号账号。新后端会直接读取 `cover` 列；如果数据库只执行到 m26，门户文章接口会因缺少该列返回 500。已部署服务器必须先在旧后端停止状态下按 `m26 → m27 → m28 → m29` 执行迁移，再重建并启动容器：
 
 ```bash
 cd /path/to/clinic
@@ -105,6 +105,7 @@ docker compose stop backend web
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m26_seed_portal_articles.sql
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m27_article_covers.sql
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m28_mojibake_fix.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m29_doctor_accounts.sql
 docker compose stop mysql
 docker compose build web
 docker compose build backend
@@ -202,13 +203,12 @@ java -jar target\clinic-1.0.0.jar
 | 角色 | 账号 |
 |---|---|
 | 管理员 | `admin` |
-| 医生 | `doctor` |
+| 医生 | `doctor1` 至 `doctor41` |
 | 药师 | `pharmacist` |
 | 挂号收费员（收费与挂号合并） | `cashier` |
 | 第二挂号收费员（退费复核） | `cashier2` |
 | 检验检查医生 | `examiner` |
 | 原患者主演示账号 | `13900000001` |
-| 编号医生账号 | `doctor1` 至 `doctor22` |
 | 扩充患者账号 | `13900000002` 至 `13900000010`（用户名即登录手机号） |
 
 现场挂号、退号、待签到和收费/退费已经合并到 `cashier`。独立 `registrar` 角色与演示账号已下线，不再提供第二个挂号员登录入口；历史挂号员用户会保留密码并迁移为挂号收费员。
@@ -217,42 +217,62 @@ java -jar target\clinic-1.0.0.jar
 
 同一收费单要求四眼退费：原收费操作人不能审核自己的收费单，由另一名挂号收费员（演示可用 `cashier2`）办理。
 
-主演示账号 `doctor` 保留并绑定 D001 王建国。原 `doc04`–`doc12` 已原号改为 `doctor4`–`doctor12`，绑定和密码不变；m12 也改为直接生成 `doctorN`，因此重复启动不会重新产生旧账号。扩展示意账号密码均为 `123456`，数据库只保存复用的 BCrypt 哈希。
+`m29_doctor_accounts.sql` 已将全部 41 名在职临床医生统一编号为 `doctor1`–`doctor41`，工号同步重排为同号的 `D001`–`D041`，无编号的 `doctor` 用户名不再保留。原 `doctor` 账号绑定王建国，现登录名为 `doctor4`、工号 `D004`；改名和重排工号均不改 `sys_user.id`、密码、绑定关系或历史审计引用。新增账号默认密码为 `123456`，数据库只保存复用的 BCrypt 哈希。
 
-| 账号 | 姓名 | 工号 | 科室 | 职称 |
+医生可使用编号账号登录，也可使用唯一医生姓名登录；存在同名医生时系统会提示改用编号账号，非医生姓名不能作为登录账号。
+
+| 登录名 | 工号 | 医生姓名 | 科室 | 职称 |
 |---|---|---|---|---|
-| `doctor` | 王建国 | D001 | 内科 | 主任医师 |
-| `doctor1` | 孙丽 | D003 | 儿科 | 主治医师 |
-| `doctor2` | 郑海峰 | D018 | 心血管内科 | 主任医师 |
-| `doctor3` | 何静怡 | D020 | 呼吸内科 | 副主任医师 |
-| `doctor4` | 林晓峰 | D004 | 全科医疗科 | 副主任医师 |
-| `doctor5` | 周宁 | D005 | 全科医疗科 | 主治医师 |
-| `doctor6` | 陈雪 | D006 | 全科医疗科 | 住院医师 |
-| `doctor7` | 吴强 | D007 | 内科 | 主任医师 |
-| `doctor8` | 许静 | D008 | 妇科 | 副主任医师 |
-| `doctor9` | 沈安 | D009 | 中医科 | 主任医师 |
-| `doctor10` | 顾明 | D010 | 口腔科 | 主治医师 |
-| `doctor11` | 陆青 | D011 | 康复科 | 主治医师 |
-| `doctor12` | 高远 | D012 | 外科 | 住院医师 |
-| `doctor13` | 赵志远 | D022 | 消化内科 | 主任医师 |
-| `doctor14` | 顾晓岚 | D024 | 内分泌科 | 副主任医师 |
-| `doctor15` | 陆明远 | D026 | 神经内科 | 主任医师 |
-| `doctor16` | 程建国 | D028 | 骨科 | 主任医师 |
-| `doctor17` | 沈雅琴 | D030 | 皮肤科 | 副主任医师 |
-| `doctor18` | 蒋文静 | D032 | 眼科 | 副主任医师 |
-| `doctor19` | 邱志刚 | D034 | 耳鼻喉科 | 主任医师 |
-| `doctor20` | 彭涛 | D036 | 泌尿外科 | 副主任医师 |
-| `doctor21` | 唐晓宁 | D038 | 心理科 | 副主任医师 |
-| `doctor22` | 林蕙 | D040 | 预防保健科 | 主任医师 |
+| `doctor1` | `D001` | 林晓峰 | 全科医疗科 | 副主任医师 |
+| `doctor2` | `D002` | 周宁 | 全科医疗科 | 主治医师 |
+| `doctor3` | `D003` | 陈雪 | 全科医疗科 | 住院医师 |
+| `doctor4` | `D004` | 王建国 | 内科 | 主任医师 |
+| `doctor5` | `D005` | 吴强 | 内科 | 主任医师 |
+| `doctor6` | `D006` | 赵敏 | 外科 | 副主任医师 |
+| `doctor7` | `D007` | 高远 | 外科 | 住院医师 |
+| `doctor8` | `D008` | 何志明 | 儿科 | 副主任医师 |
+| `doctor9` | `D009` | 孙丽 | 儿科 | 主治医师 |
+| `doctor10` | `D010` | 许静 | 妇科 | 副主任医师 |
+| `doctor11` | `D011` | 罗文涛 | 妇科 | 主治医师 |
+| `doctor12` | `D012` | 沈安 | 中医科 | 主任医师 |
+| `doctor13` | `D013` | 苏婉清 | 中医科 | 主治医师 |
+| `doctor14` | `D014` | 莫雅静 | 口腔科 | 副主任医师 |
+| `doctor15` | `D015` | 顾明 | 口腔科 | 主治医师 |
+| `doctor16` | `D016` | 陆青 | 康复科 | 主治医师 |
+| `doctor17` | `D017` | 程远 | 康复科 | 主治医师 |
+| `doctor18` | `D018` | 郑海峰 | 心血管内科 | 主任医师 |
+| `doctor19` | `D019` | 宋佳宁 | 心血管内科 | 主治医师 |
+| `doctor20` | `D020` | 何静怡 | 呼吸内科 | 副主任医师 |
+| `doctor21` | `D021` | 韩博 | 呼吸内科 | 住院医师 |
+| `doctor22` | `D022` | 赵志远 | 消化内科 | 主任医师 |
+| `doctor23` | `D023` | 罗欣 | 消化内科 | 主治医师 |
+| `doctor24` | `D024` | 顾晓岚 | 内分泌科 | 副主任医师 |
+| `doctor25` | `D025` | 邵明哲 | 内分泌科 | 主治医师 |
+| `doctor26` | `D026` | 陆明远 | 神经内科 | 主任医师 |
+| `doctor27` | `D027` | 唐雨晴 | 神经内科 | 主治医师 |
+| `doctor28` | `D028` | 程建国 | 骨科 | 主任医师 |
+| `doctor29` | `D029` | 梁思雨 | 骨科 | 住院医师 |
+| `doctor30` | `D030` | 沈雅琴 | 皮肤科 | 副主任医师 |
+| `doctor31` | `D031` | 温子健 | 皮肤科 | 主治医师 |
+| `doctor32` | `D032` | 蒋文静 | 眼科 | 副主任医师 |
+| `doctor33` | `D033` | 方启明 | 眼科 | 主治医师 |
+| `doctor34` | `D034` | 邱志刚 | 耳鼻喉科 | 主任医师 |
+| `doctor35` | `D035` | 梁舒雅 | 耳鼻喉科 | 主治医师 |
+| `doctor36` | `D036` | 彭涛 | 泌尿外科 | 副主任医师 |
+| `doctor37` | `D037` | 罗雪 | 泌尿外科 | 住院医师 |
+| `doctor38` | `D038` | 唐晓宁 | 心理科 | 副主任医师 |
+| `doctor39` | `D039` | 冯嘉树 | 心理科 | 主治医师 |
+| `doctor40` | `D040` | 林蕙 | 预防保健科 | 主任医师 |
+| `doctor41` | `D041` | 邓凯文 | 预防保健科 | 主治医师 |
 
-编号说明：既有 `doc04`–`doc12` 按用户要求保留数字 4–12，所以全表不能在不改旧号的前提下按科室重新连续排序。新账号按临床科室 `sort_no`、科室内职称从高到低选取代表医生，并占用当时最小可用号码，因此新账号顺序为 `doctor1`–`doctor3`、`doctor13`–`doctor22`；最终编号账号连续为 `doctor1`–`doctor22`。每个临床科室至少有 1 个可登录编号或主医生账号。
+编号规则：按 `department.sort_no`、职称从高到低（主任医师、副主任医师、主治医师、住院医师）、`employee.id` 顺序一一对应。`m29` 会对无账号医生补建账号，并按最终编号同步重排登录名与工号；`doctorN` 固定对应 `DNNN`，重复执行不改已有密码或绑定。
 
 扩充患者账号最终为 `13900000001`–`13900000010`：原 `13900000001` 保留原账号和数据；`13900000002` 张桂兰、`13900000003` 周建华、`13900000004` 王晓梅、`13900000005` 李志强、`13900000006` 陈雨桐、`13900000007` 赵婉清（儿童家长）、`13900000008` 林可欣、`13900000009` 黄国平、`13900000010` 刘秀英。迁移会把旧 `patientN` 登录名改为对应手机号并保留绑定档案、过敏史和历史数据；系统不再有 `patientN` 用户名。`13900000002`、`13900000003`、`13900000009` 预置历史完成就诊、归档病历和已出报告，其余 6 个新增账号无业务数据。
 
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`。
+- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`、`sql/m29_doctor_accounts.sql`、`sql/m30_admin_user_provisioning.sql`、`sql/m30_schedule_allday.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
 - `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
 - `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊、健康档案和适老服务所需数据。
@@ -268,12 +288,15 @@ java -jar target\clinic-1.0.0.jar
 - `m26_seed_portal_articles.sql` 必须晚于 m25，可重复执行：写入“就医服务 / 门诊公告 / 便民服务”三类九条服务动态原文，发布时间在最近 30 天内错开，唯一置顶为“门诊时间说明”。
 - `m27_article_covers.sql` 必须晚于 m26，可重复执行：为 `hospital_announcement` 增加 `cover` 字段，按标题/主题回填九条专属封面、原有公告及科普封面，不新增文章；其他没有封面的存量文章按分类默认图池与文章 ID 轮换补全。
 - `m28_mojibake_fix.sql` 必须晚于 m27，可重复执行：先输出所有可逆双重编码行的修复前后预览，再只在“UTF-8 双重编码特征 + latin1 无损往返 + 反解结果为汉字”同时成立时更新；对 `m2/m11` 中按 ID 固定的科室、员工、患者、药品种子，仅在字段仍含乱码或替换符时回填规范中文。
+- `m30_schedule_allday.sql` 必须晚于 m29，可重复执行：把排班号源改为全天 24 个整点时段（00:00-01:00 … 23:00-24:00），为未来 14 天补齐缺失时段；已有号源与已挂号记录不动、不重复生成，今天已经结束的时段不补（当前小时时段照常补齐）。同时把医院信息与「门诊时间说明」等公告文案改为全天可挂号，幂等更新不重复发文。
+- `m29_doctor_accounts.sql` 必须晚于 m28，可重复执行：按科室 `sort_no`、职称高低、`employee.id` 将 41 名在职临床医生统一映射为 `doctor1`–`doctor41` 与同号工号 `D001`–`D041`；登录名和工号都先置临时值规避唯一键冲突，原 `doctor` 账号和既有编号账号保留 `sys_user.id`、密码、绑定及历史引用；缺失账号使用统一 BCrypt 哈希补建，并同步姓名、手机号和医生角色；同时清理扩展医生未来 14 天未被挂号引用的膨胀重复排班，保证续期后每人每天仍只有 1 个轮转时段。
 
 ### 迁移缺失后果
 
 - 只跑 m21 而未跑 m20：应用读取队列或“我的挂号”时，爽约提醒会因缺少 `notification.dedupe_key` 被单独回滚并记录一条明确 ERROR，读取本身不再被拖垮；修复后重跑 m20 → m21 → m22 即可补齐。若连 m16/m19 的基础表或角色权限结构都不存在，m21 会直接失败。
 - 只跑 m20 而未跑 m22：新环境的复诊唯一约束仍靠 m20 的表达式；旧环境若数据库里保留了状态 3/8，唯一约束升级和旧通知回填不会完成。上线时必须执行到 m22。
 - 只跑到 m27 而未跑 m28：新写入数据和全新建库不受影响，但旧库里已经双重编码的科室、医生、患者、药品等中文仍会乱码；补跑 m28 即可，脚本可安全重复执行。
+- 只跑到 m28 而未跑 m29：41 名医生仍只有 23 个账号，约一半医生无法登录接诊，且既有工号与最终连续编号不一致；补跑 m29 会为缺失医生补号，并完成登录名与工号的同步重排。
 
 ## 验证
 

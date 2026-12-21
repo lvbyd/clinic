@@ -45,11 +45,9 @@ public class DataInitializer implements CommandLineRunner {
         ensureRole("examiner", "检验检查医生", "检查执行与报告");
 
         ensureDemoUser("admin", "系统管理员", "admin", "13800000000");
-        ensureDemoUser("doctor", "王医生", "doctor", "13800000001");
         ensureDemoUser("pharmacist", "李药师", "pharmacist", "13800000004");
         ensureDemoUser("cashier", "张收费", "cashier", "13800000005");
         ensureDemoUser("examiner", "陈检验", "examiner", "13800000006");
-        bindEmployee("doctor", 1);
         bindEmployee("pharmacist", 2);
         bindEmployee("cashier", 3);
         bindEmployee("examiner", 4);
@@ -80,29 +78,12 @@ public class DataInitializer implements CommandLineRunner {
         if (bound != null && bound > 0) {
             return;
         }
-        String sql;
-        if (employeeType == 1) {
-            sql = """
-                    SELECT e.id FROM employee e LEFT JOIN department d ON d.id=e.dept_id
-                    WHERE e.emp_type=1 AND e.user_id IS NULL AND e.deleted=0
-                      AND e.status=1 AND d.deleted=0
-                    ORDER BY CASE d.dept_code WHEN 'QK' THEN 0 WHEN 'NK' THEN 1 ELSE 2 END,e.id
-                    LIMIT 1
-                    """;
-        } else {
-            sql = """
-                    SELECT id FROM employee
-                    WHERE emp_type=? AND user_id IS NULL AND deleted=0 AND status=1
-                    ORDER BY id LIMIT 1
-                    """;
-        }
-        Long employeeId;
-        if (employeeType == 1) {
-            employeeId = jdbc.query(sql, (rs, rowNum) -> rs.getLong(1)).stream().findFirst().orElse(null);
-        } else {
-            employeeId = jdbc.query(sql, (rs, rowNum) -> rs.getLong(1), employeeType)
-                    .stream().findFirst().orElse(null);
-        }
+        Long employeeId = jdbc.query("""
+                SELECT id FROM employee
+                WHERE emp_type=? AND user_id IS NULL AND deleted=0 AND status=1
+                ORDER BY id LIMIT 1
+                """, (rs, rowNum) -> rs.getLong(1), employeeType)
+                .stream().findFirst().orElse(null);
         if (employeeId != null) {
             jdbc.update("UPDATE employee SET user_id=? WHERE id=? AND user_id IS NULL",
                     userId, employeeId);

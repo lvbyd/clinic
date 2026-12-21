@@ -186,7 +186,7 @@ class RoleDashboardIntegrationTest {
     }
 
     private LoginUser loginUser(String role) {
-        String username = role;
+        String username = "doctor".equals(role) ? "doctor1" : role;
         SysUser account = userMapper.selectOne(Wrappers.<SysUser>lambdaQuery()
                 .eq(SysUser::getUsername, username).last("LIMIT 1"));
         assertNotNull(account, "缺少演示账号：" + username);

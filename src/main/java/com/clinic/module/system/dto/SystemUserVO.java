@@ -11,6 +11,11 @@ public record SystemUserVO(
         String roleCode,
         String roleName,
         Integer status,
+        Integer mustChangePassword,
+        Long employeeId,
+        String employeeName,
+        String employeeDeptName,
+        String employeeTitle,
         LocalDateTime createTime,
         LocalDateTime updateTime
 ) {

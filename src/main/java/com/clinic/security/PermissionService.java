@@ -34,7 +34,7 @@ public class PermissionService {
             "reg:view", "reg:add", "reg:cancel", "clinic:view", "clinic:prescribe",
             "pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit", "dispense:trace",
             "charge:view", "charge:add", "charge:refund", "payment:view", "report:view",
-            "system:view", "system:edit", "patient:self", "audit:view", "hospital:view",
+            "system:view", "system:edit", "system:user:add", "patient:self", "audit:view", "hospital:view",
             "hospital:edit", "exam:view", "exam:order", "exam:execute", "exam:report",
             "record:view", "record:edit", "patient:manage");
 
@@ -53,7 +53,7 @@ public class PermissionService {
             ROLE_ADMIN, List.of("basic:view", "basic:add", "basic:edit", "basic:delete",
                     "schedule:view", "schedule:add", "schedule:edit", "schedule:delete",
                     "reg:view", "report:view", "audit:view", "hospital:view", "hospital:edit",
-                    "system:view", "system:edit", "record:view"),
+                    "system:view", "system:edit", "system:user:add", "record:view"),
             ROLE_DOCTOR, List.of("clinic:view", "clinic:prescribe", "reg:view", "schedule:view",
                     "record:view", "record:edit", "exam:view", "exam:order", "exam:report"),
             ROLE_PHARMACIST, List.of("pharmacy:view", "pharmacy:dispense", "stock:view", "stock:edit", "dispense:trace"),

@@ -37,6 +37,9 @@ clinic:
   jwt:
     secret: ${JWT_SECRET:local-dev-only-change-me-32chars-min}
     expire-hours: ${JWT_EXPIRE_HOURS:12}
+  security:
+    # 管理员创建的账号首次登录强制改密；设为 false 为演示环境豁免开关。
+    force-password-change: ${CLINIC_FORCE_PASSWORD_CHANGE:true}
   registration:
     # 正价挂号从创建起保留号源；超过该时限仍未缴费则进入状态 9 并释放号源。
     payment-timeout-minutes: ${CLINIC_REGISTRATION_PAYMENT_MINUTES:30}

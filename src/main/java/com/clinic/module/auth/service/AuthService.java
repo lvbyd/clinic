@@ -1,5 +1,6 @@
 package com.clinic.module.auth.service;
 
+import com.clinic.module.auth.dto.ChangePasswordDTO;
 import com.clinic.module.auth.dto.LoginDTO;
 import com.clinic.module.auth.dto.LoginVO;
 import com.clinic.module.auth.dto.RegisterDTO;
@@ -13,6 +14,8 @@ public interface AuthService {
     LoginVO register(RegisterDTO dto);
 
     void resetPatientPassword(ResetPasswordDTO dto);
+
+    void changeOwnPassword(Long userId, ChangePasswordDTO dto);
 
     UserVO current(Long userId);
 }

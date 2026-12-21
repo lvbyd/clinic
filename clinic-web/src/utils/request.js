@@ -32,12 +32,13 @@ service.interceptors.response.use(
       if (body.code === 401) {
         redirectToLogin()
       }
-      // 400/403/409 是明确的客户端/业务反馈，只展示后端给用户看的文案。
+      // 400/403/409 是明确的客户端/业务反馈，只展示后端给用户看的那句文案。
       // 500 及未知异常才由全局兜底信息表示服务端故障。
-      if (!response.config?.silent) {
-        ElMessage.error(body.msg || '请求失败')
+      const message = body.msg || '请求失败'
+      if (!response.config?.silent && !String(message).includes('请先修改初始密码')) {
+        ElMessage.error(message)
       }
-      return Promise.reject(new Error(body.msg || '请求失败'))
+      return Promise.reject(new Error(message))
     }
     return body
   },

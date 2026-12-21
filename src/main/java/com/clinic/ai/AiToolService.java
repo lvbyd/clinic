@@ -12,6 +12,7 @@ import com.clinic.module.patient.support.PatientContext;
 import com.clinic.module.registration.dto.DeptOptionVO;
 import com.clinic.module.schedule.dto.DoctorScheduleVO;
 import com.clinic.module.schedule.dto.SlotVO;
+import com.clinic.module.schedule.support.ScheduleSlots;
 import com.clinic.security.LoginUser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,7 +21,7 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalTime;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -210,7 +211,7 @@ public class AiToolService {
             for (DoctorScheduleVO doctor : portalService.schedules(department.id(), date)) {
                 List<SlotVO> available = doctor.slots().stream()
                         .filter(slot -> slot.status() == 1 && slot.remainNum() > 0)
-                        .filter(slot -> date.isAfter(LocalDate.now()) || !slotEnded(slot.timeSlot()))
+                        .filter(slot -> !ScheduleSlots.ended(slot.timeSlot(), date, LocalDateTime.now()))
                         .toList();
                 if (available.isEmpty()) {
                     continue;
@@ -243,22 +244,6 @@ public class AiToolService {
 
     private List<DeptOptionVO> departments() {
         return portalService.departments();
-    }
-
-    private boolean slotEnded(String timeSlot) {
-        if (!StringUtils.hasText(timeSlot)) {
-            return false;
-        }
-        int separator = timeSlot.indexOf('-');
-        if (separator < 0) {
-            return false;
-        }
-        try {
-            LocalTime end = LocalTime.parse(timeSlot.substring(separator + 1).trim());
-            return !end.isAfter(LocalTime.now());
-        } catch (RuntimeException ex) {
-            return false;
-        }
     }
 
     private String text(JsonNode arguments, String field) {

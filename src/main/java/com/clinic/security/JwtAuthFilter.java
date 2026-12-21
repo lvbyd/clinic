@@ -40,6 +40,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 SysUser user = userMapper.selectById(userId);
                 if (user == null || user.getStatus() == null || user.getStatus() != 1) {
                     SecurityContextHolder.clearContext();
+                } else if (mustChangePasswordFirst(request, user)) {
+                    SecurityContextHolder.clearContext();
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setCharacterEncoding("UTF-8");
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"code\":403,\"msg\":\"请先修改初始密码后再使用系统\"}");
+                    return;
                 } else {
                     String username = claims.get("username", String.class);
                     String roleCode = claims.get("role", String.class);
@@ -55,5 +62,13 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private boolean mustChangePasswordFirst(HttpServletRequest request, SysUser user) {
+        if (user.getMustChangePassword() == null || user.getMustChangePassword() != 1) {
+            return false;
+        }
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith("/api/") && !uri.startsWith("/api/auth/");
     }
 }

@@ -57,11 +57,160 @@ const pwdRules = {
   ]
 }
 
+const BUSINESS_ROLE_CODES = new Set(['doctor', 'pharmacist', 'cashier', 'examiner'])
+const CREATABLE_ROLE_CODES = new Set(['admin', 'doctor', 'pharmacist', 'cashier', 'examiner'])
+const DEFAULT_INITIAL_PASSWORD = '123456'
+
+const createDialog = ref(false)
+const createSaving = ref(false)
+const createFormRef = ref()
+const employeeOptions = ref([])
+const employeeLoading = ref(false)
+const usernameTouched = ref(false)
+const createForm = reactive({
+  roleId: null,
+  employeeId: null,
+  username: '',
+  realName: '',
+  phone: '',
+  password: DEFAULT_INITIAL_PASSWORD
+})
+
+const creatableRoles = computed(() => roles.value.filter(role => CREATABLE_ROLE_CODES.has(role.roleCode)))
+const selectedRoleCode = computed(() => roles.value.find(role => role.id === createForm.roleId)?.roleCode || '')
+const requiresEmployee = computed(() => BUSINESS_ROLE_CODES.has(selectedRoleCode.value))
+
+const createRules = {
+  roleId: [{ required: true, message: '请选择角色', trigger: 'change' }],
+  employeeId: [
+    {
+      validator: (_rule, value, callback) => {
+        if (requiresEmployee.value && !value) {
+          callback(new Error('该角色必须绑定职工档案'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'change'
+    }
+  ],
+  username: [
+    { required: true, message: '请输入登录账号', trigger: 'blur' },
+    { pattern: /^[A-Za-z0-9_]{3,32}$/, message: '仅字母、数字和下划线，3~32 位', trigger: 'blur' }
+  ],
+  realName: [
+    {
+      validator: (_rule, value, callback) => {
+        if (!requiresEmployee.value && !String(value || '').trim()) {
+          callback(new Error('请输入姓名'))
+        } else {
+          callback()
+        }
+      },
+      trigger: 'blur'
+    }
+  ],
+  phone: [
+    { required: true, message: '请输入手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }
+  ],
+  password: [
+    { required: true, message: '请输入初始密码', trigger: 'blur' },
+    { min: 6, max: 20, message: '密码长度 6~20 位', trigger: 'blur' }
+  ]
+}
+
+async function loadEmployeeOptions(roleCode) {
+  employeeLoading.value = true
+  try {
+    employeeOptions.value = await systemApi.employeeOptions(roleCode) || []
+  } finally {
+    employeeLoading.value = false
+  }
+}
+
+async function fillSuggestedUsername(roleCode) {
+  const suggestion = await systemApi.suggestUsername(roleCode)
+  createForm.username = suggestion.username
+  usernameTouched.value = false
+}
+
+async function openCreateDialog() {
+  if (!roles.value.length) {
+    await loadRoles()
+  }
+  createForm.roleId = null
+  createForm.employeeId = null
+  createForm.username = ''
+  createForm.realName = ''
+  createForm.phone = ''
+  createForm.password = DEFAULT_INITIAL_PASSWORD
+  usernameTouched.value = false
+  employeeOptions.value = []
+  createDialog.value = true
+  createFormRef.value?.clearValidate()
+}
+
+async function handleRoleChange(roleId) {
+  createForm.employeeId = null
+  createForm.realName = ''
+  employeeOptions.value = []
+  const roleCode = roles.value.find(role => role.id === roleId)?.roleCode
+  if (!roleCode) {
+    return
+  }
+  if (!usernameTouched.value) {
+    await fillSuggestedUsername(roleCode)
+  }
+  if (BUSINESS_ROLE_CODES.has(roleCode)) {
+    await loadEmployeeOptions(roleCode)
+  }
+}
+
+function handleEmployeeChange(employeeId) {
+  const employee = employeeOptions.value.find(item => item.id === employeeId)
+  if (employee) {
+    createForm.realName = employee.name
+    if (!createForm.phone && employee.phone) {
+      createForm.phone = employee.phone
+    }
+  }
+}
+
+async function submitCreate() {
+  const valid = await createFormRef.value.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+  createSaving.value = true
+  try {
+    const created = await systemApi.createUser({
+      username: createForm.username.trim(),
+      realName: String(createForm.realName || '').trim() || null,
+      phone: createForm.phone.trim(),
+      roleId: createForm.roleId,
+      password: createForm.password,
+      employeeId: requiresEmployee.value ? createForm.employeeId : null
+    })
+    const tips = [created.loginHint]
+    if (created.mustChangePassword) {
+      tips.push('首次登录必须修改初始密码')
+    }
+    ElMessage.success(`账号 ${created.username} 已创建：${tips.join('；')}`)
+    createDialog.value = false
+    tableRef.value?.load()
+    loadRoles()
+  } finally {
+    createSaving.value = false
+  }
+}
+
 const ROLE_TAG_TYPE = {
   admin: 'danger',
   doctor: 'primary',
   pharmacist: 'success',
   cashier: 'warning',
+  examiner: 'primary',
   patient: 'info'
 }
 
@@ -177,13 +326,26 @@ async function submitPassword() {
 async function toggleStatus(row) {
   const disabling = row.status === 1
   const actionLabel = disabling ? '禁用' : '启用'
-  await ElMessageBox.confirm(
-    disabling
-      ? `确认禁用账号「${row.username}（${row.realName || '-'}）」？禁用后该账号将无法登录，已登录会话也将立即失效。`
-      : `确认重新启用账号「${row.username}（${row.realName || '-'}）」？`,
-    `${actionLabel}账号`,
-    { type: disabling ? 'warning' : 'info' }
-  )
+  let message = disabling
+    ? `确认禁用账号「${row.username}（${row.realName || '-'}）」？禁用后该账号将无法登录，已登录会话也将立即失效。`
+    : `确认重新启用账号「${row.username}（${row.realName || '-'}）」？`
+  if (disabling) {
+    const check = await systemApi.disableCheck(row.id)
+    if (check?.pendingRegistrationCount > 0) {
+      const sample = (check.pendingRegistrations || [])
+        .slice(0, 5)
+        .map(item => `${item.regNo}（${item.patientName || '-'}）`)
+        .join('、')
+      message = `该医生名下仍有 ${check.pendingRegistrationCount} 条待接诊挂号`
+        + (sample ? `：${sample}` : '')
+        + '。禁用后这些挂号将无法接诊，确认继续禁用？'
+    }
+  }
+  try {
+    await ElMessageBox.confirm(message, `${actionLabel}账号`, { type: disabling ? 'warning' : 'info' })
+  } catch {
+    return
+  }
   await systemApi.updateStatus(row.id, { status: disabling ? 0 : 1 })
   ElMessage.success(`账号已${actionLabel}`)
   tableRef.value?.load()
@@ -203,6 +365,7 @@ onMounted(loadRoles)
         keyword-placeholder="登录账号 / 姓名 / 手机号"
       >
         <template #toolbar>
+          <el-button v-permission="'system:user:add'" type="success" @click="openCreateDialog">新建账号</el-button>
           <el-button type="primary" @click="openSelfPasswordDialog">修改当前账号密码</el-button>
         </template>
 
@@ -230,6 +393,27 @@ onMounted(loadRoles)
                 <el-tag size="small" :type="ROLE_TAG_TYPE[row.roleCode] || 'info'">
                   {{ row.roleName }}
                 </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="绑定职工" min-width="200">
+              <template #default="{ row }">
+                <span v-if="row.employeeName">
+                  {{ row.employeeName }}（{{ row.employeeDeptName || '-' }} · {{ row.employeeTitle || '-' }}）
+                </span>
+                <el-tag
+                  v-else-if="BUSINESS_ROLE_CODES.has(row.roleCode)"
+                  size="small"
+                  type="danger"
+                >
+                  未绑定职工
+                </el-tag>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="初始密码" width="100">
+              <template #default="{ row }">
+                <el-tag v-if="row.mustChangePassword === 1" size="small" type="warning">待改密</el-tag>
+                <span v-else>-</span>
               </template>
             </el-table-column>
             <el-table-column label="状态" width="90">
@@ -392,6 +576,78 @@ onMounted(loadRoles)
     <template #footer>
       <el-button @click="roleDialog = false">取消</el-button>
       <el-button type="primary" :disabled="roleSaveDisabled" @click="saveUserRole">保存角色</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="createDialog" title="新建账号" width="520px">
+    <el-alert
+      type="info"
+      :closable="false"
+      show-icon
+      title="创建与绑定全程写入操作审计"
+      description="医生、药师、检验师和挂号收费员账号必须绑定未绑定账号的在职职工；患者账号请走自助注册或窗口建档。"
+      style="margin-bottom: 12px"
+    />
+    <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-width="96px">
+      <el-form-item label="角色" prop="roleId">
+        <el-select
+          v-model="createForm.roleId"
+          placeholder="请选择角色"
+          style="width: 100%"
+          @change="handleRoleChange"
+        >
+          <el-option
+            v-for="role in creatableRoles"
+            :key="role.id"
+            :label="role.roleName"
+            :value="role.id"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item v-if="requiresEmployee" label="绑定职工" prop="employeeId">
+        <el-select
+          v-model="createForm.employeeId"
+          placeholder="仅列出未绑定账号的在职职工"
+          filterable
+          :loading="employeeLoading"
+          style="width: 100%"
+          @change="handleEmployeeChange"
+        >
+          <el-option
+            v-for="employee in employeeOptions"
+            :key="employee.id"
+            :label="`${employee.name}（${employee.deptName || '-'} · ${employee.title || '-'}）`"
+            :value="employee.id"
+          />
+        </el-select>
+        <p v-if="!employeeLoading && !employeeOptions.length" class="dialog-copy">
+          当前角色没有可绑定的在职职工，请先在职工管理中新增职工。
+        </p>
+      </el-form-item>
+      <el-form-item label="登录账号" prop="username">
+        <el-input
+          v-model="createForm.username"
+          placeholder="选择角色后自动建议，可修改"
+          @input="usernameTouched = true"
+        />
+      </el-form-item>
+      <el-form-item label="姓名" prop="realName">
+        <el-input
+          v-model="createForm.realName"
+          :disabled="requiresEmployee"
+          placeholder="绑定职工时自动取职工姓名"
+        />
+      </el-form-item>
+      <el-form-item label="手机号" prop="phone">
+        <el-input v-model="createForm.phone" maxlength="11" placeholder="11 位手机号，不可与已有账号重复" />
+      </el-form-item>
+      <el-form-item label="初始密码" prop="password">
+        <el-input v-model="createForm.password" type="password" show-password placeholder="默认 123456，可修改" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="createDialog = false">取消</el-button>
+      <el-button type="primary" :loading="createSaving" @click="submitCreate">创建并绑定</el-button>
     </template>
   </el-dialog>
 </template>

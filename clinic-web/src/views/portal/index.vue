@@ -468,7 +468,7 @@ onBeforeUnmount(() => {
                 <span class="doctor-title-pill">{{ doctor.title || '医师' }}</span>
               </div>
             </div>
-            <div class="doctor-dept">{{ doctor.deptName }}</div>
+            <div class="doctor-dept">{{ doctor.empNo }} · {{ doctor.deptName }}</div>
             <p class="doctor-specialty">{{ doctor.specialty || '常见病诊疗与慢病健康管理' }}</p>
           </button>
         </div>

@@ -47,11 +47,11 @@ class PublicPortalSecurityIntegrationTest {
                 .andExpect(jsonPath("$.code").value(0))
                 .andExpect(jsonPath("$.data.length()").value(greaterThanOrEqualTo(29)))
                 .andExpect(jsonPath("$.data[0].name").isNotEmpty())
+                .andExpect(jsonPath("$.data[0].empNo").value("D001"))
                 .andExpect(jsonPath("$.data[0].title").isNotEmpty())
                 .andExpect(jsonPath("$.data[0].deptName").isNotEmpty())
                 .andExpect(jsonPath("$.data[0].specialty").isNotEmpty())
                 .andExpect(jsonPath("$.data[0].phone").doesNotExist())
-                .andExpect(jsonPath("$.data[0].empNo").doesNotExist())
                 .andExpect(jsonPath("$.data[0].userId").doesNotExist())
                 .andExpect(jsonPath("$.data[0].status").doesNotExist());
 

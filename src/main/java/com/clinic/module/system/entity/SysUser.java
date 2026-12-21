@@ -29,6 +29,8 @@ public class SysUser {
 
     private Integer status;
 
+    private Integer mustChangePassword;
+
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
 

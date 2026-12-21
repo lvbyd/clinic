@@ -17,6 +17,7 @@ import com.clinic.module.schedule.dto.SlotInfo;
 import com.clinic.module.schedule.dto.SlotVO;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
+import com.clinic.module.schedule.support.ScheduleSlots;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,15 +26,16 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -43,10 +45,8 @@ public class ScheduleService {
     private static final BigDecimal FEE_CHIEF = new BigDecimal("20.00");
     private static final BigDecimal FEE_ASSOCIATE = new BigDecimal("15.00");
     private static final BigDecimal FEE_DEFAULT = new BigDecimal("10.00");
-    private static final List<String> DEMO_SLOT_SEQUENCE = List.of(
-            "08:00-09:00", "09:00-10:00", "10:00-11:00",
-            "14:00-15:00", "15:00-16:00", "16:00-17:00");
-    private static final int MYSQL_TO_DAYS_EPOCH_OFFSET_MOD = 2;
+    private static final int DEFAULT_TOTAL_NUM = 10;
+    private static final int SENIOR_TOTAL_NUM = 12;
 
     private final ScheduleMapper mapper;
     private final EmployeeMapper employeeMapper;
@@ -290,7 +290,7 @@ public class ScheduleService {
             if (entity.getWorkDate().isBefore(today)) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "不能挂过去的号，请选择今天或之后的号源");
             }
-            if (entity.getWorkDate().equals(today) && slotEnded(entity.getTimeSlot(), LocalDateTime.now())) {
+            if (ScheduleSlots.ended(entity.getTimeSlot(), entity.getWorkDate(), LocalDateTime.now())) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "该时段已经结束，请选择其他时段");
             }
             entity.setRemainNum(entity.getRemainNum() - 1);
@@ -303,23 +303,6 @@ public class ScheduleService {
             }
         }
         throw new BizException(ErrorCode.BIZ_ERROR, "号源紧张，请稍后重试");
-    }
-
-    private boolean slotEnded(String timeSlot, LocalDateTime now) {
-        if (!StringUtils.hasText(timeSlot)) {
-            return false;
-        }
-        String endText = timeSlot.trim();
-        int separator = endText.indexOf('-');
-        if (separator >= 0) {
-            endText = endText.substring(separator + 1);
-        }
-        try {
-            return !LocalTime.parse(endText.trim()).isAfter(now.toLocalTime());
-        } catch (RuntimeException ex) {
-            // 非标准时段（如历史演示数据）不由时间规则误拦截，仍由号源状态控制。
-            return false;
-        }
     }
 
     @Transactional
@@ -347,13 +330,14 @@ public class ScheduleService {
     }
 
     /**
-     * 按每位医生最近的排班配置补齐未来 14 个自然日中缺失的日期。
-     * 已存在的日期/时段不更新，保护管理员调整和既有挂号。
+     * 按全天 24 个整点时段补齐每位在职临床医生未来 14 个自然日缺失的号源。
+     * 已存在的日期/时段不更新，保护管理员调整和既有挂号；今天已经结束的时段不再补建。
      */
     @Transactional
     public Map<String, Object> renewFutureSchedules() {
         LocalDate today = LocalDate.now();
         LocalDate end = today.plusDays(13);
+        LocalDateTime now = LocalDateTime.now();
         List<Employee> doctors = employeeMapper.selectList(Wrappers.<Employee>lambdaQuery()
                 .eq(Employee::getEmpType, 1)
                 .eq(Employee::getStatus, 1)
@@ -361,35 +345,6 @@ public class ScheduleService {
         int created = 0;
         int skipped = 0;
         for (Employee doctor : doctors) {
-            if (isRotatingSeedDoctor(doctor)) {
-                for (LocalDate date = today; !date.isAfter(end); date = date.plusDays(1)) {
-                    String timeSlot = rotatedSeedSlot(doctor, date);
-                    if (exists(doctor.getId(), date, timeSlot, null)) {
-                        skipped++;
-                        continue;
-                    }
-                    int total = doctor.getTitle() != null
-                            && ("主任医师".equals(doctor.getTitle()) || "副主任医师".equals(doctor.getTitle()))
-                            ? 12 : 10;
-                    Schedule entity = new Schedule();
-                    entity.setDoctorId(doctor.getId());
-                    entity.setDeptId(doctor.getDeptId());
-                    entity.setWorkDate(date);
-                    entity.setTimeSlot(timeSlot);
-                    entity.setTotalNum(total);
-                    entity.setRemainNum(total);
-                    entity.setRegFee(feeOf(null, doctor));
-                    entity.setVersion(0);
-                    entity.setStatus(1);
-                    try {
-                        mapper.insert(entity);
-                        created++;
-                    } catch (DuplicateKeyException concurrentInsert) {
-                        skipped++;
-                    }
-                }
-                continue;
-            }
             List<Schedule> history = mapper.selectList(Wrappers.<Schedule>lambdaQuery()
                     .eq(Schedule::getDoctorId, doctor.getId())
                     .orderByDesc(Schedule::getId));
@@ -399,26 +354,37 @@ public class ScheduleService {
                     templates.putIfAbsent(item.getTimeSlot(), item);
                 }
             }
-            if (templates.isEmpty()) {
-                templates.put("08:00-09:00", defaultSchedule(doctor, "08:00-09:00"));
-                templates.put("09:00-10:00", defaultSchedule(doctor, "09:00-10:00"));
-                templates.put("14:00-15:00", defaultSchedule(doctor, "14:00-15:00"));
+            Schedule latest = history.isEmpty() ? null : history.get(0);
+            boolean rotatingSeed = isRotatingSeedDoctor(doctor);
+            Set<String> existing = new HashSet<>();
+            for (Schedule item : mapper.selectList(Wrappers.<Schedule>lambdaQuery()
+                    .eq(Schedule::getDoctorId, doctor.getId())
+                    .between(Schedule::getWorkDate, today, end))) {
+                existing.add(item.getWorkDate() + "|" + item.getTimeSlot());
             }
             for (LocalDate date = today; !date.isAfter(end); date = date.plusDays(1)) {
-                for (Schedule template : templates.values()) {
-                    if (exists(doctor.getId(), date, template.getTimeSlot(), null)) {
+                for (String timeSlot : ScheduleSlots.allDaySlots()) {
+                    if (ScheduleSlots.ended(timeSlot, date, now)) {
                         skipped++;
                         continue;
+                    }
+                    if (existing.contains(date + "|" + timeSlot)) {
+                        skipped++;
+                        continue;
+                    }
+                    Schedule template = rotatingSeed ? null : templates.get(timeSlot);
+                    if (template == null && !rotatingSeed) {
+                        template = latest;
                     }
                     Schedule entity = new Schedule();
                     entity.setDoctorId(doctor.getId());
                     entity.setDeptId(doctor.getDeptId());
                     entity.setWorkDate(date);
-                    entity.setTimeSlot(template.getTimeSlot());
-                    entity.setTotalNum(Math.max(1, template.getTotalNum()));
-                    entity.setRemainNum(Math.max(1, template.getTotalNum()));
-                    entity.setRegFee(template.getRegFee() == null
-                            ? feeOf(null, doctor) : template.getRegFee());
+                    entity.setTimeSlot(timeSlot);
+                    entity.setTotalNum(totalOf(template, doctor));
+                    entity.setRemainNum(entity.getTotalNum());
+                    entity.setRegFee(template != null && template.getRegFee() != null
+                            ? template.getRegFee() : feeOf(null, doctor));
                     entity.setVersion(0);
                     entity.setStatus(1);
                     try {
@@ -438,39 +404,28 @@ public class ScheduleService {
         return result;
     }
 
+    private int totalOf(Schedule template, Employee doctor) {
+        if (template != null && template.getTotalNum() != null && template.getTotalNum() > 0) {
+            return template.getTotalNum();
+        }
+        return isSeniorTitle(doctor) ? SENIOR_TOTAL_NUM : DEFAULT_TOTAL_NUM;
+    }
+
+    private boolean isSeniorTitle(Employee doctor) {
+        String title = doctor == null ? null : doctor.getTitle();
+        return "主任医师".equals(title) || "副主任医师".equals(title);
+    }
+
     /**
-     * D013–D041 的种子规则是“每个日期恰好 1 个轮转时段”。续期必须使用同一
-     * 绝对日期公式，不能把历史里出现过的所有时段都当成每日模板。
+     * m23 扩展医生的种子规则是“每个日期恰好 1 个轮转时段”，号源数按职称固定，
+     * 不沿用历史排班里可能被管理员改过的数值。
      */
     private boolean isRotatingSeedDoctor(Employee doctor) {
-        if (doctor == null || doctor.getEmpNo() == null
-                || doctor.getEmpNo().length() != 4 || doctor.getEmpNo().charAt(0) != 'D') {
-            return false;
-        }
-        try {
-            int number = Integer.parseInt(doctor.getEmpNo().substring(1));
-            return number >= 13 && number <= 41;
-        } catch (NumberFormatException ignored) {
-            return false;
-        }
+        return doctor != null && "m23".equals(doctor.getCreateBy());
     }
 
-    private String rotatedSeedSlot(Employee doctor, LocalDate date) {
-        int empNumber = Integer.parseInt(doctor.getEmpNo().substring(1));
-        int index = Math.floorMod((int) date.toEpochDay()
-                + MYSQL_TO_DAYS_EPOCH_OFFSET_MOD + empNumber, DEMO_SLOT_SEQUENCE.size());
-        return DEMO_SLOT_SEQUENCE.get(index);
-    }
-
-    private Schedule defaultSchedule(Employee doctor, String timeSlot) {
-        Schedule template = new Schedule();
-        template.setTimeSlot(timeSlot);
-        template.setTotalNum(10);
-        template.setRegFee(feeOf(null, doctor));
-        return template;
-    }
-
-    private boolean exists(Long doctorId, LocalDate workDate, String timeSlot, Long excludeId) {        var wrapper = Wrappers.<Schedule>lambdaQuery()
+    private boolean exists(Long doctorId, LocalDate workDate, String timeSlot, Long excludeId) {
+        var wrapper = Wrappers.<Schedule>lambdaQuery()
                 .eq(Schedule::getDoctorId, doctorId)
                 .eq(Schedule::getWorkDate, workDate)
                 .eq(Schedule::getTimeSlot, timeSlot);

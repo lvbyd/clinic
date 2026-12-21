@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
-import { disablePastDate, formatVisitTime, isSlotExpired, localDateKey } from '../../utils/schedule'
+import { disablePastDate, formatVisitTime, groupSlots, isSlotCurrent, isSlotExpired, localDateKey } from '../../utils/schedule'
 import bookingPhoto from '../../assets/illustrations/booking.webp'
 import successIllustration from '../../assets/illustrations/success.webp'
 import AppEmptyState from '../../components/AppEmptyState.vue'
@@ -268,17 +268,23 @@ onMounted(async () => {
               </el-tag>
               <span class="muted">擅长：{{ doctor.specialty || '普通门诊' }}</span>
             </div>
-            <div class="slots">
-              <el-button
-                v-for="s in doctor.slots"
-                :key="s.id"
-                size="small"
-                :type="isPicked(s) ? 'primary' : 'default'"
-                :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
-                @click="choose(doctor, s)"
-              >
-                {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
-              </el-button>
+            <div class="slot-groups">
+              <div v-for="group in groupSlots(doctor.slots)" :key="group.key" class="slot-group">
+                <div class="slot-group-label">{{ group.label }}</div>
+                <div class="slots">
+                  <el-button
+                    v-for="s in group.slots"
+                    :key="s.id"
+                    size="small"
+                    :type="isPicked(s) ? 'primary' : 'default'"
+                    :disabled="s.status !== 1 || s.remainNum === 0 || isSlotExpired(date, s.timeSlot)"
+                    :class="{ 'slot-current': isSlotCurrent(date, s.timeSlot) }"
+                    @click="choose(doctor, s)"
+                  >
+                    {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
+                  </el-button>
+                </div>
+              </div>
             </div>
           </div>
           <AppEmptyState
@@ -498,8 +504,24 @@ onMounted(async () => {
   gap: 8px;
 }
 
+.slot-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slot-group-label {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--patient-muted);
+}
+
 .slots .el-button {
   margin-left: 0;
+}
+
+.slots .slot-current {
+  border-color: var(--patient-teal);
 }
 
 .field {
@@ -583,12 +605,16 @@ onMounted(async () => {
   }
 
   .slots {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-bottom: 6px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   .slots .el-button {
-    width: 100%;
+    flex: none;
     margin: 0;
   }
 }

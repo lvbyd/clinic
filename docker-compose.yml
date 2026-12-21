@@ -43,6 +43,9 @@ services:
       - ./sql/m26_seed_portal_articles.sql:/docker-entrypoint-initdb.d/26_m26.sql:ro
       - ./sql/m27_article_covers.sql:/docker-entrypoint-initdb.d/27_m27.sql:ro
       - ./sql/m28_mojibake_fix.sql:/docker-entrypoint-initdb.d/28_m28.sql:ro
+      - ./sql/m29_doctor_accounts.sql:/docker-entrypoint-initdb.d/29_m29.sql:ro
+      - ./sql/m30_admin_user_provisioning.sql:/docker-entrypoint-initdb.d/30_m30_admin.sql:ro
+      - ./sql/m30_schedule_allday.sql:/docker-entrypoint-initdb.d/31_m30_schedule.sql:ro
     expose:
       - "3306"
     healthcheck:

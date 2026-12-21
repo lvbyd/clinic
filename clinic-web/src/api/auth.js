@@ -12,6 +12,10 @@ export function resetPatientPassword(data) {
   return request.post('/auth/patient/reset-password', data)
 }
 
+export function changeOwnPassword(data) {
+  return request.put('/auth/password', data)
+}
+
 export function getMe() {
   return request.get('/auth/me')
 }

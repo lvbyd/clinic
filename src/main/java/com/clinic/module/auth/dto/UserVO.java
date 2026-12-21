@@ -9,6 +9,7 @@ public record UserVO(
         String roleCode,
         String roleName,
         List<MenuVO> menus,
-        List<String> permissions
+        List<String> permissions,
+        boolean mustChangePassword
 ) {
 }
