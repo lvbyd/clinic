@@ -10,9 +10,9 @@ spring:
     name: clinic
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/clinic?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: "123456"
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/clinic?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${SPRING_DATASOURCE_USERNAME:root}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
@@ -34,8 +34,8 @@ mybatis-plus:
 
 clinic:
   jwt:
-    secret: clinic-m1-jwt-secret-key-change-me-32bytes-min
-    expire-hours: 12
+    secret: ${JWT_SECRET}
+    expire-hours: ${JWT_EXPIRE_HOURS:12}
   registration:
     # 正价挂号从创建起保留号源；超过该时限仍未缴费则进入状态 9 并释放号源。
     payment-timeout-minutes: ${CLINIC_REGISTRATION_PAYMENT_MINUTES:30}

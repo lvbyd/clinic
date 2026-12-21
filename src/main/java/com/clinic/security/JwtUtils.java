@@ -3,8 +3,10 @@ package com.clinic.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +20,14 @@ public class JwtUtils {
 
     @Value("${clinic.jwt.expire-hours:12}")
     private long expireHours;
+
+    @PostConstruct
+    void validateSecret() {
+        if (!StringUtils.hasText(secret)
+                || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("JWT_SECRET 必须通过环境变量提供，且不少于 32 字节");
+        }
+    }
 
     private SecretKey key() {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));

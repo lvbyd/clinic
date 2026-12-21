@@ -1,10 +1,19 @@
-param(
-    [string]$MysqlUser = "root",
-    [string]$MysqlPassword = "123456",
+﻿param(
+    [string]$MysqlUser = "",
+    [string]$MysqlPassword = "",
     [switch]$InitDbOnly
 )
 
 $ErrorActionPreference = "Stop"
+if ([string]::IsNullOrWhiteSpace($MysqlUser)) {
+    $MysqlUser = if ([string]::IsNullOrWhiteSpace($env:MYSQL_USER)) { "root" } else { $env:MYSQL_USER }
+}
+if ([string]::IsNullOrWhiteSpace($MysqlPassword)) {
+    $MysqlPassword = $env:MYSQL_PASSWORD
+}
+if ([string]::IsNullOrWhiteSpace($MysqlPassword)) {
+    throw "缺少数据库密码。请先设置 `$env:MYSQL_PASSWORD，或通过 -MysqlPassword 传入；仓库不保存真实密码。"
+}
 $root = $PSScriptRoot
 $migrations = @(
     "m1_schema.sql", "m2_schema.sql", "m3_schema.sql", "m4_schema.sql",
@@ -17,16 +26,25 @@ $migrations = @(
     "m25_payment_policy_and_accounts.sql"
 )
 
-foreach ($file in $migrations) {
-    Write-Host "Applying sql/$file"
-    # 让 mysql 客户端直接按 UTF-8 读取脚本文件。PowerShell 5 的管道会把中文种子
-    # 按控制台代码页转码，可能写成问号，影响角色名和演示数据。
-    $sqlPath = (Join-Path $root "sql\$file").Replace('\', '/')
-    mysql -u $MysqlUser "-p$MysqlPassword" --default-character-set=utf8mb4 `
-        --execute="source $sqlPath"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Migration failed: sql/$file。请根据上方 MySQL 报错定位具体行；后续迁移和应用启动已停止。"
-        throw "Migration failed: sql/$file"
+$previousMysqlPassword = $env:MYSQL_PWD
+$env:MYSQL_PWD = $MysqlPassword
+try {
+    foreach ($file in $migrations) {
+        Write-Host "Applying sql/$file"
+        # 让 mysql 客户端直接按 UTF-8 读取脚本文件。PowerShell 5 的管道会把中文种子
+        # 按控制台代码页转码，可能写成问号，影响角色名和演示数据。
+        $sqlPath = (Join-Path $root "sql\$file").Replace('\', '/')
+        mysql -u $MysqlUser --default-character-set=utf8mb4 --execute="source $sqlPath"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Error "Migration failed: sql/$file。请根据上方 MySQL 报错定位具体行；后续迁移和应用启动已停止。"
+            throw "Migration failed: sql/$file"
+        }
+    }
+} finally {
+    if ($null -eq $previousMysqlPassword) {
+        Remove-Item Env:MYSQL_PWD -ErrorAction SilentlyContinue
+    } else {
+        $env:MYSQL_PWD = $previousMysqlPassword
     }
 }
 
@@ -37,6 +55,15 @@ if ($InitDbOnly) {
 
 Push-Location $root
 try {
+    if ([string]::IsNullOrWhiteSpace($env:SPRING_DATASOURCE_USERNAME)) {
+        $env:SPRING_DATASOURCE_USERNAME = $MysqlUser
+    }
+    if ([string]::IsNullOrWhiteSpace($env:SPRING_DATASOURCE_PASSWORD)) {
+        $env:SPRING_DATASOURCE_PASSWORD = $MysqlPassword
+    }
+    if ([string]::IsNullOrWhiteSpace($env:JWT_SECRET)) {
+        throw "缺少 JWT_SECRET。请在启动前设置不少于 32 字节的环境变量；仓库不保存真实密钥。"
+    }
     & .\mvnw.cmd -DskipTests package
     if ($LASTEXITCODE -ne 0) { throw "Backend build failed" }
     Start-Process java -ArgumentList "-jar", "target\clinic-1.0.0.jar" -WorkingDirectory $root

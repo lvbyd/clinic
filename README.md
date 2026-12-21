@@ -2,40 +2,120 @@
 
 Spring Boot 3 + MyBatis-Plus + MySQL + Vue 3 + Element Plus。
 
-## 一键启动
+## Docker 全栈部署
 
-### 1. 初始化 MySQL
+Compose 包含三个服务，只有 `web` 对外暴露 80 端口：
 
-已有 MySQL 时，按顺序执行迁移；`m11_schema.sql` 可重复执行，并会生成相对日期的演示排班和挂号：
+| 服务 | 作用 | 端口暴露 |
+|---|---|---|
+| `mysql` | MySQL 8，首次空卷时按顺序初始化数据库 | 容器内 3306，不映射宿主机 |
+| `backend` | 运行 Spring Boot jar，JVM 堆上限固定 `-Xmx512m` | 容器内 8080，不映射宿主机 |
+| `web` | Nginx 托管前端 `dist`、反代 `/api` 到 `backend:8080`、history fallback | 宿主机 `80:80`（`WEB_PORT` 默认 80） |
+
+建议服务器至少 2 GB 内存。后端镜像为两阶段构建，运行阶段只保留 jar 和 JRE；MySQL、后端、前端内存上限分别为 768 MB、768 MB、128 MB。
+
+### 1. 准备环境变量
+
+仓库只提供占位示例，不保存真实密码或密钥：
 
 ```powershell
-.\start-clinic.ps1 -MysqlUser root -MysqlPassword 123456 -InitDbOnly
+Copy-Item .env.example .env
+notepad .env
 ```
 
-或使用 Docker 启动 MySQL：
+至少替换 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`。数据库密码和 JWT 密钥未注入时后端会启动失败或拒绝签发令牌；`JWT_SECRET` 必须不少于 32 字节。未配置 `AI_API_KEY` 时后端会记录明确警告，AI 助手不可用，但其他医疗业务正常启动。
+
+`.env.example` 包含：
+
+- `MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`
+- `WEB_PORT`（生产保持 80；仅本机端口冲突测试时临时改值）
+- `JWT_SECRET`、`JWT_EXPIRE_HOURS`
+- `AI_ENABLED`、`AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`
+- `CLINIC_REGISTRATION_PAYMENT_MINUTES`
+
+### 2. 构建并启动
 
 ```powershell
-docker compose up -d mysql
+docker compose config
+docker compose up -d --build
+docker compose ps
 ```
 
-Compose 会按顺序挂载 `sql/m1_schema.sql` 至 `sql/m20_review_fixes.sql`，再执行 `sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql` 与 `sql/m25_payment_policy_and_accounts.sql`。若已经存在 `clinic` 数据库和卷，需要手工按同一顺序执行尚未应用的增量迁移。
+首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-迁移执行遇到错误时，`start-clinic.ps1` 会立即停止后续脚本和应用启动。终端会明确显示失败的 `sql/文件名`，其上方的 MySQL 报错会指出出错行；修复该 SQL 后从失败文件重新执行即可，前面已成功执行的脚本可安全重跑。
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25`
 
-### 2. 启动后端和前端
+其中 `m17`、`m18` 在当前仓库不存在。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`25` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+
+验证代理与页面：
 
 ```powershell
-.\start-clinic.ps1 -MysqlUser root -MysqlPassword 123456
+curl.exe -fsS http://localhost/api/ai/health
+Invoke-WebRequest http://localhost/ -UseBasicParsing | Select-Object StatusCode
 ```
 
-脚本会依次执行 `m1`–`m16`、`m19`、`m20`、`m21`、`m22`、`m23`、`m24`、`m25`，Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。也可分开运行：
+空库初始化完成后，种子账号 `doctor1` 与 `13900000002` 可直接登录；演示密码由 SQL 种子中的统一 BCrypt 哈希确定，当前为 `123456`。生产演示前应修改演示密码。
+
+### 3. 华为云部署注意事项
+
+- 安全组只开放 `22/80/443`。不要开放 3306、8080；Compose 也没有映射这两个端口。
+- 中国大陆境内域名通过 80/443 对外提供网页服务前，需要完成 ICP 备案。
+- 2 GB 云服务器建议配置 1–2 GB swap，并确认没有额外启动重型服务；应用侧已限制后端堆上限 512 MB 和三容器内存总量。
+- 当前 Compose 只发布 `80:80`。需要 HTTPS 时，推荐在华为云 ELB/WAF 或宿主机反向代理终止 TLS 后转发到 80，不要把后端或 MySQL 直接暴露到公网。
+
+### 4. 备份、恢复与升级迁移
+
+备份数据库：
 
 ```powershell
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --routines --triggers clinic' > backup-clinic.sql
+```
+
+恢复数据库前先停止后端写入：
+
+```powershell
+docker compose stop backend web
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot clinic' < backup-clinic.sql
+docker compose up -d backend web
+```
+
+MySQL 的 `docker-entrypoint-initdb.d` 只会在**空数据卷首次初始化**时自动执行。已有 `clinic-mysql-data` 卷升级时不会自动运行新 SQL，必须按发布说明顺序手工执行增量脚本，例如：
+
+```powershell
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot clinic' < sql/mXX_xxx.sql
+```
+
+升级流程：
+
+1. 先按上面的命令备份数据库。
+2. 阅读新迁移的前置版本，逐个执行尚未应用的 SQL，禁止跳过依赖。
+3. 执行 `docker compose build --pull` 和 `docker compose up -d`。
+4. 检查 `docker compose ps` 三服务健康状态及 `/api/ai/health`。
+5. 如升级失败，保留数据卷和日志，用备份恢复到隔离库排查，不要删除生产卷。
+
+## 本地开发启动
+
+数据库密码和 JWT 密钥同样只从环境变量读取，仓库不保存真实值：
+
+```powershell
+$env:MYSQL_PASSWORD = "<本机 MySQL 密码>"
+$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
+.\start-clinic.ps1 -MysqlUser root
+```
+
+只初始化数据库、不启动应用：
+
+```powershell
+.\start-clinic.ps1 -MysqlUser root -InitDbOnly
+```
+
+脚本会依次执行现有迁移，Maven 打包，然后启动后端 `http://localhost:8080` 和前端 `http://localhost:5173`。迁移执行遇到错误时会立即停止；修复 SQL 后可从失败文件重跑，已成功执行的幂等脚本可安全重复执行。也可手动启动后端：
+
+```powershell
+$env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
+$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 .\mvnw.cmd -DskipTests package
 java -jar target\clinic-1.0.0.jar
-cd clinic-web
-npm install
-npm run dev
 ```
 
 ## 演示账号
@@ -117,12 +197,20 @@ npm run dev
 ## 验证
 
 ```powershell
+$env:SPRING_DATASOURCE_PASSWORD = $env:MYSQL_PASSWORD
+$env:JWT_SECRET = "<不少于 32 字节的本地随机密钥>"
 .\mvnw.cmd test
 cd clinic-web
 npm run build
 ```
 
-安全整改仍按独立计划执行，本轮不将其标记为已完成。
+容器部署验证：
+
+```powershell
+docker compose --env-file .env.example config
+docker compose --env-file .env.example up -d --build
+docker compose --env-file .env.example ps
+```
 
 ## AI 健康助手配置
 
@@ -132,7 +220,7 @@ AI 助手只从环境变量读取服务地址和凭据，不把 API Key 写入�
 |---|---|---|
 | `AI_ENABLED` | 是否启用 AI 助手 | `true` |
 | `AI_BASE_URL` | OpenAI-compatible 服务地址 | `https://api.deepseek.com` |
-| `AI_API_KEY` | 服务凭据；为空时 AI 页面显示未配置且其他功能不受影响 | 空 |
+| `AI_API_KEY` | 服务凭据；为空时启动日志明确告警，AI 页面显示未配置且其他功能不受影响 | 空 |
 | `AI_MODEL` | 模型名称 | `deepseek-flash` |
 
 `timeout-seconds` 默认 60 秒，`max-history-messages` 默认 20 条，配置位于

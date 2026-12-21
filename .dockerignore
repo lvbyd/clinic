@@ -1,0 +1,15 @@
+.git
+.gitignore
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+target
+clinic-web
+docs
+tools
+*.log
+*.tmp
+*.bak
+

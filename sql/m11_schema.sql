@@ -222,7 +222,11 @@ CALL add_col_if_missing('charge', 'exam_amount', 'ALTER TABLE charge ADD COLUMN 
 CALL add_idx_if_missing('charge', 'uk_exam_order_id', 'ALTER TABLE charge ADD UNIQUE KEY uk_exam_order_id (exam_order_id)');
 
 INSERT IGNORE INTO sys_role (role_code, role_name, remark)
-VALUES ('examiner', '检验检查医生', '检查执行与报告'),
+VALUES ('admin', '管理员', '系统管理与运营只读'),
+       ('doctor', '医生', '接诊与开方'),
+       ('pharmacist', '药师', '发药与库存'),
+       ('cashier', '挂号收费员', '现场挂号、签到、收费与退费'),
+       ('examiner', '检验检查医生', '检查执行与报告'),
        ('registrar', '挂号员', '现场挂号、签到与退号处理');
 
 INSERT IGNORE INTO sys_permission (perm_code, perm_name, perm_type, path, sort_no) VALUES

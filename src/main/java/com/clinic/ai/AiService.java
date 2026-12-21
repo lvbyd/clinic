@@ -5,6 +5,8 @@ import com.clinic.common.ErrorCode;
 import com.clinic.security.LoginUser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -26,6 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Service
 public class AiService {
+    private static final Logger log = LoggerFactory.getLogger(AiService.class);
     private static final String DISCLAIMER = "以上信息仅供参考，不能替代医生诊断";
     private static final String SYSTEM_PROMPT = """
             你是社区诊所的健康助手，面向社区居民提供健康科普、就医流程和诊所信息帮助。
@@ -55,6 +58,9 @@ public class AiService {
         this.toolService = toolService;
         this.objectMapper = objectMapper;
         this.jdbc = jdbc;
+        if (!StringUtils.hasText(properties.getApiKey())) {
+            log.warn("AI_API_KEY 未配置：AI 助手不可用，其他医疗业务不受影响。请通过环境变量注入密钥。");
+        }
     }
 
     public void requireConfigured() {
