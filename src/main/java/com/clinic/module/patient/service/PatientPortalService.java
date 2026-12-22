@@ -17,10 +17,12 @@ import com.clinic.module.charge.dto.CreateRefundRequestDTO;
 import com.clinic.module.charge.dto.RefundRequestBriefVO;
 import com.clinic.module.charge.entity.Charge;
 import com.clinic.module.charge.dto.RegistrationChargeVO;
+import com.clinic.module.charge.dto.UnifiedPendingChargeVO;
 import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.charge.mapper.RefundRequestMapper;
 import com.clinic.module.charge.service.ChargeService;
+import com.clinic.module.charge.service.PendingChargeQueryService;
 import com.clinic.module.charge.service.RefundRequestService;
 import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
@@ -84,6 +86,7 @@ public class PatientPortalService {
     private final ScheduleService scheduleService;
     private final RegistrationService registrationService;
     private final ChargeService chargeService;
+    private final PendingChargeQueryService pendingChargeQueryService;
     private final RefundRequestService refundRequestService;
     private final SysUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
@@ -98,7 +101,9 @@ public class PatientPortalService {
                                 DepartmentMapper departmentMapper,
                                 EmployeeMapper employeeMapper, ScheduleMapper scheduleMapper,
                                 ScheduleService scheduleService, RegistrationService registrationService,
-                                ChargeService chargeService, RefundRequestService refundRequestService,
+                                ChargeService chargeService,
+                                PendingChargeQueryService pendingChargeQueryService,
+                                RefundRequestService refundRequestService,
                                 SysUserMapper userMapper,
                                 PasswordEncoder passwordEncoder, AuditLogService auditLogService,
                                 ExamOrderMapper examOrderMapper,
@@ -116,6 +121,7 @@ public class PatientPortalService {
         this.scheduleService = scheduleService;
         this.registrationService = registrationService;
         this.chargeService = chargeService;
+        this.pendingChargeQueryService = pendingChargeQueryService;
         this.refundRequestService = refundRequestService;
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
@@ -356,12 +362,28 @@ public class PatientPortalService {
         return result.convert(p -> mapped.get(p.getId()));
     }
 
-    public List<PatientPrescriptionVO> pendingCharges(LoginUser user) {
+    public IPage<UnifiedPendingChargeVO> pendingUnified(LoginUser user, long page, long size, String sort) {
         Patient patient = currentPatient(user);
-        List<Prescription> list = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
+        return pendingChargeQueryService.pendingUnified(page, size, null, null, sort, patient.getId());
+    }
+
+    public List<PatientPrescriptionVO> pendingCharges(LoginUser user) {
+        return pendingCharges(user, "desc");
+    }
+
+    public List<PatientPrescriptionVO> pendingCharges(LoginUser user, String sort) {
+        Patient patient = currentPatient(user);
+        boolean asc = PendingChargeQueryService.ascending(sort);
+        var wrapper = Wrappers.<Prescription>lambdaQuery()
                 .eq(Prescription::getPatientId, patient.getId())
-                .eq(Prescription::getStatus, 1)
-                .orderByDesc(Prescription::getId));
+                .eq(Prescription::getStatus, 1);
+        if (asc) {
+            wrapper.orderByAsc(Prescription::getCreateTime);
+        } else {
+            wrapper.orderByDesc(Prescription::getCreateTime);
+        }
+        wrapper.orderByDesc(Prescription::getPresNo);
+        List<Prescription> list = presMapper.selectList(wrapper);
         return toPrescriptionVOs(list);
     }
 
@@ -396,11 +418,17 @@ public class PatientPortalService {
     }
 
     public IPage<PatientChargeVO> charges(long page, long size, LoginUser user) {
+        return charges(page, size, user, "desc");
+    }
+
+    public IPage<PatientChargeVO> charges(long page, long size, LoginUser user, String sort) {
         Patient patient = currentPatient(user);
+        boolean asc = PendingChargeQueryService.ascending(sort);
         IPage<Charge> result = chargeMapper.selectPage(new Page<>(page, size),
                 Wrappers.<Charge>lambdaQuery()
                         .eq(Charge::getPatientId, patient.getId())
-                        .orderByDesc(Charge::getId));
+                        .last("ORDER BY COALESCE(pay_time, create_time) " + (asc ? "ASC" : "DESC")
+                                + ", charge_no DESC, id DESC"));
         List<Charge> records = result.getRecords();
         if (records.isEmpty()) {
             return result.convert(c -> new PatientChargeVO(c.getId(), c.getChargeNo(),

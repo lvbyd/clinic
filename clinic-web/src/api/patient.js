@@ -21,6 +21,8 @@ export const patientApi = {
     request.get('/patient/prescriptions', { params, pageError: true, ...config }),
   pendingCharges: (config = {}) =>
     request.get('/patient/pending-charges', { pageError: true, ...config }),
+  pendingUnified: (params, config = {}) =>
+    request.get('/patient/pending-charges/unified', { params, pageError: true, ...config }),
   pendingRegistrationCharges: (config = {}) =>
     request.get('/patient/registration-charges', { pageError: true, ...config }),
   payRegistrationCharge: (id, payType = 2) =>

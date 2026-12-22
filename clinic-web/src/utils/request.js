@@ -8,7 +8,7 @@ import {
   isUnauthorized
 } from './apiError'
 import { navigateToPageError, shouldOpenErrorPage } from './pageError'
-import { getSessionEpoch, isStaleAuthFailure } from './authSession'
+import { getSessionEpoch, shouldIgnoreAuthFailure } from './authSession'
 
 const TOKEN_KEY = 'clinic_token'
 let redirectingToLogin = false
@@ -68,7 +68,7 @@ service.interceptors.response.use(
 
 function rejectRequest(apiError, config) {
   if (isUnauthorized(apiError)) {
-    if (config.ignoreAuthExpired || isStaleAuthFailure(config)) {
+    if (shouldIgnoreAuthFailure(config)) {
       return Promise.reject(apiError)
     }
     redirectToLogin()

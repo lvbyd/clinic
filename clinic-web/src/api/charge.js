@@ -3,6 +3,8 @@ import request from '../utils/request'
 export const chargeApi = {
   pendingPage: (params, config = {}) =>
     request.get('/charge/pending/page', { params, pageError: true, ...config }),
+  pendingUnified: (params, config = {}) =>
+    request.get('/charge/pending/unified', { params, pageError: true, ...config }),
   pendingRegistrations: (params = {}, config = {}) =>
     request.get('/charge/pending-registrations', { params, pageError: true, ...config }),
   collectRegistration: (id, payType = 1) =>

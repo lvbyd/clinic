@@ -94,7 +94,7 @@ export const useStaffBadgesStore = defineStore('staffBadges', () => {
         parts.pendingCharge = Number(summary?.pendingCount || 0)
         if (withOldest) {
           const result = await chargeApi.pendingPage(
-            { page: 1, size: PAGE_SIZE }, { silent: true }
+            { page: 1, size: PAGE_SIZE, sort: 'asc' }, { silent: true }
           )
           oldestRecords.pendingCharge = oldest(result?.records, 'createTime')
         }

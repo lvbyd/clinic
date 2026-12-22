@@ -7,6 +7,13 @@ import { chargeApi } from '../../api/charge'
 import { paymentApi } from '../../api/payment'
 import { examApi } from '../../api/exam'
 import { useStaffBadgesStore } from '../../store/staffBadges'
+import {
+  PENDING_SORT_KEY,
+  formatDateTime,
+  normalizeSort,
+  readStoredSort,
+  writeStoredSort
+} from '../../utils/pendingSort'
 
 const pendingRef = ref()
 const recordRef = ref()
@@ -15,6 +22,7 @@ const route = useRoute()
 const tabNames = ['pending', 'records', 'refunds']
 const activeTab = ref(tabNames.includes(route.query.tab) ? route.query.tab : 'pending')
 const now = ref(new Date())
+const pendingSort = ref(readStoredSort(PENDING_SORT_KEY))
 const staffBadges = useStaffBadgesStore()
 const paymentVisible = ref(false), paymentRows = ref([]), paymentLoading = ref(false)
 let clockTimer
@@ -46,54 +54,17 @@ watch(
   }
 )
 
-async function fetchPending(params) {
-  const [prescriptionPage, examRows, registrationRows] = await Promise.all([
-    chargeApi.pendingPage(params),
-    examApi.pendingForCharge({ keyword: params.keyword }),
-    chargeApi.pendingRegistrations({ keyword: params.keyword })
-  ])
-  let registrations = (registrationRows || []).map(row => ({
-    chargeKind: 'registration',
-    chargeId: row.chargeId,
-    presNo: row.chargeNo,
-    regId: row.regId,
-    regNo: row.regNo,
-    patientName: row.patientName,
-    patientGender: row.patientGender,
-    diagnosis: '门诊挂号费',
-    regFee: row.regFee,
-    presAmount: 0,
-    examAmount: 0,
-    totalAmount: row.totalAmount,
-    createTime: row.createTime
-  }))
-  let exams = (examRows || []).map(row => ({
-    chargeKind: 'exam',
-    examOrderId: row.order.id,
-    presNo: row.order.orderNo,
-    regId: row.order.regId,
-    regNo: '',
-    patientName: row.patientName,
-    patientGender: row.patientGender,
-    diagnosis: `检查：${row.items.map(item => item.itemName).join('、')}${row.fastingRequired ? '（空腹）' : ''}`,
-    regFee: 0,
-    presAmount: 0,
-    examAmount: row.order.totalAmount,
-    totalAmount: row.order.totalAmount,
-    createTime: row.order.orderedTime
-  }))
-  const prescriptions = ['exam', 'registration'].includes(params.kind) ? [] : (prescriptionPage?.records || [])
-  if (params.kind === 'exam') registrations = []
-  else if (params.kind === 'prescription') exams = []
-  else if (params.kind === 'registration') exams = []
-  const records = params.kind === 'exam' ? exams
-    : params.kind === 'prescription' ? prescriptions
-      : params.kind === 'registration' ? registrations
-        : [...registrations, ...exams, ...prescriptions]
-  return {
-    ...prescriptionPage,
-    total: records.length,
-    records
+function fetchPending(params) {
+  return chargeApi.pendingUnified({ ...params, sort: params.sort || pendingSort.value })
+}
+
+function changePendingSort(value) {
+  const next = normalizeSort(value)
+  pendingSort.value = next
+  writeStoredSort(PENDING_SORT_KEY, next)
+  if (pendingRef.value) {
+    pendingRef.value.query.sort = next
+    pendingRef.value.search()
   }
 }
 
@@ -136,7 +107,7 @@ async function submitCollect() {
   try {
     if (current.value.chargeKind === 'exam') {
       await examApi.pay(current.value.examOrderId, { payType: payType.value,
-        idempotencyKey: `window-exam-pay:${current.value.presNo}` })
+        idempotencyKey: `window-exam-pay:${current.value.bizNo}` })
     } else if (current.value.chargeKind === 'registration') {
       await chargeApi.collectRegistration(current.value.chargeId, payType.value)
     } else {
@@ -252,12 +223,18 @@ onBeforeUnmount(() => {
           v-if="activeTab === 'pending'"
           ref="pendingRef"
           :fetch="fetchPending"
-          :initial-query="{ kind: route.query.kind }"
+          :initial-query="{ kind: route.query.kind, sort: pendingSort }"
           :show-status="false"
-          keyword-placeholder="处方号 / 患者姓名"
-          empty-title="暂无待收费处方"
-          empty-description="医生开方后，待收费处方会按等待顺序出现在这里。"
+          keyword-placeholder="单号 / 患者姓名 / 手机号"
+          empty-title="暂无待收费项目"
+          empty-description="挂号费、处方费或检查费生成后，会按创建时间统一排序显示在这里。"
         >
+          <template #toolbar>
+            <el-radio-group :model-value="pendingSort" size="small" @change="changePendingSort">
+              <el-radio-button value="desc">最新优先</el-radio-button>
+              <el-radio-button value="asc">最早优先</el-radio-button>
+            </el-radio-group>
+          </template>
           <template #default="{ rows, loading }">
             <el-table v-loading="loading" :data="rows">
               <el-table-column label="患者与诊断" min-width="210">
@@ -274,18 +251,19 @@ onBeforeUnmount(() => {
                   <strong class="amount">¥{{ Number(row.totalAmount || 0).toFixed(2) }}</strong>
                 </template>
               </el-table-column>
-              <el-table-column label="构成" width="150">
+              <el-table-column label="构成" width="160">
                 <template #default="{ row }">
                   <span class="breakdown">
                     <template v-if="row.chargeKind === 'registration'">挂号费</template>
+                    <template v-else-if="row.chargeKind === 'exam'">检查费</template>
                     <template v-else>挂号 ¥{{ Number(row.regFee || 0).toFixed(2) }} · 处方 ¥{{ Number(row.presAmount || 0).toFixed(2) }}</template>
                   </span>
                 </template>
               </el-table-column>
-              <el-table-column label="等待" min-width="170">
+              <el-table-column label="等待" min-width="220">
                 <template #default="{ row }">
                   <strong class="secondary-strong">已等待 {{ waitingText(row.createTime) }}</strong>
-                  <small>{{ row.presNo }} · {{ row.regNo }}</small>
+                  <small>{{ formatDateTime(row.createTime) }} · {{ row.bizNo }}</small>
                 </template>
               </el-table-column>
               <el-table-column label="操作" width="144" fixed="right" align="right">

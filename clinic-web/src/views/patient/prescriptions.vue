@@ -6,13 +6,21 @@ import { patientApi } from '../../api/patient'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { examApi } from '../../api/exam'
 import AppEmptyState from '../../components/AppEmptyState.vue'
+import {
+  CHARGE_RECORD_SORT_KEY,
+  PENDING_SORT_KEY,
+  formatDateTime,
+  normalizeSort,
+  readStoredSort,
+  writeStoredSort
+} from '../../utils/pendingSort'
 import pharmacyIllustration from '../../assets/illustrations/pharmacy.webp'
 
 const router = useRouter()
 const activeTab = ref('pending')
-const pending = ref([])
-const pendingExams = ref([])
-const pendingRegistrations = ref([])
+const pendingItems = ref([])
+const pendingSort = ref(readStoredSort(PENDING_SORT_KEY))
+const recordSort = ref(readStoredSort(CHARGE_RECORD_SORT_KEY))
 const prescriptions = ref([])
 const charges = ref([])
 const loading = ref(false)
@@ -34,21 +42,39 @@ const refundVisible = ref(false)
 const refunding = ref(false)
 const refundCharge = ref(null)
 const refundReason = ref('')
-const unifiedPending = computed(() => [
-  ...pendingRegistrations.value.map(item => ({
+const unifiedPending = computed(() => pendingItems.value.map(item => {
+  const base = {
     ...item,
-    chargeKind: 'registration',
-    displayName: '门诊挂号费',
-    displayNo: item.regNo,
-    displayAmount: Number(item.totalAmount),
+    displayAmount: Number(item.totalAmount || 0),
     displayTime: item.createTime
-  })),
-  ...pending.value.map(item => ({ ...item, chargeKind: 'prescription', displayName: item.diagnosis, displayNo: item.presNo, displayAmount: Number(item.totalAmount) })),
-  ...pendingExams.value.map(item => ({ ...item, chargeKind: 'exam', examOrderId: item.order.id, displayName: item.items.map(i => i.itemName).join('、'), displayNo: item.order.orderNo, displayAmount: Number(item.order.totalAmount), totalAmount: Number(item.order.totalAmount), fastingRequired: item.fastingRequired, displayTime: item.order.orderedTime }))
-])
+  }
+  if (item.chargeKind === 'registration') {
+    return {
+      ...base,
+      displayName: item.displayName || '门诊挂号费',
+      displayNo: item.bizNo || item.regNo
+    }
+  }
+  if (item.chargeKind === 'exam') {
+    return {
+      ...base,
+      examOrderId: item.examOrderId,
+      displayName: item.displayName || (item.items || []).map(line => line.name).join('、'),
+      displayNo: item.bizNo,
+      fastingRequired: Boolean(item.fastingRequired)
+    }
+  }
+  return {
+    ...base,
+    presNo: item.bizNo,
+    displayName: item.displayName || item.diagnosis,
+    displayNo: item.bizNo,
+    items: (item.items || []).map(line => ({ medicineName: line.name, quantity: line.quantity }))
+  }
+}))
 const pendingTotal = computed(() => unifiedPending.value.reduce((sum, item) => sum + item.displayAmount, 0))
-const hasExpiredRegistration = computed(() => pendingRegistrations.value.some(item =>
-  item.paymentDeadline && deadlineTimestamp(item.paymentDeadline) <= nowMs.value))
+const hasExpiredRegistration = computed(() => unifiedPending.value.some(item =>
+  item.chargeKind === 'registration' && item.paymentDeadline && deadlineTimestamp(item.paymentDeadline) <= nowMs.value))
 
 const PRES_STATUS = {
   1: { text: '待缴费', type: 'warning' },
@@ -78,21 +104,40 @@ const REFUND_REQUEST_STATUS = {
 async function loadPending() {
   loading.value = true
   try {
-    const [prescriptionResult, examResult, registrationResult] = await Promise.allSettled([
-      patientApi.pendingCharges(), examApi.mine(), patientApi.pendingRegistrationCharges()
-    ])
-    pending.value = prescriptionResult.status === 'fulfilled' ? prescriptionResult.value || [] : []
-    pendingExams.value = examResult.status === 'fulfilled'
-      ? (examResult.value || []).filter(row => row.order.status === 1) : []
-    pendingRegistrations.value = registrationResult.status === 'fulfilled'
-      ? registrationResult.value || [] : []
+    const rows = []
+    const size = 200
+    let page = 1
+    let total = 0
+    do {
+      const data = await patientApi.pendingUnified({ page, size, sort: pendingSort.value })
+      const records = data?.records || []
+      rows.push(...records)
+      total = Number(data?.total || 0)
+      if (!records.length) break
+      page += 1
+    } while (rows.length < total && page <= 20)
+    pendingItems.value = rows
   } catch {
-    pending.value = []
-    pendingExams.value = []
-    pendingRegistrations.value = []
+    pendingItems.value = []
   } finally {
     loading.value = false
   }
+}
+
+function changePendingSort(value) {
+  const next = normalizeSort(value)
+  if (next === pendingSort.value) return
+  pendingSort.value = next
+  writeStoredSort(PENDING_SORT_KEY, next)
+  loadPending()
+}
+
+function changeRecordSort(value) {
+  const next = normalizeSort(value)
+  if (next === recordSort.value) return
+  recordSort.value = next
+  writeStoredSort(CHARGE_RECORD_SORT_KEY, next)
+  loadCharges(1)
 }
 
 async function loadPrescriptions(page = presPage.value) {
@@ -116,7 +161,7 @@ async function loadCharges(page = chargePage.value) {
   loading.value = true
   try {
     chargePage.value = page
-    const data = await patientApi.charges({ page: page, size: chargeSize.value })
+    const data = await patientApi.charges({ page: page, size: chargeSize.value, sort: recordSort.value })
     charges.value = data?.records || []
     chargeTotal.value = Number(data?.total || 0)
   } finally {
@@ -289,6 +334,13 @@ watch(activeTab, (tab) => {
         <div v-if="unifiedPending.length" class="pending-summary">
           <span>待缴项目 {{ unifiedPending.length }} 项</span>
           <strong>待缴总金额 ¥{{ pendingTotal.toFixed(2) }}</strong>
+          <div class="pending-sort">
+            <span class="sort-label">排序</span>
+            <el-radio-group :model-value="pendingSort" size="small" @change="changePendingSort">
+              <el-radio-button value="desc">最新优先</el-radio-button>
+              <el-radio-button value="asc">最早优先</el-radio-button>
+            </el-radio-group>
+          </div>
           <el-button type="primary" :loading="paying" :disabled="hasExpiredRegistration" @click="payAll">
             {{ hasExpiredRegistration ? '缴费已超时，正在刷新' : '一键缴清全部' }}
           </el-button>
@@ -300,7 +352,7 @@ watch(activeTab, (tab) => {
               <div>
                 <span class="type-tag" :class="pres.chargeKind">{{ pres.chargeKind === 'exam' ? '检查' : pres.chargeKind === 'registration' ? '挂号' : '处方' }}</span>
                 <strong>{{ pres.displayName }}</strong>
-                <span class="muted">{{ pres.chargeKind === 'exam' ? '检查单' : pres.chargeKind === 'registration' ? '挂号单' : '处方号' }} {{ pres.displayNo }} · {{ pres.displayTime || pres.createTime }}</span>
+                <span class="muted">{{ pres.chargeKind === 'exam' ? '检查单' : pres.chargeKind === 'registration' ? '挂号单' : '处方号' }} {{ pres.displayNo }} · {{ formatDateTime(pres.displayTime || pres.createTime) }}</span>
               </div>
               <div class="money">¥{{ Number(pres.displayAmount).toFixed(2) }}</div>
             </div>
@@ -416,12 +468,17 @@ watch(activeTab, (tab) => {
 
     <el-tab-pane label="缴费记录" name="charges">
       <div v-loading="loading">
-        <el-alert
-          type="info"
-          :closable="false"
-          title="退费申请提交后需等待工作人员审核；审核通过后系统同步办理退药、退款和状态更新。"
-          style="margin-bottom: 12px"
-        />
+        <div class="record-toolbar">
+          <el-alert
+            type="info"
+            :closable="false"
+            title="退费申请提交后需等待工作人员审核；审核通过后系统同步办理退药、退款和状态更新。"
+          />
+          <el-radio-group :model-value="recordSort" size="small" @change="changeRecordSort">
+            <el-radio-button value="desc">最新优先</el-radio-button>
+            <el-radio-button value="asc">最早优先</el-radio-button>
+          </el-radio-group>
+        </div>
         <AppEmptyState v-if="!charges.length" title="暂无缴费记录" description="完成缴费后，收费单和电子发票会显示在这里。" />
         <template v-else>
           <el-table :data="charges" border size="small">
@@ -464,7 +521,9 @@ watch(activeTab, (tab) => {
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="payTime" label="缴费时间" width="170" />
+            <el-table-column label="缴费时间" width="170">
+              <template #default="{ row }">{{ formatDateTime(row.payTime) }}</template>
+            </el-table-column>
             <el-table-column label="操作" width="190" fixed="right">
               <template #default="{ row }">
                 <el-button
@@ -507,12 +566,12 @@ watch(activeTab, (tab) => {
   <el-dialog v-model="payVisible" title="在线缴费" width="460px">
     <template v-if="current">
       <el-descriptions :column="1" border>
-        <el-descriptions-item :label="current.chargeKind === 'registration' ? '挂号单号' : '处方号'">
-          {{ current.chargeKind === 'registration' ? current.regNo : current.presNo }}
+        <el-descriptions-item :label="current.chargeKind === 'registration' ? '挂号单号' : current.chargeKind === 'exam' ? '检查单号' : '处方号'">
+          {{ current.chargeKind === 'registration' ? (current.bizNo || current.regNo) : current.bizNo }}
         </el-descriptions-item>
         <template v-if="current.chargeKind === 'registration'">
           <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
-          <el-descriptions-item label="缴费截止">{{ current.paymentDeadline || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="缴费截止">{{ formatDateTime(current.paymentDeadline) }}</el-descriptions-item>
           <el-descriptions-item label="剩余时间">
             <strong
               class="dialog-countdown"
@@ -521,6 +580,10 @@ watch(activeTab, (tab) => {
               {{ registrationPaymentExpired(current) ? '已超时' : registrationCountdown(current) }}
             </strong>
           </el-descriptions-item>
+        </template>
+        <template v-else-if="current.chargeKind === 'exam'">
+          <el-descriptions-item label="检查项目">{{ current.displayName }}</el-descriptions-item>
+          <el-descriptions-item label="检查费">¥{{ Number(current.totalAmount).toFixed(2) }}</el-descriptions-item>
         </template>
         <template v-else>
           <el-descriptions-item label="诊断">{{ current.diagnosis }}</el-descriptions-item>
@@ -548,7 +611,9 @@ watch(activeTab, (tab) => {
           ? (registrationPaymentExpired(current)
             ? '挂号缴费已超时，系统将取消挂号并释放号源，请重新挂号。'
             : '缴费成功后挂号才生效，有效期从号源当天起计算 7 天。')
-          : '缴费后请凭处方号到药房取药'"
+          : current.chargeKind === 'exam'
+            ? '缴费后请到检验科或影像科完成检查，报告出具后可在患者端查看。'
+            : '缴费后请凭处方号到药房取药'"
       />
     </template>
     <template #footer>
@@ -609,7 +674,7 @@ watch(activeTab, (tab) => {
 .pickup-guide div{display:flex;min-width:0;flex-direction:column;gap:4px}
 .pickup-guide strong{color:var(--patient-ink);font-size:16px}.pickup-guide span{color:var(--patient-muted);line-height:1.6}
 @media(max-width:640px){.pickup-guide img{width:88px;height:64px}}
-.pending-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;padding:14px 16px;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.pending-summary span{color:var(--ink-secondary);font-size:14px}.pending-summary strong{color:var(--patient-orange-deep);font-size:20px;font-variant-numeric:tabular-nums}.pending-summary .el-button{margin-left:auto}.type-tag{display:inline-flex;margin-right:8px;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:700}.type-tag.prescription{color:var(--accent);background:var(--accent-soft)}.type-tag.registration{color:#275f9f;background:#e8f1fc}.type-tag.exam{color:#8e4a25;background:var(--warning-soft)}
+.pending-summary{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px;padding:14px 16px;background:var(--bg-surface);border:1px solid var(--line);border-radius:var(--radius-card)}.pending-summary span{color:var(--ink-secondary);font-size:14px}.pending-summary strong{color:var(--patient-orange-deep);font-size:20px;font-variant-numeric:tabular-nums}.pending-sort{margin-left:auto;display:flex;align-items:center;gap:8px}.pending-sort .sort-label{font-size:12px;color:var(--patient-muted)}.pending-summary .el-button{margin-left:0}.record-toolbar{display:flex;align-items:center;gap:12px;margin-bottom:12px}.record-toolbar .el-alert{flex:1;margin-bottom:0}.type-tag{display:inline-flex;margin-right:8px;padding:2px 7px;border-radius:999px;font-size:12px;font-weight:700}.type-tag.prescription{color:var(--accent);background:var(--accent-soft)}.type-tag.registration{color:#275f9f;background:#e8f1fc}.type-tag.exam{color:#8e4a25;background:var(--warning-soft)}
 .pending-list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));

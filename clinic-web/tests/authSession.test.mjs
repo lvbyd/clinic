@@ -7,7 +7,9 @@ import {
   beginVoluntaryLogout,
   getSessionEpoch,
   isStaleAuthFailure,
-  resetAuthSessionState
+  isVoluntaryLogout,
+  resetAuthSessionState,
+  shouldIgnoreAuthFailure
 } from '../src/utils/authSession.js'
 
 test('voluntary logout invalidates in-flight request epochs', () => {
@@ -20,6 +22,13 @@ test('voluntary logout invalidates in-flight request epochs', () => {
 
   assert.equal(isStaleAuthFailure(inFlightRequest), true)
   assert.equal(isStaleAuthFailure({ authEpoch: getSessionEpoch() }), false)
+  assert.equal(isVoluntaryLogout(), true)
+  assert.equal(shouldIgnoreAuthFailure({ authEpoch: getSessionEpoch() }), true)
+
+  beginAuthenticatedSession()
+
+  assert.equal(isVoluntaryLogout(), false)
+  assert.equal(shouldIgnoreAuthFailure({ authEpoch: getSessionEpoch() }), false)
 })
 
 test('voluntary logout and passive expiry use distinct user messages', () => {

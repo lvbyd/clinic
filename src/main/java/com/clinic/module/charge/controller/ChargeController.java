@@ -4,9 +4,10 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.clinic.common.Result;
 import com.clinic.module.charge.dto.ChargeVO;
 import com.clinic.module.charge.dto.CollectDTO;
-import com.clinic.module.charge.dto.PendingChargeVO;
 import com.clinic.module.charge.dto.RegistrationChargeVO;
+import com.clinic.module.charge.dto.UnifiedPendingChargeVO;
 import com.clinic.module.charge.service.ChargeService;
+import com.clinic.module.charge.service.PendingChargeQueryService;
 import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -29,17 +30,21 @@ import java.util.List;
 public class ChargeController {
 
     private final ChargeService service;
+    private final PendingChargeQueryService pendingChargeQueryService;
 
-    public ChargeController(ChargeService service) {
+    public ChargeController(ChargeService service, PendingChargeQueryService pendingChargeQueryService) {
         this.service = service;
+        this.pendingChargeQueryService = pendingChargeQueryService;
     }
 
-    @GetMapping("/pending/page")
+    @GetMapping({"/pending/page", "/pending/unified"})
     @PreAuthorize("hasAuthority('charge:view')")
-    public Result<IPage<PendingChargeVO>> pending(@RequestParam(defaultValue = "1") long page,
-                                                  @RequestParam(defaultValue = "10") long size,
-                                                  @RequestParam(required = false) String keyword) {
-        return Result.ok(service.pending(page, size, keyword));
+    public Result<IPage<UnifiedPendingChargeVO>> pending(@RequestParam(defaultValue = "1") long page,
+                                                         @RequestParam(defaultValue = "10") long size,
+                                                         @RequestParam(required = false) String keyword,
+                                                         @RequestParam(required = false) String kind,
+                                                         @RequestParam(required = false) String sort) {
+        return Result.ok(pendingChargeQueryService.pendingUnified(page, size, keyword, kind, sort, null));
     }
 
     @GetMapping("/pending-registrations")

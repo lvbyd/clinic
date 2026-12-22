@@ -13,6 +13,7 @@ import com.clinic.module.patient.dto.PatientRegistrationVO;
 import com.clinic.module.patient.dto.PortalPayDTO;
 import com.clinic.module.patient.dto.PortalSummaryVO;
 import com.clinic.module.charge.dto.RegistrationChargeVO;
+import com.clinic.module.charge.dto.UnifiedPendingChargeVO;
 import com.clinic.module.patient.service.PatientPortalService;
 import com.clinic.module.registration.dto.DeptOptionVO;
 import com.clinic.module.registration.dto.RegistrationVO;
@@ -126,8 +127,19 @@ public class PatientPortalController {
     }
 
     @GetMapping("/pending-charges")
-    public Result<List<PatientPrescriptionVO>> pendingCharges(@AuthenticationPrincipal LoginUser user) {
-        return Result.ok(service.pendingCharges(user));
+    public Result<List<PatientPrescriptionVO>> pendingCharges(
+            @RequestParam(required = false) String sort,
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.pendingCharges(user, sort));
+    }
+
+    @GetMapping({"/pending-charges/unified", "/pending/unified"})
+    public Result<IPage<UnifiedPendingChargeVO>> pendingUnified(
+            @RequestParam(defaultValue = "1") long page,
+            @RequestParam(defaultValue = "200") long size,
+            @RequestParam(required = false) String sort,
+            @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(service.pendingUnified(user, page, size, sort));
     }
 
     @GetMapping("/registration-charges")
@@ -158,7 +170,8 @@ public class PatientPortalController {
     @GetMapping("/charges")
     public Result<IPage<PatientChargeVO>> charges(@RequestParam(defaultValue = "1") long page,
                                                   @RequestParam(defaultValue = "10") long size,
+                                                  @RequestParam(required = false) String sort,
                                                   @AuthenticationPrincipal LoginUser user) {
-        return Result.ok(service.charges(page, size, user));
+        return Result.ok(service.charges(page, size, user, sort));
     }
 }
