@@ -7,7 +7,8 @@ public record PublicDoctorVO(
         String title,
         Long deptId,
         String deptName,
-        String specialty
+        String specialty,
+        String searchInitials
 ) {
 }
 

@@ -31,6 +31,8 @@ public record RegistrationVO(
         LocalDateTime completedTime,
         LocalDateTime validUntil,
         Integer rescheduleCount,
-        LocalDateTime paymentDeadline
+        LocalDateTime paymentDeadline,
+        LocalDateTime checkinTime,
+        Integer queueNo
 ) {
 }

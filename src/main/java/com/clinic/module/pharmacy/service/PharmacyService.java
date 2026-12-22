@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
@@ -372,38 +373,30 @@ public class PharmacyService {
 
     public IPage<MedicineStockVO> stockPage(long page, long size, String keyword,
                                             Boolean warnOnly, String risk) {
-        var wrapper = Wrappers.<Medicine>lambdaQuery();
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(q -> q.like(Medicine::getMedName, keyword)
-                    .or().like(Medicine::getGenericName, keyword)
-                    .or().like(Medicine::getMedCode, keyword));
-        }
-        wrapper.orderByAsc(Medicine::getMedCode);
-
-        if (Boolean.TRUE.equals(warnOnly) || StringUtils.hasText(risk)) {
-            List<MedicineStockVO> filtered = toStockVOs(medicineMapper.selectList(wrapper)).stream()
-                    .filter(item -> !Boolean.TRUE.equals(warnOnly)
-                            || item.warn() || item.nearExpiryCount() > 0 || item.expiredCount() > 0)
-                    .filter(item -> !StringUtils.hasText(risk) || switch (risk) {
-                        case "low" -> item.warn();
-                        case "near" -> item.nearExpiryCount() > 0;
-                        case "expired" -> item.expiredCount() > 0;
-                        default -> true;
-                    })
-                    .toList();
-            int from = (int) Math.max(0, Math.min((page - 1) * size, filtered.size()));
-            int to = (int) Math.max(from, Math.min(page * size, filtered.size()));
-            Page<MedicineStockVO> result = new Page<>(page, size, filtered.size());
-            result.setRecords(filtered.subList(from, to));
-            return result;
-        }
-
-        IPage<Medicine> result = medicineMapper.selectPage(new Page<>(page, size), wrapper);
-        List<Medicine> records = result.getRecords();
-        List<MedicineStockVO> items = toStockVOs(records);
-        Map<Long, MedicineStockVO> mapped = items.stream()
-                .collect(Collectors.toMap(MedicineStockVO::id, Function.identity()));
-        return result.convert(m -> mapped.get(m.getId()));
+        List<Medicine> medicines = medicineMapper.selectList(
+                        Wrappers.<Medicine>lambdaQuery().orderByAsc(Medicine::getMedCode))
+                .stream()
+                .filter(item -> PinyinInitials.matchesAny(keyword,
+                        item.getMedName(), item.getGenericName(), item.getMedCode(),
+                        item.getType(), item.getManufacturer()))
+                .toList();
+        List<MedicineStockVO> filtered = toStockVOs(medicines).stream()
+                .filter(item -> !Boolean.TRUE.equals(warnOnly)
+                        || item.warn() || item.nearExpiryCount() > 0 || item.expiredCount() > 0)
+                .filter(item -> !StringUtils.hasText(risk) || switch (risk) {
+                    case "low" -> item.warn();
+                    case "near" -> item.nearExpiryCount() > 0;
+                    case "expired" -> item.expiredCount() > 0;
+                    default -> true;
+                })
+                .toList();
+        long safePage = Math.max(1, page);
+        long safeSize = Math.max(1, Math.min(size, 200));
+        int from = (int) Math.max(0, Math.min((safePage - 1) * safeSize, filtered.size()));
+        int to = (int) Math.max(from, Math.min(from + safeSize, filtered.size()));
+        Page<MedicineStockVO> result = new Page<>(safePage, safeSize, filtered.size());
+        result.setRecords(filtered.subList(from, to));
+        return result;
     }
 
     public Map<String, Object> stockSummary() {

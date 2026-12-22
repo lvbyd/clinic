@@ -30,6 +30,10 @@ public class Medicine {
 
     private String type;
 
+    private String manufacturer;
+
+    private Integer prescriptionType;
+
     private BigDecimal price;
 
     private Integer warnStock;

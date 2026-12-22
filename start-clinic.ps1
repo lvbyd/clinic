@@ -30,7 +30,10 @@ $migrations = @(
     "m29_doctor_accounts.sql",
     "m30_admin_user_provisioning.sql",
     "m30_schedule_allday.sql",
-    "m31_account_unique_keys.sql"
+    "m31_account_unique_keys.sql",
+    "m32_medicine_seed_expansion.sql",
+    "m33_role_permission_self_heal.sql",
+    "m34_fee_integrity_and_demo_expansion.sql"
 )
 
 $previousMysqlPassword = $env:MYSQL_PWD

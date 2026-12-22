@@ -2,6 +2,7 @@ package com.clinic.module.portal.service;
 
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.hospital.dto.HospitalInfoDTO;
 import com.clinic.module.hospital.service.HospitalContentService;
 import com.clinic.module.portal.dto.PublicArticleDetailVO;
@@ -46,7 +47,11 @@ public class PublicPortalService {
                 rs.getLong("id"),
                 rs.getString("name"),
                 rs.getString("location"),
-                rs.getInt("doctor_count")));
+                rs.getInt("doctor_count"),
+                "")).stream()
+                .map(item -> new PublicDepartmentVO(item.id(), item.name(), item.location(),
+                        item.doctorCount(), PinyinInitials.of(item.name())))
+                .toList();
     }
 
     public List<PublicDoctorVO> doctors() {
@@ -65,7 +70,12 @@ public class PublicPortalService {
                 rs.getString("title"),
                 rs.getLong("dept_id"),
                 rs.getString("dept_name"),
-                rs.getString("specialty")));
+                rs.getString("specialty"),
+                "")).stream()
+                .map(item -> new PublicDoctorVO(item.id(), item.empNo(), item.name(), item.title(),
+                        item.deptId(), item.deptName(), item.specialty(),
+                        PinyinInitials.of(item.name() + item.deptName())))
+                .toList();
     }
 
     public List<PublicArticleSummaryVO> articles() {

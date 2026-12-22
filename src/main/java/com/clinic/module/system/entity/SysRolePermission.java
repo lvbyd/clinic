@@ -17,6 +17,7 @@ public class SysRolePermission {
     private Long id;
     private Long roleId;
     private Long permissionId;
+    private Integer customized;
     @TableField(fill = FieldFill.INSERT)
     private LocalDateTime createTime;
     @TableField(fill = FieldFill.INSERT_UPDATE)

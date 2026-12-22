@@ -29,6 +29,9 @@ const submitting = ref(false)
 const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
 const registrations = ref([])
 const loadingList = ref(false)
+let doctorRequestSeq = 0
+let listRequestSeq = 0
+let summaryRequestSeq = 0
 const VISIT_STATUS = {
   1: { text: '待接诊', type: 'warning' },
   2: { text: '接诊中', type: 'primary' },
@@ -45,13 +48,18 @@ function statusMeta(row) {
   if (row.visitStatus === 1 && Number(row.regFee) > 0 && !row.validUntil && row.paymentDeadline) {
     return { text: '待缴费', type: 'warning' }
   }
+  if (row.visitStatus === 1 && row.validUntil) {
+    if (row.workDate && row.workDate > today()) return { text: '已预约', type: 'info' }
+    if (!row.checkinTime) return { text: '待签到', type: 'warning' }
+    return { text: '待接诊', type: 'primary' }
+  }
   return VISIT_STATUS[row.visitStatus] || { text: '未知状态', type: 'info' }
 }
 
 const listTitle = computed(() => {
   if (checkinPendingMode) return '有效期内待签到名单'
   if (cancelPendingMode) return `今日退号待退费 · ${date.value}`
-  return `当日挂号记录 · ${date.value}`
+  return `号源日挂号记录 · ${date.value}`
 })
 const listDescription = computed(() => {
   if (checkinPendingMode) return '号源日期已到、仍在 7 天有效期内且尚未签到的挂号；未来未到号源不计入。'
@@ -108,19 +116,26 @@ async function loadDoctors() {
     doctors.value = []
     return
   }
+  const requestSeq = ++doctorRequestSeq
   loadingDoctors.value = true
   try {
-    doctors.value = (await registrationApi.schedules({ deptId: deptId.value, date: date.value })) || []
+    const rows = (await registrationApi.schedules({ deptId: deptId.value, date: date.value })) || []
+    if (requestSeq === doctorRequestSeq) doctors.value = rows
   } finally {
-    loadingDoctors.value = false
+    if (requestSeq === doctorRequestSeq) loadingDoctors.value = false
   }
 }
 
 async function loadSummary() {
-  summary.value = (await registrationApi.summary()) || { total: 0, waiting: 0, cancelled: 0 }
+  const requestSeq = ++summaryRequestSeq
+  const data = await registrationApi.summary({ date: date.value }).catch(() => null)
+  if (requestSeq === summaryRequestSeq && data) {
+    summary.value = data
+  }
 }
 
 async function loadRegistrations() {
+  const requestSeq = ++listRequestSeq
   loadingList.value = true
   try {
     const data = await registrationApi.page({
@@ -131,10 +146,31 @@ async function loadRegistrations() {
       checkinPending: checkinPendingMode || undefined,
       cancelPending: cancelPendingMode || undefined
     })
-    registrations.value = data?.records || []
+    if (requestSeq === listRequestSeq) registrations.value = data?.records || []
   } finally {
-    loadingList.value = false
+    if (requestSeq === listRequestSeq) loadingList.value = false
   }
+}
+
+function canCheckin(row) {
+  return row.visitStatus === 1
+    && Boolean(row.validUntil)
+    && !row.checkinTime
+    && Boolean(row.workDate)
+    && row.workDate <= today()
+}
+
+async function checkinRegistration(row) {
+  await registrationApi.checkin(row.id)
+  ElMessage.success(`已为 ${row.patientName} 完成签到并进入候诊队列`)
+  await Promise.all([loadRegistrations(), loadSummary()])
+}
+
+function handleDateChange(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    date.value = value
+  }
+  picked.value = null
 }
 
 async function searchPatients() {
@@ -232,6 +268,7 @@ watch([deptId, date], () => {
 
 watch(date, () => {
   loadRegistrations()
+  loadSummary()
 })
 
 onMounted(async () => {
@@ -293,6 +330,7 @@ onMounted(async () => {
               value-format="YYYY-MM-DD"
               :disabled-date="disablePastDate"
               :clearable="false"
+              @change="handleDateChange"
               style="width: 150px"
             />
           </div>
@@ -333,7 +371,7 @@ onMounted(async () => {
                     :class="{ 'slot-current': isSlotCurrent(date, s.timeSlot) }"
                     @click="chooseSlot(doctor, s)"
                   >
-                    {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
+                    {{ formatVisitTime('', s.timeSlot) }} · ¥{{ Number(s.regFee || 0).toFixed(2) }}（余 {{ s.remainNum }}）
                   </el-button>
                 </div>
               </div>
@@ -382,7 +420,7 @@ onMounted(async () => {
             </template>
           </el-table-column>
           <el-table-column label="时段" min-width="175">
-            <template #default="{ row }">{{ formatVisitTime(date, row.timeSlot) }}</template>
+            <template #default="{ row }">{{ formatVisitTime(row.workDate, row.timeSlot) }}</template>
           </el-table-column>
           <el-table-column label="挂号费" width="90" align="right">
             <template #default="{ row }">¥{{ Number(row.regFee).toFixed(2) }}</template>
@@ -394,10 +432,19 @@ onMounted(async () => {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="96" fixed="right" align="right">
+          <el-table-column label="操作" width="150" fixed="right" align="right">
             <template #default="{ row }">
               <el-button
-                v-if="row.visitStatus === 1"
+                v-if="canCheckin(row)"
+                v-permission="'reg:add'"
+                type="primary"
+                plain
+                @click="checkinRegistration(row)"
+              >
+                签到
+              </el-button>
+              <el-button
+                v-if="row.visitStatus === 1 && !row.checkinTime"
                 v-permission="'reg:cancel'"
                 type="danger"
                 plain
@@ -405,6 +452,7 @@ onMounted(async () => {
               >
                 退号
               </el-button>
+              <el-tag v-else-if="row.checkinTime" type="success" size="small">已签到</el-tag>
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>

@@ -28,13 +28,12 @@ const STATUS = {
   3: { text: '已停诊', type: 'info' }
 }
 
-const form = reactive({ doctorId: null, workDate: '', timeSlot: '09:00-10:00', totalNum: 10, regFee: 10 })
+const form = reactive({ doctorId: null, workDate: '', timeSlot: '09:00-10:00', totalNum: 10 })
 const batchForm = reactive({
   doctorId: null,
   range: [],
   timeSlots: [...TIME_SLOTS],
-  totalNum: 10,
-  regFee: 10
+  totalNum: 10
 })
 
 const rules = {
@@ -53,6 +52,11 @@ function today() {
   const d = new Date()
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+function feeText(doctorId) {
+  const doctor = doctors.value.find(item => item.id === doctorId)
+  return doctor ? `¥${Number(doctor.regFee || 0).toFixed(2)}` : '选择医生后自动确定'
 }
 
 function fetchData(params) {
@@ -88,7 +92,7 @@ async function checkFutureSevenDays() {
 
 function openCreate() {
   editingId.value = null
-  Object.assign(form, { doctorId: null, workDate: today(), timeSlot: '09:00-10:00', totalNum: 10, regFee: 10 })
+  Object.assign(form, { doctorId: null, workDate: today(), timeSlot: '09:00-10:00', totalNum: 10 })
   dialogVisible.value = true
 }
 
@@ -98,8 +102,7 @@ function openEdit(row) {
     doctorId: row.doctorId,
     workDate: row.workDate,
     timeSlot: row.timeSlot,
-    totalNum: row.totalNum,
-    regFee: Number(row.regFee)
+    totalNum: row.totalNum
   })
   dialogVisible.value = true
 }
@@ -109,7 +112,7 @@ async function submit() {
   if (!valid) {
     return
   }
-  const payload = { ...form, regFee: Number(form.regFee) }
+  const payload = { ...form }
   if (editingId.value) {
     await scheduleApi.update(editingId.value, payload)
     ElMessage.success('修改成功')
@@ -127,8 +130,7 @@ function openBatch() {
     doctorId: null,
     range: [today(), today()],
     timeSlots: [...TIME_SLOTS],
-    totalNum: 10,
-    regFee: 10
+    totalNum: 10
   })
   batchVisible.value = true
 }
@@ -147,8 +149,7 @@ async function submitBatch() {
     startDate: batchForm.range[0],
     endDate: batchForm.range[1],
     timeSlots: batchForm.timeSlots,
-    totalNum: batchForm.totalNum,
-    regFee: Number(batchForm.regFee)
+    totalNum: batchForm.totalNum
   })
   ElMessage.success(`生成完成：新增 ${result.created} 条，跳过已存在 ${result.skipped} 条`)
   batchVisible.value = false
@@ -293,6 +294,7 @@ async function remove(row) {
             :value="d.id"
           />
         </el-select>
+        <span class="tip">挂号费按医生职称自动确定：{{ feeText(form.doctorId) }}</span>
       </el-form-item>
       <el-form-item label="出诊日期" prop="workDate">
         <el-date-picker
@@ -313,8 +315,8 @@ async function remove(row) {
         <span class="tip">已挂号的不算在内，改大改小会同步调整余号</span>
       </el-form-item>
       <el-form-item label="挂号费">
-        <el-input-number v-model="form.regFee" :min="0" :max="999" :precision="2" :step="5" />
-        <span class="tip">默认医生职称：主任 20 / 副主任 15 / 其他 10</span>
+        <strong>{{ feeText(form.doctorId) }}</strong>
+        <span class="tip">统一按职称：主任 20 / 副主任 15 / 主治 10 / 住院 8</span>
       </el-form-item>
     </el-form>
     <template #footer>
@@ -334,6 +336,7 @@ async function remove(row) {
             :value="d.id"
           />
         </el-select>
+        <span class="tip">挂号费按医生职称自动确定：{{ feeText(batchForm.doctorId) }}</span>
       </el-form-item>
       <el-form-item label="日期范围" prop="range">
         <el-date-picker

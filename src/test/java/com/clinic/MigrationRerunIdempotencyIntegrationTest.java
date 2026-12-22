@@ -26,12 +26,15 @@ class MigrationRerunIdempotencyIntegrationTest {
             "m29_doctor_accounts.sql",
             "m30_admin_user_provisioning.sql",
             "m30_schedule_allday.sql",
-            "m31_account_unique_keys.sql");
+            "m31_account_unique_keys.sql",
+            "m32_medicine_seed_expansion.sql",
+            "m33_role_permission_self_heal.sql",
+            "m34_fee_integrity_and_demo_expansion.sql");
 
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void rerunningM29ThroughM31TwiceLeavesAllTablesUnchanged() {
+    void rerunningM29ThroughM34TwiceLeavesAllTablesUnchanged() {
         Map<String, String> before = snapshot();
         applyAll();
         Map<String, String> afterFirst = snapshot();
@@ -105,6 +108,24 @@ class MigrationRerunIdempotencyIntegrationTest {
                 "role_id,permission_id,deleted"));
         data.put("sys_permission", digest("sys_permission",
                 "id,perm_code,perm_name,perm_type"));
+        data.put("medicine", digest("medicine",
+                "id,med_code,med_name,IFNULL(generic_name,''),IFNULL(manufacturer,''),"
+                        + "IFNULL(prescription_type,0),price,warn_stock,stock_total,status,deleted"));
+        data.put("medicine_batch", digest("medicine_batch",
+                "id,medicine_id,batch_no,production_date,expire_date,quantity,deleted"));
+        data.put("patient", digest("patient",
+                "id,IFNULL(name,''),IFNULL(gender,0),IFNULL(id_card,''),IFNULL(phone,''),"
+                        + "IFNULL(create_by,''),deleted"));
+        data.put("registration", digest("registration",
+                "id,reg_no,patient_id,doctor_id,schedule_id,reg_fee,visit_status,active_flag,checkin_time,deleted"));
+        data.put("medical_record", digest("medical_record",
+                "id,reg_id,patient_id,doctor_id,IFNULL(diagnosis,''),status,deleted"));
+        data.put("charge", digest("charge",
+                "id,charge_no,reg_id,amount,reg_fee,pay_status,pay_time,deleted"));
+        data.put("payment_transaction", digest("payment_transaction",
+                "id,txn_no,charge_id,amount,status,idempotency_key,paid_time,deleted"));
+        data.put("stock_log", digest("stock_log",
+                "id,medicine_id,type,quantity,biz_no,create_time,deleted"));
         return data;
     }
 

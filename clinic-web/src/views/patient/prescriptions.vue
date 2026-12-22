@@ -15,15 +15,17 @@ import {
   writeStoredSort
 } from '../../utils/pendingSort'
 import pharmacyIllustration from '../../assets/illustrations/pharmacy.webp'
+import { usePatientStore } from '../../store/patient'
 
 const router = useRouter()
+const patientStore = usePatientStore()
 const activeTab = ref('pending')
 const pendingItems = ref([])
 const pendingSort = ref(readStoredSort(PENDING_SORT_KEY))
 const recordSort = ref(readStoredSort(CHARGE_RECORD_SORT_KEY))
 const prescriptions = ref([])
 const charges = ref([])
-const loading = ref(false)
+const loading = ref(true)
 const presPage = ref(1)
 const presSize = ref(10)
 const presTotal = ref(0)
@@ -33,6 +35,7 @@ const chargeTotal = ref(0)
 const nowMs = ref(Date.now())
 let countdownTimer
 let refreshingTimedOut = false
+let pendingRequestSeq = 0
 
 const payVisible = ref(false)
 const paying = ref(false)
@@ -102,6 +105,7 @@ const REFUND_REQUEST_STATUS = {
 }
 
 async function loadPending() {
+  const requestSeq = ++pendingRequestSeq
   loading.value = true
   try {
     const rows = []
@@ -116,11 +120,11 @@ async function loadPending() {
       if (!records.length) break
       page += 1
     } while (rows.length < total && page <= 20)
-    pendingItems.value = rows
+    if (requestSeq === pendingRequestSeq) pendingItems.value = rows
   } catch {
-    pendingItems.value = []
+    if (requestSeq === pendingRequestSeq) pendingItems.value = []
   } finally {
-    loading.value = false
+    if (requestSeq === pendingRequestSeq) loading.value = false
   }
 }
 
@@ -288,8 +292,11 @@ async function submitRefund() {
   }
 }
 
-onMounted(() => {
-  loadPending()
+onMounted(async () => {
+  if (!patientStore.loaded) {
+    await patientStore.load({ silent: true }).catch(() => {})
+  }
+  await loadPending()
   countdownTimer = window.setInterval(() => {
     nowMs.value = Date.now()
     if (!refreshingTimedOut && hasExpiredRegistration.value) {
@@ -345,7 +352,11 @@ watch(activeTab, (tab) => {
             {{ hasExpiredRegistration ? '缴费已超时，正在刷新' : '一键缴清全部' }}
           </el-button>
         </div>
-        <AppEmptyState v-if="!unifiedPending.length" title="没有待缴费项目" description="新的挂号费、检查费和处方费会显示在这里。" />
+        <AppEmptyState
+          v-if="!loading && !unifiedPending.length"
+          title="没有待缴费项目"
+          description="新的挂号费、检查费和处方费会显示在这里。"
+        />
         <div v-else class="pending-list">
           <el-card v-for="pres in unifiedPending" :key="`${pres.chargeKind}-${pres.chargeId || pres.presId || pres.examOrderId}`" shadow="never" class="pending-card">
             <div class="head">

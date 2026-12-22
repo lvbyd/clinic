@@ -12,5 +12,7 @@ export const registrationApi = {
     request.get('/registration/departments', { pageError: true, ...config }),
   schedules: (params, config = {}) =>
     request.get('/registration/schedules', { params, pageError: true, ...config }),
-  summary: (config = {}) => request.get('/registration/summary', { pageError: true, ...config })
+  summary: (params = {}, config = {}) =>
+    request.get('/registration/summary', { params, pageError: true, ...config }),
+  checkin: (id) => request.post(`/registration/${id}/checkin`)
 }

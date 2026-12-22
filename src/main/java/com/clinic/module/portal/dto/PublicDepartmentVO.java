@@ -4,7 +4,8 @@ public record PublicDepartmentVO(
         Long id,
         String name,
         String location,
-        Integer doctorCount
+        Integer doctorCount,
+        String searchInitials
 ) {
 }
 

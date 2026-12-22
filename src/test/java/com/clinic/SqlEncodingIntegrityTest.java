@@ -29,6 +29,9 @@ class SqlEncodingIntegrityTest {
         assertTrue(migrations.size() >= 27, "SQL 迁移文件数量异常");
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m28_mojibake_fix.sql")));
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m29_doctor_accounts.sql")));
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m32_medicine_seed_expansion.sql")));
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m33_role_permission_self_heal.sql")));
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m34_fee_integrity_and_demo_expansion.sql")));
 
         String leadChars = "ãäåæçèé";
         for (Path migration : migrations) {
@@ -48,6 +51,14 @@ class SqlEncodingIntegrityTest {
         assertTrue(m29.contains("M29_DOCTOR_ACCOUNT_SUMMARY"));
         assertTrue(m29.contains("'doctor', '医生'"));
         assertTrue(m29.contains("ROW_NUMBER() OVER"));
+        String m32 = decodeStrictUtf8(Path.of("sql", "m32_medicine_seed_expansion.sql"));
+        assertTrue(m32.contains("M32_MEDICINE_EXPANSION"));
+        assertTrue(m32.contains("manufacturer"));
+        String m33 = decodeStrictUtf8(Path.of("sql", "m33_role_permission_self_heal.sql"));
+        assertTrue(m33.contains("M33_ROLE_PERMISSION_REPAIR"));
+        assertTrue(m33.contains("customized"));
+        String m34 = decodeStrictUtf8(Path.of("sql", "m34_fee_integrity_and_demo_expansion.sql"));
+        assertTrue(m34.contains("M34_FEE_AND_DEMO_EXPANSION"));
     }
 
     private String decodeStrictUtf8(Path path) throws CharacterCodingException {

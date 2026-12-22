@@ -33,7 +33,8 @@ const filteredDoctors = computed(() => {
     const nameMatch = String(doctor.name || '').toLowerCase().includes(q)
     const empNoMatch = String(doctor.empNo || '').toLowerCase().includes(q)
     const specMatch = String(doctor.specialty || '').toLowerCase().includes(q)
-    return nameMatch || empNoMatch || specMatch
+    const initialsMatch = String(doctor.searchInitials || '').toLowerCase().includes(q)
+    return nameMatch || empNoMatch || specMatch || initialsMatch
   })
 })
 

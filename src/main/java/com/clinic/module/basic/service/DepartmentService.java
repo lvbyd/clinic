@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.basic.dto.DepartmentDTO;
 import com.clinic.module.basic.dto.DepartmentVO;
 import com.clinic.module.basic.entity.Department;
@@ -31,15 +32,21 @@ public class DepartmentService {
 
     public IPage<DepartmentVO> page(long page, long size, String keyword, Integer status) {
         var wrapper = Wrappers.<Department>lambdaQuery();
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(q -> q.like(Department::getDeptName, keyword)
-                    .or().like(Department::getDeptCode, keyword));
-        }
         if (status != null) {
             wrapper.eq(Department::getStatus, status);
         }
         wrapper.orderByAsc(Department::getSortNo).orderByDesc(Department::getId);
-        return mapper.selectPage(new Page<>(page, size), wrapper).convert(this::toVO);
+        List<Department> filtered = mapper.selectList(wrapper).stream()
+                .filter(item -> PinyinInitials.matchesAny(keyword,
+                        item.getDeptName(), item.getDeptCode()))
+                .toList();
+        long safePage = Math.max(1, page);
+        long safeSize = Math.max(1, Math.min(size, 200));
+        int from = (int) Math.min((safePage - 1) * safeSize, filtered.size());
+        int to = (int) Math.min(from + safeSize, filtered.size());
+        Page<DepartmentVO> result = new Page<>(safePage, safeSize, filtered.size());
+        result.setRecords(filtered.subList(from, to).stream().map(this::toVO).toList());
+        return result;
     }
 
     public DepartmentVO get(Long id) {

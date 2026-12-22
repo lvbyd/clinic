@@ -102,7 +102,7 @@ public class ClinicQueueService {
                     boolean assigned = doctorId.equals(rs.getLong("doctor_id"));
                     boolean canStart = assigned && canonicalStatus == VisitStatuses.WAITING
                             && validUntil != null && validUntil.isAfter(LocalDateTime.now())
-                            && (workDate == null || !workDate.isAfter(LocalDate.now()) || checkinTime != null);
+                            && checkinTime != null;
                     boolean canSupplement = assigned && canonicalStatus == VisitStatuses.WAITING
                             && checkinTime == null && workDate != null
                             && workDate.isBefore(LocalDate.now())

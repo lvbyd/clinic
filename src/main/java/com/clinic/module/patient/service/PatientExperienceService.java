@@ -222,12 +222,23 @@ public class PatientExperienceService {
     // ---------- 到院签到与候诊 ----------
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> checkin(Long registrationId, LoginUser user) {
+        Long patientId = patient(user);
+        checkinInternal(registrationId, patientId, user);
+        return queue(registrationId, user);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> registrarCheckin(Long registrationId, LoginUser user) {
+        return checkinInternal(registrationId, null, user);
+    }
+
+    private Map<String, Object> checkinInternal(Long registrationId, Long ownerPatientId, LoginUser user) {
         registrationLifecycle.expirePaymentDue();
         registrationLifecycle.expireDue();
-        Long patientId = patient(user);
         Map<String, Object> reg = one("""
                 SELECT r.id,r.patient_id patientId,r.doctor_id doctorId,r.visit_status visitStatus,
-                       r.call_status callStatus,r.checkin_time checkinTime,r.valid_until validUntil,
+                       r.call_status callStatus,r.queue_no queueNo,
+                       r.checkin_time checkinTime,r.valid_until validUntil,
                        s.work_date workDate,
                        CASE WHEN r.reg_fee<=0 OR EXISTS (
                            SELECT 1 FROM charge c WHERE c.reg_id=r.id AND c.pres_id IS NULL
@@ -238,7 +249,7 @@ public class PatientExperienceService {
                 WHERE r.id=? AND r.deleted=0
                 FOR UPDATE
                 """, registrationId);
-        if (!Objects.equals(asLong(reg.get("patientId")), patientId)) {
+        if (ownerPatientId != null && !Objects.equals(asLong(reg.get("patientId")), ownerPatientId)) {
             throw new BizException(ErrorCode.FORBIDDEN, "挂号记录不属于当前就诊人");
         }
         LocalDateTime validUntil = asLocalDateTime(reg.get("validUntil"));
@@ -265,7 +276,8 @@ public class PatientExperienceService {
         boolean missed = asInt(reg.get("callStatus")) == 2;
         // 普通重复签到保持原候诊号；只有明确“过号后重新签到”才允许重新排号。
         if (reg.get("checkinTime") != null && !missed) {
-            return queue(registrationId, user);
+            return checkinResult(asLong(reg.get("id")), asLong(reg.get("doctorId")),
+                    asInt(reg.get("queueNo")), asLocalDateTime(reg.get("checkinTime")));
         }
         Long doctorId = asLong(reg.get("doctorId"));
         // 以医生行作为当天签到的串行化锁，避免两个患者同时拿到相同 queue_no。
@@ -300,7 +312,18 @@ public class PatientExperienceService {
         if (updated == 0) {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号状态已变化，请刷新后重试");
         }
-        return queue(registrationId, user);
+        return checkinResult(registrationId, doctorId, next, LocalDateTime.now());
+    }
+
+    private Map<String, Object> checkinResult(Long registrationId, Long doctorId,
+                                               Integer queueNo, LocalDateTime checkinTime) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("registrationId", registrationId);
+        result.put("doctorId", doctorId);
+        result.put("queueNo", queueNo);
+        result.put("checkinTime", checkinTime);
+        result.put("checkedIn", true);
+        return result;
     }
 
     public Map<String, Object> queue(Long registrationId, LoginUser user) {

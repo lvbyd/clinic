@@ -11,6 +11,8 @@ public record MedicineVO(
         String spec,
         String unit,
         String type,
+        String manufacturer,
+        Integer prescriptionType,
         BigDecimal price,
         Integer warnStock,
         Integer stockTotal,

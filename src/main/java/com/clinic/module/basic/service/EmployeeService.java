@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.basic.dto.EmployeeDTO;
 import com.clinic.module.basic.dto.EmployeeVO;
 import com.clinic.module.basic.entity.Department;
@@ -32,11 +33,6 @@ public class EmployeeService {
 
     public IPage<EmployeeVO> page(long page, long size, String keyword, Integer empType, Integer status) {
         var wrapper = Wrappers.<Employee>lambdaQuery();
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(q -> q.like(Employee::getName, keyword)
-                    .or().like(Employee::getEmpNo, keyword)
-                    .or().like(Employee::getPhone, keyword));
-        }
         if (empType != null) {
             wrapper.eq(Employee::getEmpType, empType);
         }
@@ -45,9 +41,20 @@ public class EmployeeService {
         }
         wrapper.orderByAsc(Employee::getEmpType).orderByAsc(Employee::getEmpNo);
 
-        IPage<Employee> result = mapper.selectPage(new Page<>(page, size), wrapper);
-        Map<Long, String> deptNames = departmentNames(result.getRecords());
-        return result.convert(e -> toVO(e, deptNames.get(e.getDeptId())));
+        List<Employee> all = mapper.selectList(wrapper);
+        Map<Long, String> deptNames = departmentNames(all);
+        List<EmployeeVO> filtered = all.stream()
+                .map(e -> toVO(e, deptNames.get(e.getDeptId())))
+                .filter(item -> PinyinInitials.matchesAny(keyword,
+                        item.name(), item.empNo(), item.phone(), item.deptName()))
+                .toList();
+        long safePage = Math.max(1, page);
+        long safeSize = Math.max(1, Math.min(size, 200));
+        int from = (int) Math.min((safePage - 1) * safeSize, filtered.size());
+        int to = (int) Math.min(from + safeSize, filtered.size());
+        Page<EmployeeVO> result = new Page<>(safePage, safeSize, filtered.size());
+        result.setRecords(filtered.subList(from, to));
+        return result;
     }
 
     public EmployeeVO get(Long id) {

@@ -25,6 +25,7 @@ const filteredDepartments = computed(() => {
   }
   return departments.value.filter(item =>
     String(item.name || '').toLowerCase().includes(q)
+      || String(item.searchInitials || '').toLowerCase().includes(q)
   )
 })
 

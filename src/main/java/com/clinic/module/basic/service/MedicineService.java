@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.basic.dto.MedicineDTO;
 import com.clinic.module.basic.dto.MedicineVO;
 import com.clinic.module.basic.entity.Medicine;
@@ -28,11 +29,6 @@ public class MedicineService {
 
     public IPage<MedicineVO> page(long page, long size, String keyword, String type, Integer status) {
         var wrapper = Wrappers.<Medicine>lambdaQuery();
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(q -> q.like(Medicine::getMedName, keyword)
-                    .or().like(Medicine::getGenericName, keyword)
-                    .or().like(Medicine::getMedCode, keyword));
-        }
         if (StringUtils.hasText(type)) {
             wrapper.eq(Medicine::getType, type);
         }
@@ -40,7 +36,17 @@ public class MedicineService {
             wrapper.eq(Medicine::getStatus, status);
         }
         wrapper.orderByDesc(Medicine::getId);
-        return mapper.selectPage(new Page<>(page, size), wrapper).convert(this::toVO);
+        List<Medicine> filtered = mapper.selectList(wrapper).stream()
+                .filter(item -> PinyinInitials.matchesAny(keyword,
+                        item.getMedName(), item.getGenericName(), item.getMedCode()))
+                .toList();
+        long safePage = Math.max(1, page);
+        long safeSize = Math.max(1, Math.min(size, 200));
+        int from = (int) Math.min((safePage - 1) * safeSize, filtered.size());
+        int to = (int) Math.min(from + safeSize, filtered.size());
+        Page<MedicineVO> result = new Page<>(safePage, safeSize, filtered.size());
+        result.setRecords(filtered.subList(from, to).stream().map(this::toVO).toList());
+        return result;
     }
 
     public MedicineVO get(Long id) {
@@ -112,6 +118,8 @@ public class MedicineService {
         entity.setSpec(dto.spec());
         entity.setUnit(dto.unit());
         entity.setType(dto.type());
+        entity.setManufacturer(dto.manufacturer());
+        entity.setPrescriptionType(dto.prescriptionType() == null ? 2 : dto.prescriptionType());
         entity.setPrice(dto.price() == null ? BigDecimal.ZERO : dto.price());
         entity.setWarnStock(dto.warnStock() == null ? 10 : dto.warnStock());
         entity.setStatus(dto.status() == null ? 1 : dto.status());
@@ -120,6 +128,7 @@ public class MedicineService {
     private MedicineVO toVO(Medicine entity) {
         return new MedicineVO(entity.getId(), entity.getMedCode(), entity.getMedName(),
                 entity.getGenericName(), entity.getSpec(), entity.getUnit(), entity.getType(),
+                entity.getManufacturer(), entity.getPrescriptionType(),
                 entity.getPrice(), entity.getWarnStock(), entity.getStockTotal(),
                 entity.getStatus(), entity.getCreateTime());
     }

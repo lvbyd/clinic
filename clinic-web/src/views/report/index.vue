@@ -1,13 +1,9 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import * as echarts from 'echarts'
 import { reportApi } from '../../api/report'
 import { formatTimeSlot } from '../../utils/schedule'
-
-echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
+import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const overview = ref({ todayVisits: 0, todayCharges: 0, todayRevenue: 0, pendingCharge: 0, pendingDispense: 0 })
 const visitRef = ref()
@@ -16,8 +12,18 @@ const deptRef = ref()
 const medicineRef = ref()
 const slotRef = ref()
 const satisfaction = ref([])
+const visitRows = ref([])
+const revenueRows = ref([])
+const deptRows = ref([])
+const medicineRows = ref([])
+const slotRows = ref([])
 
 const charts = []
+const visitHasData = computed(() => visitRows.value.some(item => Number(item.value || 0) > 0))
+const revenueHasData = computed(() => revenueRows.value.some(item => Number(item.value || 0) > 0))
+const deptHasData = computed(() => deptRows.value.some(item => Number(item.value || 0) > 0))
+const medicineHasData = computed(() => medicineRows.value.some(item => Number(item.value || 0) > 0))
+const slotHasData = computed(() => slotRows.value.some(item => Number(item.value || 0) > 0))
 
 const AXIS_COLOR = '#4c5d60'
 const SPLIT_COLOR = '#e2e7e5'
@@ -41,9 +47,13 @@ function init(el, option) {
     return null
   }
   const chart = echarts.init(el)
-  chart.setOption(option)
+  chart.setOption(option, true)
   charts.push(chart)
   return chart
+}
+
+function disposeCharts() {
+  charts.splice(0).forEach(chart => chart.dispose())
 }
 
 function lineOption(labels, values, name) {
@@ -165,22 +175,45 @@ async function loadAll() {
   ])
   overview.value = ov || overview.value
   satisfaction.value = satisfactionRows || []
+  visitRows.value = Array.isArray(visits) ? visits : []
+  revenueRows.value = Array.isArray(revenue) ? revenue : []
+  deptRows.value = Array.isArray(dept) ? dept : []
+  medicineRows.value = Array.isArray(medicine) ? medicine : []
+  slotRows.value = Array.isArray(slot) ? slot : []
+  await nextTick()
+  renderCharts()
+}
 
-  init(visitRef.value, lineOption(visits.map((i) => i.label), visits.map((i) => i.value), '挂号量'))
-  init(
-    revenueRef.value,
-    barOption(revenue.map((i) => i.label), revenue.map((i) => Number(i.value)), '收入', true)
-  )
-  init(
-    deptRef.value,
-    pieOption(dept.map((i) => ({ name: i.label, value: i.value })))
-  )
-  init(medicineRef.value, hBarOption(medicine))
-  init(slotRef.value, barOption(
-    slot.map(i => formatTimeSlot(i.label) || '时段待确认'),
-    slot.map(i => i.value),
-    '挂号量'
-  ))
+function renderCharts() {
+  disposeCharts()
+  if (visitHasData.value) {
+    init(visitRef.value, lineOption(
+      visitRows.value.map(item => item.label),
+      visitRows.value.map(item => Number(item.value || 0)),
+      '挂号量'
+    ))
+  }
+  if (revenueHasData.value) {
+    init(revenueRef.value, barOption(
+      revenueRows.value.map(item => item.label),
+      revenueRows.value.map(item => Number(item.value || 0)),
+      '收入', true
+    ))
+  }
+  if (deptHasData.value) {
+    init(deptRef.value, pieOption(deptRows.value.map(item => ({
+      name: item.label,
+      value: Number(item.value || 0)
+    }))))
+  }
+  if (medicineHasData.value) init(medicineRef.value, hBarOption(medicineRows.value))
+  if (slotHasData.value) {
+    init(slotRef.value, barOption(
+      slotRows.value.map(item => formatTimeSlot(item.label) || '时段待确认'),
+      slotRows.value.map(item => Number(item.value || 0)),
+      '挂号量'
+    ))
+  }
 }
 
 function resize() {
@@ -194,7 +227,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
-  charts.forEach((chart) => chart.dispose())
+  disposeCharts()
 })
 </script>
 
@@ -209,25 +242,30 @@ onBeforeUnmount(() => {
     <div class="grid">
       <el-card shadow="never">
         <template #header>门诊量趋势（近 7 天）</template>
-        <div ref="visitRef" class="chart"></div>
+        <div v-if="visitHasData" ref="visitRef" class="chart"></div>
+        <AppEmptyState v-else compact title="近 7 天暂无就诊量" description="产生挂号或就诊记录后，这里会显示每日趋势。" />
       </el-card>
       <el-card shadow="never">
         <template #header>收入趋势（近 7 天）</template>
-        <div ref="revenueRef" class="chart"></div>
+        <div v-if="revenueHasData" ref="revenueRef" class="chart"></div>
+        <AppEmptyState v-else compact title="近 7 天暂无收入" description="完成缴费后，这里会显示每日收入趋势。" />
       </el-card>
       <el-card shadow="never">
         <template #header>科室分布（近 30 天）</template>
-        <div ref="deptRef" class="chart"></div>
+        <div v-if="deptHasData" ref="deptRef" class="chart"></div>
+        <AppEmptyState v-else compact title="近 30 天暂无科室挂号量" description="产生挂号记录后，这里会显示科室分布。" />
       </el-card>
       <el-card shadow="never">
         <template #header>药品净消耗 Top 10（近 30 天，发药减退药）</template>
-        <div ref="medicineRef" class="chart"></div>
+        <div v-if="medicineHasData" ref="medicineRef" class="chart"></div>
+        <AppEmptyState v-else compact title="近 30 天暂无药品净消耗" description="发药或退药后会在这里形成排行。" />
       </el-card>
     </div>
 
     <el-card shadow="never" style="margin-top: 12px">
       <template #header>时段热度（近 7 天挂号量）</template>
-      <div ref="slotRef" class="chart short"></div>
+      <div v-if="slotHasData" ref="slotRef" class="chart short"></div>
+      <AppEmptyState v-else compact title="近 7 天暂无挂号时段数据" description="产生挂号后可按小时查看时段热度。" />
     </el-card>
     <el-card shadow="never" style="margin-top: 12px">
       <template #header>科室满意度排行</template>

@@ -222,6 +222,7 @@ public class SystemManageService {
             relation.setRoleId(roleId);
             relation.setPermissionId(permissionId);
             relation.setCreateBy("system:" + operatorId);
+            relation.setCustomized(1);
             relation.setDeleted(0);
             rolePermissionMapper.insert(relation);
         }

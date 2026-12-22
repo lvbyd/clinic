@@ -14,6 +14,7 @@ import com.clinic.module.pharmacy.service.PharmacyService;
 import com.clinic.module.report.dto.ChartPointVO;
 import com.clinic.module.report.service.ReportService;
 import com.clinic.module.registration.service.RegistrationLifecycleService;
+import com.clinic.module.registration.service.RegistrationService;
 import com.clinic.security.LoginUser;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -48,17 +49,20 @@ public class DashboardService {
     private final PharmacyService pharmacyService;
     private final ClinicQueueService clinicQueueService;
     private final RegistrationLifecycleService registrationLifecycle;
+    private final RegistrationService registrationService;
 
     public DashboardService(JdbcTemplate jdbc, ReportService reportService,
                             ReportReminderService reminderService, PharmacyService pharmacyService,
                             ClinicQueueService clinicQueueService,
-                            RegistrationLifecycleService registrationLifecycle) {
+                            RegistrationLifecycleService registrationLifecycle,
+                            RegistrationService registrationService) {
         this.jdbc = jdbc;
         this.reportService = reportService;
         this.reminderService = reminderService;
         this.pharmacyService = pharmacyService;
         this.clinicQueueService = clinicQueueService;
         this.registrationLifecycle = registrationLifecycle;
+        this.registrationService = registrationService;
     }
 
     public DashboardCardVO card(LoginUser user, String key) {
@@ -520,17 +524,16 @@ public class DashboardService {
 
     private DashboardResult registrarCheckinPending() {
         registrationLifecycle.touch();
-        String base = """
-                FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                LEFT JOIN patient p ON p.id=r.patient_id JOIN department d ON d.id=r.dept_id
-                WHERE r.deleted=0 AND r.visit_status=1 AND r.checkin_time IS NULL
-                  AND s.work_date<=CURDATE() AND r.valid_until>=NOW()
-                """;
-        long count = count("SELECT COUNT(*) " + base);
-        List<DashboardItemVO> items = items("""
-                SELECT r.reg_no primaryText,COALESCE(p.name,'姓名待确认') secondaryText,
-                       CONCAT(d.dept_name,' · ',s.time_slot) metaText,'待签到' statusText
-                """ + base + " ORDER BY r.reg_time");
+        var pending = registrationService.page(1, 100, null, null, null, true, null);
+        long count = pending.getTotal();
+        List<DashboardItemVO> items = pending.getRecords().stream()
+                .map(row -> new DashboardItemVO(
+                        row.regNo(),
+                        row.patientName() == null ? "姓名待确认" : row.patientName(),
+                        (row.workDate() == null ? "日期待确认" : row.workDate())
+                                + " · " + (row.timeSlot() == null ? "时段待确认" : row.timeSlot()),
+                        "待签到"))
+                .toList();
         return countResult("registrar-checkin-pending", "今日待签到", count, "人",
                 count == 0 ? "当前没有等待签到的有效挂号" : "点击查看有效期内待签到名单", count == 0 ? "success" : "warning",
                 List.of("号源日：" + LocalDate.now() + "及以前", "状态：待签到且在有效期内"), List.of(), items);

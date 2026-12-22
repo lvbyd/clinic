@@ -14,6 +14,8 @@ public record MedicineDTO(
         @Size(max = 64, message = "规格过长") String spec,
         @Size(max = 16, message = "单位过长") String unit,
         @Size(max = 32, message = "分类过长") String type,
+        @Size(max = 128, message = "厂家名称过长") String manufacturer,
+        Integer prescriptionType,
         @NotNull(message = "单价不能为空") @DecimalMin(value = "0", message = "单价不能为负") BigDecimal price,
         Integer warnStock,
         Integer status

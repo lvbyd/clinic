@@ -42,12 +42,19 @@ class MigrationManifestConsistencyTest {
                 "m29_doctor_accounts.sql",
                 "m30_admin_user_provisioning.sql",
                 "m30_schedule_allday.sql",
-                "m31_account_unique_keys.sql")));
+                "m31_account_unique_keys.sql",
+                "m32_medicine_seed_expansion.sql",
+                "m33_role_permission_self_heal.sql",
+                "m34_fee_integrity_and_demo_expansion.sql")));
 
         long m30Count = sqlFiles.stream().filter(name -> name.startsWith("m30_")).count();
         assertEquals(2, m30Count, "m30 命名已冻结，只允许 m30_admin_user_provisioning 与 m30_schedule_allday");
-        assertEquals(List.of("m30_admin_user_provisioning.sql", "m30_schedule_allday.sql", "m31_account_unique_keys.sql"),
-                composeOrder.subList(composeOrder.size() - 3, composeOrder.size()));
+        assertEquals(List.of(
+                        "m30_admin_user_provisioning.sql", "m30_schedule_allday.sql",
+                        "m31_account_unique_keys.sql", "m32_medicine_seed_expansion.sql",
+                        "m33_role_permission_self_heal.sql",
+                        "m34_fee_integrity_and_demo_expansion.sql"),
+                composeOrder.subList(composeOrder.size() - 6, composeOrder.size()));
     }
 
     private List<String> composeOrder() throws Exception {

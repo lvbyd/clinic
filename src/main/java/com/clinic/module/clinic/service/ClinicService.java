@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.common.PinyinInitials;
 import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.basic.entity.Department;
 import com.clinic.module.basic.entity.Employee;
@@ -140,7 +141,11 @@ public class ClinicService {
     @Transactional
     public void start(Long regId, LoginUser user) {
         registrationLifecycle.expireDue();
-        Registration reg = requireReg(regId);
+        // 行锁读取最新签到/缴费状态，避免同一事务或并发请求使用缓存旧值。
+        Registration reg = registrationMapper.selectByIdForUpdate(regId);
+        if (reg == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "挂号记录不存在");
+        }
         doctorGuard.requireAssignedDoctor(reg, user);
         requireNotPaymentTimedOut(reg);
         requirePaidForTreatment(reg, "开始接诊");
@@ -162,13 +167,16 @@ public class ClinicService {
         }
         Schedule schedule = scheduleMapper.selectById(reg.getScheduleId());
         LocalDate today = LocalDate.now();
-        if (schedule != null && schedule.getWorkDate() != null
-                && schedule.getWorkDate().isAfter(today) && reg.getCheckinTime() == null) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "尚未到号源日期且未签到，暂不能提前接诊");
-        }
-        if (schedule != null && schedule.getWorkDate() != null
-                && schedule.getWorkDate().isBefore(today) && reg.getCheckinTime() == null) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "该挂号已爽约，请从“爽约未到”名单补接诊");
+        if (reg.getCheckinTime() == null) {
+            if (schedule != null && schedule.getWorkDate() != null
+                    && schedule.getWorkDate().isAfter(today)) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "尚未到号源日期且未签到，暂不能提前接诊");
+            }
+            if (schedule != null && schedule.getWorkDate() != null
+                    && schedule.getWorkDate().isBefore(today)) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "该挂号已爽约，请从“爽约未到”名单补接诊");
+            }
+            throw new BizException(ErrorCode.BIZ_ERROR, "请先到挂号收费窗口签到，再开始接诊");
         }
         var update = Wrappers.<Registration>lambdaUpdate()
                 .eq(Registration::getId, regId)
@@ -401,13 +409,11 @@ public class ClinicService {
 
     public List<MedicineOptionVO> medicines(String keyword) {
         var wrapper = Wrappers.<Medicine>lambdaQuery().eq(Medicine::getStatus, 1);
-        if (StringUtils.hasText(keyword)) {
-            wrapper.and(q -> q.like(Medicine::getMedName, keyword)
-                    .or().like(Medicine::getGenericName, keyword)
-                    .or().like(Medicine::getMedCode, keyword));
-        }
-        wrapper.orderByAsc(Medicine::getMedName).last("LIMIT 20");
+        wrapper.orderByAsc(Medicine::getMedName);
         return medicineMapper.selectList(wrapper).stream()
+                .filter(m -> PinyinInitials.matchesAny(keyword,
+                        m.getMedName(), m.getGenericName(), m.getMedCode()))
+                .limit(20)
                 .map(m -> new MedicineOptionVO(m.getId(), m.getMedCode(), m.getMedName(), m.getSpec(),
                         m.getUnit(), m.getType(), m.getPrice(), m.getStockTotal()))
                 .toList();
@@ -460,6 +466,7 @@ public class ClinicService {
 
     private QueueVO toQueueVO(Registration reg, Patient patient, Employee doctor,
                               Department dept, Schedule schedule, LoginUser user) {
+        // 接诊页展示本次就诊人的档案联系电话；登录用户名/账号手机号不能代替家属或历史档案。
         return new QueueVO(reg.getId(), reg.getRegNo(), reg.getPatientId(),
                 patient == null ? null : patient.getName(),
                 patient == null ? null : patient.getGender(),

@@ -31,6 +31,8 @@ import com.clinic.module.registration.service.RegistrationLifecycleService;
 import com.clinic.module.registration.service.RegistrationService;
 import com.clinic.module.schedule.entity.Schedule;
 import com.clinic.module.schedule.mapper.ScheduleMapper;
+import com.clinic.module.schedule.dto.ScheduleDTO;
+import com.clinic.module.schedule.service.ScheduleService;
 import com.clinic.security.LoginUser;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -70,6 +72,7 @@ class AppointmentLifecycleIntegrationTest {
     @Autowired FollowUpService followUpService;
     @Autowired RegistrationService registrationService;
     @Autowired PharmacyService pharmacyService;
+    @Autowired ScheduleService scheduleService;
 
     @Test
     void checkinRejectsSourceDayBeforeAndExpiryUsesIndependentAuditedState() {
@@ -368,7 +371,7 @@ class AppointmentLifecycleIntegrationTest {
     }
 
     @Test
-    void unpaidStartIsRejectedAndPaidStartSucceeds() {
+    void unpaidStartIsRejectedAndPaidCheckinStartSucceeds() {
         Fixture fixture = fixture();
         Schedule today = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
         Registration registration = registration(fixture.patient(), fixture.doctor(), today, 1, true);
@@ -379,8 +382,64 @@ class AppointmentLifecycleIntegrationTest {
         assertEquals(1, registrationMapper.selectById(registration.getId()).getVisitStatus());
 
         payRegistrationCharge(registration);
+        assertFalse(registrationMapper.selectById(registration.getId()).getVisitStatus() == 2);
+        BizException notCheckedIn = assertThrows(BizException.class,
+                () -> clinicService.start(registration.getId(), doctor));
+        assertTrue(notCheckedIn.getMessage().contains("请先") && notCheckedIn.getMessage().contains("签到"));
+        assertTrue((Boolean) experienceService.registrarCheckin(
+                registration.getId(), user(920_000_001L, "m51-cashier", "cashier")).get("checkedIn"));
         clinicService.start(registration.getId(), doctor);
         assertEquals(2, registrationMapper.selectById(registration.getId()).getVisitStatus());
+    }
+
+    @Test
+    void scheduleTitleFeeIsSharedBySlotRegistrationAndRegistrationCharge() {
+        Fixture fixture = fixture();
+        LocalDate workDate = LocalDate.now().plusDays(3);
+        String slot = String.format("M51-%012d", Math.abs(System.nanoTime() % 1_000_000_000_000L));
+        Long scheduleId = scheduleService.create(new ScheduleDTO(
+                fixture.doctor().getId(), workDate, slot, 2, new BigDecimal("99.00")));
+        Schedule stored = scheduleMapper.selectById(scheduleId);
+        assertEquals(0, new BigDecimal("10.00").compareTo(stored.getRegFee()));
+
+        scheduleService.update(scheduleId, new ScheduleDTO(
+                fixture.doctor().getId(), workDate, slot, 3, new BigDecimal("88.00")));
+        assertEquals(0, new BigDecimal("10.00").compareTo(
+                scheduleMapper.selectById(scheduleId).getRegFee()));
+
+        var created = portalService.createRegistration(scheduleId, patientUser(fixture.patient()));
+        assertEquals(0, new BigDecimal("10.00").compareTo(created.regFee()));
+        assertEquals(0, new BigDecimal("10.00").compareTo(
+                registrationMapper.selectById(created.id()).getRegFee()));
+        Charge charge = chargeMapper.selectById(registrationChargeId(
+                registrationMapper.selectById(created.id())));
+        assertEquals(0, new BigDecimal("10.00").compareTo(charge.getRegFee()));
+        assertEquals(0, new BigDecimal("10.00").compareTo(charge.getAmount()));
+
+        assertEquals(0, new BigDecimal("20.00").compareTo(ScheduleService.feeForTitle("主任医师")));
+        assertEquals(0, new BigDecimal("15.00").compareTo(ScheduleService.feeForTitle("副主任医师")));
+        assertEquals(0, new BigDecimal("10.00").compareTo(ScheduleService.feeForTitle("主治医师")));
+        assertEquals(0, new BigDecimal("8.00").compareTo(ScheduleService.feeForTitle("住院医师")));
+    }
+
+    @Test
+    void visitAndRegistrationDisplayThePatientArchivePhone() {
+        Fixture fixture = fixture();
+        Patient patient = fixture.patient();
+        patient.setPhone("1370000" + String.format("%04d",
+                Math.abs(SEQ.incrementAndGet() % 10_000)));
+        patientMapper.updateById(patient);
+        Schedule today = schedule(fixture.doctor(), LocalDate.now(), 3, 2);
+        Registration registration = registration(patient, fixture.doctor(), today, 1, true);
+        payRegistrationCharge(registration);
+        experienceService.registrarCheckin(registration.getId(),
+                user(920_000_002L, "m51-phone-cashier", "cashier"));
+        LoginUser doctor = user(fixture.doctor().getUserId(), "m51-phone-doctor", "doctor");
+        clinicService.start(registration.getId(), doctor);
+
+        assertEquals(patient.getPhone(),
+                clinicService.visit(registration.getId(), doctor).registration().patientPhone());
+        assertEquals(patient.getPhone(), registrationService.get(registration.getId()).patientPhone());
     }
 
     @Test
@@ -580,6 +639,7 @@ class AppointmentLifecycleIntegrationTest {
                 schedule, 1, true);
         LoginUser doctor = user(fixture.doctor().getUserId(), "m25-refund-doctor", "doctor");
         payRegistrationCharge(registration);
+        experienceService.checkin(registration.getId(), patientUser(fixture.patient()));
         clinicService.start(registration.getId(), doctor);
         chargeService.refund(registrationChargeId(registration), "退挂号费",
                 user(910_000_003L, "m25-independent-refund", "cashier"));

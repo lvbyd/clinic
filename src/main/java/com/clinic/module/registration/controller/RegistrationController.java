@@ -8,6 +8,7 @@ import com.clinic.module.registration.dto.PatientBriefVO;
 import com.clinic.module.registration.dto.RegistrationDTO;
 import com.clinic.module.registration.dto.RegistrationVO;
 import com.clinic.module.registration.service.RegistrationService;
+import com.clinic.module.patient.service.PatientExperienceService;
 import com.clinic.module.schedule.dto.DoctorScheduleVO;
 import com.clinic.security.LoginUser;
 import jakarta.validation.Valid;
@@ -32,9 +33,12 @@ import java.util.Map;
 public class RegistrationController {
 
     private final RegistrationService service;
+    private final PatientExperienceService patientExperienceService;
 
-    public RegistrationController(RegistrationService service) {
+    public RegistrationController(RegistrationService service,
+                                  PatientExperienceService patientExperienceService) {
         this.service = service;
+        this.patientExperienceService = patientExperienceService;
     }
 
     @GetMapping("/page")
@@ -79,8 +83,10 @@ public class RegistrationController {
 
     @GetMapping("/summary")
     @PreAuthorize("hasAuthority('reg:view')")
-    public Result<Map<String, Object>> summary() {
-        return Result.ok(service.todaySummary());
+    public Result<Map<String, Object>> summary(
+            @RequestParam(required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        return Result.ok(service.summary(date));
     }
 
     @GetMapping("/{id}")
@@ -103,5 +109,12 @@ public class RegistrationController {
                                @AuthenticationPrincipal LoginUser user) {
         service.cancel(id, reason, user == null ? null : user.getId());
         return Result.ok();
+    }
+
+    @PostMapping("/{id}/checkin")
+    @PreAuthorize("hasAuthority('reg:add')")
+    public Result<Map<String, Object>> checkin(@PathVariable Long id,
+                                                @AuthenticationPrincipal LoginUser user) {
+        return Result.ok(patientExperienceService.registrarCheckin(id, user));
     }
 }

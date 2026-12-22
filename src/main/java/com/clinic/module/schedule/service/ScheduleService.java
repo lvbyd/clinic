@@ -44,7 +44,8 @@ public class ScheduleService {
 
     private static final BigDecimal FEE_CHIEF = new BigDecimal("20.00");
     private static final BigDecimal FEE_ASSOCIATE = new BigDecimal("15.00");
-    private static final BigDecimal FEE_DEFAULT = new BigDecimal("10.00");
+    private static final BigDecimal FEE_ATTENDING = new BigDecimal("10.00");
+    private static final BigDecimal FEE_RESIDENT = new BigDecimal("8.00");
     private static final int DEFAULT_TOTAL_NUM = 10;
     private static final int SENIOR_TOTAL_NUM = 12;
 
@@ -131,7 +132,8 @@ public class ScheduleService {
         entity.setTimeSlot(dto.timeSlot());
         entity.setTotalNum(dto.totalNum());
         entity.setRemainNum(dto.totalNum());
-        entity.setRegFee(feeOf(dto.regFee(), doctor));
+        // 挂号费以医生职称为唯一来源，请求中的 regFee 仅为旧客户端兼容字段。
+        entity.setRegFee(feeForTitle(doctor.getTitle()));
         entity.setVersion(0);
         entity.setStatus(1);
         mapper.insert(entity);
@@ -168,7 +170,7 @@ public class ScheduleService {
                 entity.setTimeSlot(slot);
                 entity.setTotalNum(dto.totalNum());
                 entity.setRemainNum(dto.totalNum());
-                entity.setRegFee(feeOf(dto.regFee(), doctor));
+                entity.setRegFee(feeForTitle(doctor.getTitle()));
                 entity.setVersion(0);
                 entity.setStatus(1);
                 mapper.insert(entity);
@@ -191,9 +193,8 @@ public class ScheduleService {
         int diff = dto.totalNum() - entity.getTotalNum();
         entity.setTotalNum(dto.totalNum());
         entity.setRemainNum(Math.max(0, entity.getRemainNum() + diff));
-        if (dto.regFee() != null) {
-            entity.setRegFee(dto.regFee());
-        }
+        Employee doctor = employeeMapper.selectById(entity.getDoctorId());
+        entity.setRegFee(feeForTitle(doctor == null ? null : doctor.getTitle()));
         if (entity.getRemainNum() == 0 && entity.getStatus() == 1) {
             entity.setStatus(2);
         } else if (entity.getRemainNum() > 0 && entity.getStatus() == 2) {
@@ -240,6 +241,7 @@ public class ScheduleService {
             item.put("title", e.getTitle());
             item.put("deptId", e.getDeptId());
             item.put("deptName", deptNames.get(e.getDeptId()));
+            item.put("regFee", feeForTitle(e.getTitle()));
             return item;
         }).toList();
     }
@@ -383,8 +385,7 @@ public class ScheduleService {
                     entity.setTimeSlot(timeSlot);
                     entity.setTotalNum(totalOf(template, doctor));
                     entity.setRemainNum(entity.getTotalNum());
-                    entity.setRegFee(template != null && template.getRegFee() != null
-                            ? template.getRegFee() : feeOf(null, doctor));
+                    entity.setRegFee(feeForTitle(doctor.getTitle()));
                     entity.setVersion(0);
                     entity.setStatus(1);
                     try {
@@ -465,17 +466,20 @@ public class ScheduleService {
         return dept;
     }
 
-    private BigDecimal feeOf(BigDecimal fee, Employee doctor) {
-        if (fee != null) {
-            return fee;
-        }
-        if ("主任医师".equals(doctor.getTitle())) {
+    /**
+     * 号源展示、挂号应收和收费单共用同一职称阶梯，避免“卡片 15 元、实收 8 元”。
+     */
+    public static BigDecimal feeForTitle(String title) {
+        if ("主任医师".equals(title)) {
             return FEE_CHIEF;
         }
-        if ("副主任医师".equals(doctor.getTitle())) {
+        if ("副主任医师".equals(title)) {
             return FEE_ASSOCIATE;
         }
-        return FEE_DEFAULT;
+        if ("主治医师".equals(title)) {
+            return FEE_ATTENDING;
+        }
+        return FEE_RESIDENT;
     }
 
     private Map<Long, Employee> doctorsOf(List<Schedule> list) {

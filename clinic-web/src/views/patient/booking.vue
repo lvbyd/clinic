@@ -29,6 +29,7 @@ const scheduleError = ref('')
 const findingRecent = ref(false)
 const successVisible = ref(false)
 const successRegistration = ref(null)
+let scheduleRequestSeq = 0
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
 const visibleDoctors = computed(() => myDoctorsOnly.value
@@ -61,21 +62,35 @@ async function loadSchedules() {
     doctors.value = []
     return
   }
+  const requestSeq = ++scheduleRequestSeq
+  const requestDept = deptId.value
+  const requestDate = date.value
   loading.value = true
   scheduleError.value = ''
   try {
-    const rows = (await patientApi.schedules({ deptId: deptId.value, date: date.value })) || []
+    const rows = (await patientApi.schedules({ deptId: requestDept, date: requestDate })) || []
+    if (requestSeq !== scheduleRequestSeq) return
     doctors.value = route.query.doctorName
       ? [...rows].sort((left, right) =>
         Number(right.doctorName === route.query.doctorName) -
         Number(left.doctorName === route.query.doctorName))
       : rows
   } catch {
-    doctors.value = []
-    scheduleError.value = '暂无法加载号源，请稍后重试'
+    if (requestSeq === scheduleRequestSeq) {
+      doctors.value = []
+      scheduleError.value = '暂无法加载号源，请稍后重试'
+    }
   } finally {
-    loading.value = false
+    if (requestSeq === scheduleRequestSeq) loading.value = false
   }
+}
+
+function handleDateChange(value) {
+  const normalized = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : today()
+  date.value = normalized
+  picked.value = null
 }
 
 function choose(doctor, slot) {
@@ -231,6 +246,7 @@ onMounted(async () => {
               value-format="YYYY-MM-DD"
               :disabled-date="disablePastDate"
               :clearable="false"
+              @change="handleDateChange"
               style="width: 150px"
             />
           </div>
@@ -281,7 +297,7 @@ onMounted(async () => {
                     :class="{ 'slot-current': isSlotCurrent(date, s.timeSlot) }"
                     @click="choose(doctor, s)"
                   >
-                    {{ formatVisitTime('', s.timeSlot) }}（余 {{ s.remainNum }}）
+                    {{ formatVisitTime('', s.timeSlot) }} · ¥{{ Number(s.regFee || 0).toFixed(2) }}（余 {{ s.remainNum }}）
                   </el-button>
                 </div>
               </div>

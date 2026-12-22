@@ -19,6 +19,7 @@ const waiting = computed(() => rows.value.filter(row => [2, 3].includes(row.orde
 const reports = computed(() => rows.value.filter(row => row.order.status === 4))
 const shown = computed(() => active.value === 'pending' ? pending.value
   : active.value === 'waiting' ? waiting.value : reports.value)
+const reportConclusion = computed(() => reportItem.value?.conclusion || '')
 
 const payVisible = ref(false), paying = ref(false), current = ref(null), payType = ref(2)
 const appointVisible = ref(false), appointRow = ref(null), appointDate = ref(tomorrow()), slots = ref([])
@@ -146,10 +147,15 @@ onBeforeUnmount(() => trendChart?.dispose())
       <template v-if="row.order.status === 4">
         <el-table :data="row.items">
           <el-table-column prop="itemName" label="项目" min-width="140" />
-          <el-table-column prop="resultValue" label="结果" />
+          <el-table-column label="结果">
+            <template #default="{ row: item }">
+              <span :class="{ abnormal: item.abnormalFlag }">{{ item.resultValue }}</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="resultUnit" label="单位" />
           <el-table-column prop="referenceRange" label="参考范围" />
           <el-table-column label="异常"><template #default="{ row: item }"><span :class="{ abnormal: item.abnormalFlag }">{{ abnormal[item.abnormalFlag] }}</span></template></el-table-column>
+          <el-table-column prop="conclusion" label="检验结论" min-width="180" />
           <el-table-column label="解读"><template #default="{ row: item }"><el-button link type="primary" @click="openReport(item, row)">解读 / 历史对比</el-button></template></el-table-column>
         </el-table>
         <div v-for="item in row.items.filter(i => i.abnormalFlag)" :key="`tip-${item.itemName}`" class="interpret-card">
@@ -177,6 +183,10 @@ onBeforeUnmount(() => trendChart?.dispose())
     </el-dialog>
 
     <el-dialog v-model="reportVisible" title="结果解读与历史趋势" width="min(820px,95vw)">
+      <section v-if="reportConclusion" class="report-conclusion">
+        <span>检验结论</span>
+        <strong>{{ reportConclusion }}</strong>
+      </section>
       <div class="report-meta"><b>{{ reportItem?.itemName }}</b><span>本次结果：{{ reportItem?.resultValue }} {{ reportItem?.resultUnit }}</span></div>
       <el-alert v-if="explanation" :title="explanation" type="warning" :closable="false" show-icon />
       <div v-if="trend?.hasEnoughHistory" ref="trendChartRef" class="trend-chart" />
@@ -188,6 +198,9 @@ onBeforeUnmount(() => trendChart?.dispose())
 
 <style scoped>
 .patient-exams { padding-bottom:50px; }
+.report-conclusion{display:flex;flex-direction:column;gap:5px;margin-bottom:14px;padding:13px 15px;color:#174f91;background:#edf5ff;border:1px solid #c9defb;border-radius:10px}
+.report-conclusion span{color:#5b7699;font-size:12px;font-weight:700}
+.report-conclusion strong{font-size:15px;line-height:1.65}
 .exam-banner{position:relative;height:260px;margin-bottom:16px;overflow:hidden;border-radius:var(--radius-card);background:var(--bg-surface);border:1px solid var(--line)}
 .exam-banner>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 18%}
 .exam-banner-copy{position:absolute;inset:auto auto 0 0;width:68%;padding:24px 28px;color:#fff;background:linear-gradient(90deg,rgba(7,39,91,.88),rgba(7,39,91,.5),transparent)}

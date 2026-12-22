@@ -104,6 +104,8 @@ const infoCards = computed(() => [
 
 const featuredDepartments = computed(() => selectFeaturedDepartments(departments.value))
 const featuredDoctors = computed(() => selectFeaturedDoctors(doctors.value, departments.value))
+const departmentCount = computed(() => departments.value.length)
+const doctorCount = computed(() => doctors.value.length)
 const visibleArticles = computed(() =>
   assignArticleCovers(selectFeaturedArticles(articles.value, activeCategory.value))
 )
@@ -373,7 +375,9 @@ onBeforeUnmount(() => {
         <div class="section-head">
           <div>
             <h2 id="departments-title">临床科室</h2>
-            <p>当前可挂号临床科室 {{ departments.length }} 个</p>
+            <p v-if="loadingDepartments">正在读取当前可挂号临床科室…</p>
+            <p v-else-if="departmentsError">当前可挂号临床科室暂不可用</p>
+            <p v-else>当前可挂号临床科室 {{ departmentCount }} 个</p>
           </div>
           <router-link class="section-link" to="/portal/departments">全部科室 →</router-link>
         </div>
@@ -440,7 +444,9 @@ onBeforeUnmount(() => {
         <div class="section-head">
           <div>
             <h2 id="doctors-title">专家推荐</h2>
-            <p>当前展示 {{ doctors.length }} 名临床医生</p>
+            <p v-if="loadingDoctors">正在读取临床医生团队…</p>
+            <p v-else-if="doctorsError">临床医生团队暂不可用</p>
+            <p v-else>当前展示 {{ doctorCount }} 名临床医生</p>
           </div>
           <router-link class="section-link" to="/portal/doctors">全部医生 →</router-link>
         </div>

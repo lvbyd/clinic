@@ -61,6 +61,7 @@ const rows = ref([])
 const medicineOptions = ref([])
 const medicinePool = reactive({})
 const searching = ref(false)
+let medicineSearchSeq = 0
 const FREQUENCIES = [
   { value: 'qd', label: '每日一次' }, { value: 'bid', label: '每日两次' },
   { value: 'tid', label: '每日三次' }, { value: 'qid', label: '每日四次' },
@@ -158,9 +159,9 @@ async function orderExams() {
   try {
     await saveMedicalRecord(true)
     await examApi.create({ regId, recordId: detail.value?.medicalRecord?.id, itemIds: selectedExams.value })
+    examOrders.value = (await examApi.byRegistration(regId)) || []
     ElMessage.success('检查单已开具，患者可独立缴费；不影响继续开药和追加检查')
     selectedExams.value = []
-    await load()
   } finally {
     examSubmitting.value = false
   }
@@ -171,12 +172,15 @@ function subtotal(row) {
 }
 
 async function searchMedicine(keyword) {
+  const requestSeq = ++medicineSearchSeq
   searching.value = true
   try {
-    medicineOptions.value = (await clinicApi.medicines(keyword || '')) || []
-    medicineOptions.value.forEach(medicine => { medicinePool[medicine.id] = medicine })
+    const rows = (await clinicApi.medicines(keyword || '')) || []
+    if (requestSeq !== medicineSearchSeq) return
+    medicineOptions.value = rows
+    rows.forEach(medicine => { medicinePool[medicine.id] = medicine })
   } finally {
-    searching.value = false
+    if (requestSeq === medicineSearchSeq) searching.value = false
   }
 }
 
@@ -229,16 +233,22 @@ async function submitPrescription() {
   submitting.value = true
   try {
     await saveMedicalRecord(true)
-    await clinicApi.prescribe({
+    const prescriptionId = await clinicApi.prescribe({
       regId, diagnosis: diagnosis.value.trim(), advice: advice.value.trim(),
       items: rows.value.map(row => ({
         medicineId: row.medicineId, quantity: row.quantity, dosage: row.dosage,
         frequency: row.frequency, days: row.days
       }))
     })
+    const created = await clinicApi.prescription(prescriptionId)
+    if (detail.value) {
+      detail.value = {
+        ...detail.value,
+        prescriptions: [created, ...(detail.value.prescriptions || [])]
+      }
+    }
     ElMessage.success('处方已提交；就诊保持接诊中，可继续追加检查或处方')
     rows.value = [defaultRow()]
-    await load()
   } finally {
     submitting.value = false
   }
@@ -312,7 +322,11 @@ async function completeVisit() {
   try {
     await clinicApi.completeVisit(regId, { confirmUnreported, confirmUnpaid })
     ElMessage.success('本次就诊已完成')
-    router.push('/clinic/queue')
+    await staffBadges.loadBadges({ force: true, withOldest: true })
+    await router.replace({
+      path: '/clinic/queue',
+      query: { tab: 'completed', refresh: String(Date.now()) }
+    })
   } finally {
     completing.value = false
   }

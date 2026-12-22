@@ -82,8 +82,11 @@ async function doDispense() {
     const result = await pharmacyApi.dispense(detail.value.presId)
     ElMessage.success(`发药成功：${result.presNo}，共 ${result.itemCount} 种药品`)
     drawerVisible.value = false
-    tableRef.value.load()
-    staffBadges.loadBadges({ force: true, withOldest: true })
+    detail.value = null
+    await Promise.all([
+      tableRef.value?.load(),
+      staffBadges.loadBadges({ force: true, withOldest: true })
+    ])
   } finally {
     dispensing.value = false
   }

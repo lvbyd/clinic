@@ -47,6 +47,9 @@ services:
       - ./sql/m30_admin_user_provisioning.sql:/docker-entrypoint-initdb.d/30_m30_admin.sql:ro
       - ./sql/m30_schedule_allday.sql:/docker-entrypoint-initdb.d/31_m30_schedule.sql:ro
       - ./sql/m31_account_unique_keys.sql:/docker-entrypoint-initdb.d/32_m31.sql:ro
+      - ./sql/m32_medicine_seed_expansion.sql:/docker-entrypoint-initdb.d/33_m32.sql:ro
+      - ./sql/m33_role_permission_self_heal.sql:/docker-entrypoint-initdb.d/34_m33.sql:ro
+      - ./sql/m34_fee_integrity_and_demo_expansion.sql:/docker-entrypoint-initdb.d/35_m34.sql:ro
     expose:
       - "3306"
     healthcheck:

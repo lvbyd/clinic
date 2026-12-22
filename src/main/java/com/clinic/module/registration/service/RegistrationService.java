@@ -100,8 +100,7 @@ public class RegistrationService {
             wrapper.eq(Registration::getVisitStatus, visitStatus);
         }
         if (date != null && !Boolean.TRUE.equals(checkinPending) && !Boolean.TRUE.equals(cancelPending)) {
-            LocalDateTime start = date.atStartOfDay();
-            wrapper.ge(Registration::getRegTime, start).lt(Registration::getRegTime, start.plusDays(1));
+            wrapper.apply("schedule_id IN (SELECT id FROM schedule WHERE deleted=0 AND work_date={0})", date);
         }
         if (StringUtils.hasText(keyword)) {
             List<Long> patientIds = patientMapper.selectList(Wrappers.<Patient>lambdaQuery()
@@ -341,21 +340,22 @@ public class RegistrationService {
     }
 
     public Map<String, Object> todaySummary() {
+        return summary(LocalDate.now());
+    }
+
+    public Map<String, Object> summary(LocalDate date) {
         lifecycleService.expirePaymentDue();
         lifecycleService.expireDue();
-        LocalDateTime start = LocalDate.now().atStartOfDay();
-        LocalDateTime end = start.plusDays(1);
+        LocalDate target = date == null ? LocalDate.now() : date;
+        String scheduleScope = "schedule_id IN (SELECT id FROM schedule WHERE deleted=0 AND work_date={0})";
         long total = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
-                .ge(Registration::getRegTime, start)
-                .lt(Registration::getRegTime, end)
+                .apply(scheduleScope, target)
                 .notIn(Registration::getVisitStatus, 5, 6));
         long waiting = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
-                .ge(Registration::getRegTime, start)
-                .lt(Registration::getRegTime, end)
+                .apply(scheduleScope, target)
                 .eq(Registration::getVisitStatus, 1));
         long cancelled = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
-                .ge(Registration::getRegTime, start)
-                .lt(Registration::getRegTime, end)
+                .apply(scheduleScope, target)
                 .eq(Registration::getVisitStatus, 5));
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("total", total);
@@ -392,6 +392,7 @@ public class RegistrationService {
                 entity.getSource(), VisitStatuses.canonical(entity.getVisitStatus()), entity.getRegTime(),
                 entity.getCancelTime(), entity.getCancelReason(),
                 entity.getFollowUpOfRegId(), entity.getFollowUpReason(), entity.getCompletedTime(),
-                entity.getValidUntil(), entity.getRescheduleCount(), entity.getPaymentDeadline());
+                entity.getValidUntil(), entity.getRescheduleCount(), entity.getPaymentDeadline(),
+                entity.getCheckinTime(), entity.getQueueNo());
     }
 }
