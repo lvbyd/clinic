@@ -54,7 +54,7 @@ public class AiController {
             aiExecutor.execute(() -> service.streamChat(dto, user, resolvedPatientId, emitter));
         } catch (RuntimeException exception) {
             emitter.completeWithError(exception);
-            throw new BizException(ErrorCode.BIZ_ERROR, "AI 助手当前繁忙，请稍后再试");
+            throw new BizException(ErrorCode.BIZ_ERROR, "布布当前繁忙，请稍后再试");
         }
         return emitter;
     }

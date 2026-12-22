@@ -318,7 +318,7 @@ const router = createRouter({
           path: 'patient/ai',
           name: 'PatientAi',
           component: viewMap['/patient/ai'],
-          meta: { title: 'AI 健康助手', ...routeMetaMap['/patient/ai'] }
+          meta: { title: '布布导诊助手', ...routeMetaMap['/patient/ai'] }
         },
         {
           path: 'doctor/care',

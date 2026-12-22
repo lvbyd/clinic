@@ -1,12 +1,13 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { aiApi, streamAiChat } from '../../api/ai'
 import { extractDepartmentRecommendations, renderSafeMarkdown } from '../../utils/safeMarkdown'
-import aiIllustration from '../../assets/illustrations/ai-assistant.webp'
+import bubuAvatar from '../../assets/illustrations/bubu-doctor-avatar.jpg'
 
 const router = useRouter()
+const route = useRoute()
 const healthState = ref('loading')
 const health = ref(null)
 const conversations = ref([])
@@ -17,6 +18,7 @@ const streaming = ref(false)
 const historyOpen = ref(false)
 const messageScroll = ref()
 let abortController = null
+let conversationSelectionVersion = 0
 
 const quickQuestions = [
   '解读我最近的检查报告',
@@ -34,10 +36,10 @@ const configured = computed(() =>
 )
 
 const statusCopy = computed(() => {
-  if (healthState.value === 'loading') return '正在确认 AI 助手状态…'
-  if (healthState.value === 'error') return '暂时无法确认 AI 助手配置状态，请稍后重试。'
-  if (!health.value?.enabled) return 'AI 助手当前已关闭，其他患者功能不受影响。'
-  if (!health.value?.keyConfigured) return 'AI 助手尚未配置，请联系管理员。'
+  if (healthState.value === 'loading') return '正在确认布布导诊助手状态…'
+  if (healthState.value === 'error') return '暂时无法确认布布导诊助手配置状态，请稍后重试。'
+  if (!health.value?.enabled) return '布布导诊助手当前已关闭，其他患者功能不受影响。'
+  if (!health.value?.keyConfigured) return '布布导诊助手尚未配置，请联系管理员。'
   return ''
 })
 
@@ -56,13 +58,10 @@ async function loadHealth() {
   }
 }
 
-async function loadConversations(autoSelect = false) {
+async function loadConversations() {
   try {
     const data = await aiApi.conversations({ page: 1, size: 50, ...patientParams() })
     conversations.value = data?.records || []
-    if (autoSelect && !currentConversationId.value && conversations.value.length) {
-      await selectConversation(conversations.value[0])
-    }
   } catch {
     conversations.value = []
   }
@@ -73,18 +72,37 @@ function resetMessages() {
   input.value = ''
 }
 
-function newConversation() {
+function sessionIdFromRoute() {
+  const value = Array.isArray(route.query.sessionId)
+    ? route.query.sessionId[0]
+    : route.query.sessionId
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+async function clearSessionRoute() {
+  if (route.query.sessionId === undefined) return
+  await router.replace({ name: 'PatientAi' })
+}
+
+function newConversation({ updateRoute = true } = {}) {
   if (streaming.value) return
+  conversationSelectionVersion++
   currentConversationId.value = null
   resetMessages()
   historyOpen.value = false
+  if (updateRoute) clearSessionRoute()
 }
 
-async function selectConversation(item) {
+async function selectConversation(item, { updateRoute = true } = {}) {
   if (streaming.value) return
+  const conversationId = Number(item.id)
+  if (!Number.isSafeInteger(conversationId) || conversationId <= 0) return
+  const selectionVersion = ++conversationSelectionVersion
   try {
-    const data = await aiApi.messages(item.id, patientParams())
-    currentConversationId.value = item.id
+    const data = await aiApi.messages(conversationId, patientParams())
+    if (selectionVersion !== conversationSelectionVersion) return
+    currentConversationId.value = conversationId
     messages.value = (data?.messages || [])
       .filter(message => ['user', 'assistant'].includes(message.role) && message.content)
       .map(message => ({
@@ -97,10 +115,31 @@ async function selectConversation(item) {
         stopped: false
       }))
     historyOpen.value = false
+    if (updateRoute && sessionIdFromRoute() !== conversationId) {
+      await router.replace({
+        name: 'PatientAi',
+        query: { sessionId: String(conversationId) }
+      })
+    }
     await scrollToBottom()
   } catch {
-    messages.value = []
+    if (selectionVersion === conversationSelectionVersion) {
+      newConversation({ updateRoute: true })
+    }
   }
+}
+
+async function syncConversationFromRoute() {
+  const sessionId = sessionIdFromRoute()
+  if (!sessionId) {
+    if (currentConversationId.value || messages.value.length) {
+      newConversation({ updateRoute: false })
+    }
+    return
+  }
+  if (currentConversationId.value === sessionId && messages.value.length) return
+  const item = conversations.value.find(conversation => Number(conversation.id) === sessionId)
+  await selectConversation(item || { id: sessionId }, { updateRoute: false })
 }
 
 async function deleteConversation(item) {
@@ -111,9 +150,8 @@ async function deleteConversation(item) {
   ).then(() => true).catch(() => false)
   if (!confirmed || streaming.value) return
   await aiApi.deleteConversation(item.id, patientParams())
-  if (currentConversationId.value === item.id) {
-    currentConversationId.value = null
-    resetMessages()
+  if (currentConversationId.value === Number(item.id)) {
+    newConversation()
   }
   await loadConversations()
 }
@@ -150,7 +188,6 @@ async function sendMessage(question = '') {
   const currentAssistant = messages.value[messages.value.length - 1]
   streaming.value = true
   abortController = new AbortController()
-  let createdConversation = false
   await scrollToBottom()
 
   try {
@@ -162,7 +199,12 @@ async function sendMessage(question = '') {
         if (event === 'conversationId') {
           const previous = currentConversationId.value
           currentConversationId.value = Number(data?.conversationId) || null
-          createdConversation = !previous && !!currentConversationId.value
+          if (!previous && currentConversationId.value && route.name === 'PatientAi') {
+            router.replace({
+              name: 'PatientAi',
+              query: { sessionId: String(currentConversationId.value) }
+            })
+          }
         } else if (event === 'tool') {
           currentAssistant.toolLabel = data?.label || '正在查询相关信息…'
           scrollToBottom()
@@ -171,7 +213,7 @@ async function sendMessage(question = '') {
           currentAssistant.content += data?.delta || ''
           scrollToBottom()
         } else if (event === 'error') {
-          currentAssistant.error = data?.message || 'AI 助手暂时无法回答，请稍后再试'
+          currentAssistant.error = data?.message || '布布暂时无法回答，请稍后再试'
           currentAssistant.toolLabel = ''
         } else if (event === 'done') {
           currentAssistant.streaming = false
@@ -183,16 +225,14 @@ async function sendMessage(question = '') {
     if (error?.name === 'AbortError') {
       currentAssistant.stopped = true
     } else {
-      currentAssistant.error = error?.message || 'AI 助手暂时无法回答，请稍后再试'
+      currentAssistant.error = error?.message || '布布暂时无法回答，请稍后再试'
     }
   } finally {
     currentAssistant.streaming = false
     currentAssistant.toolLabel = ''
     streaming.value = false
     abortController = null
-    if (createdConversation || currentConversationId.value) {
-      await loadConversations()
-    }
+    await loadConversations()
     await scrollToBottom()
   }
 }
@@ -223,14 +263,15 @@ function openDepartment(name) {
   router.push({ path: '/patient/booking', query: { deptName: name } })
 }
 
+watch(() => route.query.sessionId, () => {
+  if (configured.value) syncConversationFromRoute()
+})
+
 onMounted(async () => {
-  const [healthResult] = await Promise.allSettled([
-    loadHealth(),
-    loadConversations(false)
-  ])
+  const [healthResult] = await Promise.allSettled([loadHealth(), loadConversations()])
   if (healthResult.status === 'rejected') healthState.value = 'error'
   if (configured.value) {
-    await loadConversations(true)
+    await syncConversationFromRoute()
   }
 })
 
@@ -243,8 +284,8 @@ onBeforeUnmount(() => {
   <section class="ai-chat-page">
     <header class="chat-heading">
       <div>
-        <h1>AI 健康助手</h1>
-        <p>查询自己的检查、处方、挂号和费用，也可以询问就医方向。</p>
+        <h1>布布导诊助手 · 陪你一步一步挂号</h1>
+        <p>我是布布，你的导诊小助手。不知道挂哪个科、报告看不懂、药怎么吃、费用缴没缴，都可以问我，我陪你一步一步来。</p>
       </div>
       <button
         v-if="configured"
@@ -258,17 +299,17 @@ onBeforeUnmount(() => {
 
     <div v-if="healthState === 'loading'" class="assistant-state-card">
       <span class="pulse-dot" />
-      <h2>正在确认 AI 助手状态</h2>
+      <h2>正在确认布布导诊助手状态</h2>
       <p>请稍候，其他患者功能仍可正常使用。</p>
     </div>
 
     <div v-else-if="!configured" class="assistant-state-card unconfigured">
-      <span class="state-icon" aria-hidden="true">AI</span>
-      <h2>AI 助手尚未配置</h2>
+      <img class="state-avatar bubu-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
+      <h2>布布导诊助手尚未配置</h2>
       <p>{{ statusCopy }}</p>
       <small>聊天输入已停用，检查报告、挂号、缴费等患者功能不受影响。</small>
       <div class="disabled-composer" aria-label="未配置状态下停用的输入区">
-        <textarea disabled placeholder="AI 助手尚未配置，请联系管理员" rows="2" />
+        <textarea disabled placeholder="布布导诊助手尚未配置，请联系管理员" rows="2" />
         <button type="button" disabled>发送</button>
       </div>
       <button v-if="healthState === 'error'" type="button" @click="loadHealth">重新检查</button>
@@ -306,16 +347,18 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-else class="history-empty">
-          还没有历史会话，发送第一条问题后会自动保存。
+          <img class="history-empty-avatar bubu-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
+          <strong>还没有历史会话</strong>
+          <span>向布布发送第一条问题后，对话会自动保存在这里。</span>
         </div>
       </aside>
 
       <main class="chat-panel">
         <div ref="messageScroll" class="message-scroll">
           <div v-if="!messages.length" class="chat-welcome">
-            <img class="welcome-illustration" :src="aiIllustration" alt="AI 健康助手插画" loading="lazy" decoding="async" />
+            <img class="welcome-avatar bubu-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
             <h2>今天想了解什么健康问题？</h2>
-            <p>可以让我解读报告、说明药品用法、查询待缴费或寻找合适的科室。</p>
+            <p>我是布布，可以帮你解读报告、说明药品用法、查询待缴费或找到合适的科室。</p>
             <div class="quick-questions">
               <button
                 v-for="question in quickQuestions"
@@ -332,7 +375,15 @@ onBeforeUnmount(() => {
             class="message-row"
             :class="message.role"
           >
-            <span class="message-avatar" aria-hidden="true">{{ message.role === 'user' ? '我' : 'AI' }}</span>
+            <img
+              v-if="message.role === 'assistant'"
+              class="message-avatar bubu-avatar"
+              :src="bubuAvatar"
+              alt="布布导诊助手"
+              loading="lazy"
+              decoding="async"
+            />
+            <span v-else class="message-avatar" aria-hidden="true">我</span>
             <div class="message-bubble">
               <template v-if="message.role === 'user'">
                 <p class="user-text">{{ message.content }}</p>
@@ -350,7 +401,7 @@ onBeforeUnmount(() => {
                 <div
                   v-else-if="message.streaming && !message.toolLabel"
                   class="typing-indicator"
-                  aria-label="AI 正在回答"
+                  aria-label="布布正在回答"
                 >
                   <i /><i /><i />
                 </div>
@@ -387,7 +438,7 @@ onBeforeUnmount(() => {
             />
             <div class="composer-meta">
               <span>{{ input.length }} / 2000</span>
-              <small>AI 不做确诊，不调整用药；急症请立即拨打 120</small>
+              <small>布布不做确诊，不调整用药；急症请立即拨打 120</small>
             </div>
           </div>
           <button
@@ -446,7 +497,11 @@ onBeforeUnmount(() => {
             >×</button>
           </div>
         </div>
-        <div v-else class="history-empty">还没有历史会话。</div>
+        <div v-else class="history-empty">
+          <img class="history-empty-avatar bubu-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
+          <strong>还没有历史会话</strong>
+          <span>向布布发送第一条问题后，对话会自动保存在这里。</span>
+        </div>
       </div>
     </el-drawer>
   </section>
@@ -482,8 +537,10 @@ onBeforeUnmount(() => {
 }
 
 .chat-heading p:last-child {
+  max-width: 760px;
   margin: 0;
   color: var(--patient-muted);
+  line-height: 1.7;
 }
 
 .assistant-state-card {
@@ -526,16 +583,17 @@ onBeforeUnmount(() => {
   border-radius: 9px;
 }
 
-.state-icon {
-  display: grid;
-  width: 66px;
-  height: 66px;
-  place-items: center;
-  color: #fff;
-  background: var(--patient-teal);
-  border-radius: 20px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+.state-avatar {
+  width: 88px;
+  height: 88px;
+}
+
+.bubu-avatar {
+  display: block;
+  object-fit: cover;
+  object-position: center;
+  background: #fff;
+  border-radius: 50%;
 }
 
 .disabled-composer {
@@ -685,11 +743,31 @@ onBeforeUnmount(() => {
 }
 
 .history-empty {
-  padding: 30px 12px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 7px;
+  padding: 26px 12px 30px;
   color: var(--patient-muted);
   font-size: 13px;
   line-height: 1.7;
   text-align: center;
+}
+
+.history-empty-avatar {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  box-shadow: 0 6px 16px rgba(11, 61, 145, 0.13);
+}
+
+.history-empty strong {
+  color: var(--patient-ink);
+  font-size: 14px;
+}
+
+.history-empty span {
+  max-width: 210px;
 }
 
 .mobile-history-button {
@@ -721,11 +799,10 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
-.welcome-illustration {
-  display: block;
-  width: min(260px, 70%);
-  height: auto;
-  object-fit: contain;
+.welcome-avatar {
+  width: 132px;
+  height: 132px;
+  box-shadow: 0 12px 30px rgba(11, 61, 145, 0.17);
 }
 
 .chat-welcome h2 {
@@ -786,6 +863,11 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   font-size: 11px;
   font-weight: 800;
+}
+
+.message-row.assistant .message-avatar {
+  background: #fff;
+  box-shadow: 0 4px 12px rgba(11, 61, 145, 0.14);
 }
 
 .message-row.user .message-avatar {
@@ -1084,6 +1166,11 @@ onBeforeUnmount(() => {
   .message-avatar {
     width: 32px;
     height: 32px;
+  }
+
+  .welcome-avatar {
+    width: 112px;
+    height: 112px;
   }
 
   .composer {

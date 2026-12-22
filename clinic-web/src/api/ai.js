@@ -91,7 +91,7 @@ export async function streamAiChat({
     return
   }
   if (!response.body) {
-    throw new Error('AI 助手没有返回可读取的内容')
+    throw new Error('布布暂时没有返回可读取的内容')
   }
 
   const reader = response.body.getReader()
@@ -121,7 +121,7 @@ function emitDecodedEvent(decoded, onEvent) {
   if (decoded.event === 'error' && decoded.data && typeof decoded.data === 'object') {
     onEvent(decoded.event, {
       ...decoded.data,
-      message: sanitizeUserMessage(decoded.data.message, 'AI 助手暂时无法回答，请稍后再试')
+      message: sanitizeUserMessage(decoded.data.message, '布布暂时无法回答，请稍后再试')
     })
     return
   }

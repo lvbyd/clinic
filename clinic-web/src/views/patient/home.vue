@@ -5,7 +5,7 @@ import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
 import serviceHallPhoto from '../../assets/illustrations/home-hero.webp'
 import healthManagementPhoto from '../../assets/illustrations/health-management.webp'
-import aiIllustration from '../../assets/illustrations/ai-assistant.webp'
+import bubuAvatar from '../../assets/illustrations/bubu-doctor-avatar.jpg'
 import bookingIcon from '../../assets/images/patient/booking.svg'
 import appointmentsIcon from '../../assets/images/patient/appointments.svg'
 import prescriptionIcon from '../../assets/images/patient/prescription.svg'
@@ -429,13 +429,12 @@ function recentStatus(record) {
     </div>
 
     <RouterLink to="/patient/ai" class="ai-entry-card">
-      <span class="ai-entry-mark" aria-hidden="true">AI</span>
+      <img class="ai-entry-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
       <span class="ai-entry-copy">
-        <small>NEW · 智能健康服务</small>
-        <strong>AI 健康助手</strong>
-        <span>解读报告、查待缴费、说明药品用法，并帮你找到合适的科室。</span>
+        <small>NEW · 智能导诊服务</small>
+        <strong>布布导诊助手</strong>
+        <span>我是布布，陪你解读报告、查待缴费、说明药品用法，并找到合适的科室。</span>
       </span>
-      <img class="ai-entry-image" :src="aiIllustration" alt="AI 健康助手插画" loading="lazy" decoding="async" />
       <b>开始咨询 →</b>
     </RouterLink>
 
@@ -505,7 +504,7 @@ function recentStatus(record) {
 .health-services,.science-section { margin-top:28px; }
 .ai-entry-card {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 16px;
   align-items: center;
   margin-top: 28px;
@@ -516,22 +515,21 @@ function recentStatus(record) {
   border-radius: 17px;
   box-shadow: 0 12px 28px rgba(11, 61, 145, 0.16);
 }
-.ai-entry-mark {
-  display: grid;
-  width: 52px;
-  height: 52px;
-  place-items: center;
-  color: #0b5cad;
+.ai-entry-avatar {
+  display: block;
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  object-position: center;
   background: #fff;
-  border-radius: 16px;
-  font-weight: 850;
+  border-radius: 50%;
+  box-shadow: 0 8px 18px rgba(4, 37, 98, 0.22);
 }
 .ai-entry-copy { display: flex; min-width: 0; flex-direction: column; }
 .ai-entry-copy small { color: #cde8ff; font-size: 12px; font-weight: 750; }
 .ai-entry-copy strong { margin: 4px 0; font-size: 20px; }
 .ai-entry-copy span { color: #e4f2ff; line-height: 1.6; }
 .ai-entry-card > b { color: #fff; font-size: 14px; white-space: nowrap; }
-.ai-entry-image { display:block;width:126px;height:76px;object-fit:contain;border-radius:12px;background:rgba(255,255,255,.12) }
 .service-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
 .service-grid a,.science-card { display:block; padding:22px; color:inherit; text-decoration:none; background:var(--patient-paper); border:1px solid var(--patient-line); border-radius:15px; }
 .service-grid span,.science-grid span { color:var(--patient-teal); font-size:12px; font-weight:800; letter-spacing:.1em; }
@@ -545,7 +543,7 @@ function recentStatus(record) {
 .science-card:focus-visible { outline:3px solid rgba(22,119,255,.28);outline-offset:3px }
 .science-cover { height:150px;margin:0 0 15px;overflow:hidden;background:#e8f1ff }
 .science-cover img { display:block;width:100%;height:100%;object-fit:cover }
-@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}.ai-entry-image{display:none}}
+@media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}.ai-entry-avatar{width:52px;height:52px}}
 
 .home-hero {
   position: relative;

@@ -23,7 +23,7 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-至少替换 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`。数据库密码和 JWT 密钥未注入时后端会启动失败或拒绝签发令牌；`JWT_SECRET` 必须不少于 32 字节。未配置 `AI_API_KEY` 时后端会记录明确警告，AI 助手不可用，但其他医疗业务正常启动。
+至少替换 `MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`、`JWT_SECRET`。数据库密码和 JWT 密钥未注入时后端会启动失败或拒绝签发令牌；`JWT_SECRET` 必须不少于 32 字节。未配置 `AI_API_KEY` 时后端会记录明确警告，布布导诊助手不可用，但其他医疗业务正常启动。
 
 `.env.example` 包含：
 
@@ -227,7 +227,7 @@ JWT 规则：未设置 `JWT_SECRET` 且显式启用 `local` profile 时静默使
 | `JWT_EXPIRE_HOURS` | 登录令牌有效期 | `12` |
 | `CLINIC_REGISTRATION_PAYMENT_MINUTES` | 未缴挂号保留时限 | `30` |
 | `CLINIC_FORCE_PASSWORD_CHANGE` | 管理员新建账号首次登录是否强制改密（演示豁免可设为 `false`） | `true` |
-| `AI_ENABLED` | 是否启用 AI 助手 | `true` |
+| `AI_ENABLED` | 是否启用布布导诊助手 | `true` |
 | `AI_BASE_URL` | AI 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | AI 服务密钥 | 空；未配置时明确告警但不阻断医疗业务 |
 | `AI_MODEL` | AI 模型名 | `deepseek-flash` |
@@ -372,13 +372,13 @@ docker compose --env-file .env.example up -d --build
 docker compose --env-file .env.example ps
 ```
 
-## AI 健康助手配置
+## 布布导诊助手配置
 
-AI 助手只从环境变量读取服务地址和凭据，不把 API Key 写入配置文件、数据库、前端或接口响应：
+布布导诊助手只从环境变量读取服务地址和凭据，不把 API Key 写入配置文件、数据库、前端或接口响应：
 
 | 环境变量 | 作用 | 默认值 |
 |---|---|---|
-| `AI_ENABLED` | 是否启用 AI 助手 | `true` |
+| `AI_ENABLED` | 是否启用布布导诊助手 | `true` |
 | `AI_BASE_URL` | OpenAI-compatible 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | 服务凭据；为空时启动日志明确告警，AI 页面显示未配置且其他功能不受影响 | 空 |
 | `AI_MODEL` | 模型名称 | `deepseek-flash` |

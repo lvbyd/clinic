@@ -6,6 +6,7 @@ import { useStaffBadgesStore } from '../store/staffBadges'
 import { usePatientStore } from '../store/patient'
 import { usePatientNotificationStore } from '../store/patientNotifications'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
+import bubuAvatar from '../assets/illustrations/bubu-doctor-avatar.jpg'
 import BackButton from '../components/BackButton.vue'
 import { useLogout } from '../composables/useLogout'
 
@@ -609,10 +610,10 @@ onMounted(() => {
       v-if="route.path !== '/patient/ai'"
       to="/patient/ai"
       class="patient-ai-fab"
-      aria-label="打开 AI 健康助手"
+      aria-label="打开布布导诊助手"
     >
-      <span class="patient-ai-fab-mark" aria-hidden="true">AI</span>
-      <span>健康助手</span>
+      <img class="patient-ai-fab-avatar" :src="bubuAvatar" alt="布布导诊助手" loading="lazy" decoding="async" />
+      <span>布布导诊</span>
     </RouterLink>
 
     <main class="patient-main">
@@ -1171,17 +1172,14 @@ onMounted(() => {
   transform: translateY(-2px);
 }
 
-.patient-ai-fab-mark {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  color: #1677ff;
+.patient-ai-fab-avatar {
+  display: block;
+  width: 38px;
+  height: 38px;
+  object-fit: cover;
+  object-position: center;
   background: #fff;
   border-radius: 50%;
-  font-size: 11px;
-  font-weight: 850;
-  letter-spacing: 0.04em;
 }
 
 .patient-main-inner {
@@ -1321,12 +1319,12 @@ onMounted(() => {
 
   .patient-main {
     min-height: calc(100vh - 66px);
-    padding: 24px 0 92px;
+    padding: 24px 0 calc(92px + env(safe-area-inset-bottom));
   }
 
   .patient-ai-fab {
     right: 14px;
-    bottom: 18px;
+    bottom: calc(18px + env(safe-area-inset-bottom));
     min-height: 48px;
   }
 

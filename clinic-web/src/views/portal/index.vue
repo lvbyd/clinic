@@ -12,6 +12,7 @@ import portalReception from '../../assets/illustrations/portal-reception.webp'
 import portalTeam from '../../assets/illustrations/portal-team.webp'
 import hospitalFallback from '../../assets/illustrations/hospital.webp'
 import teamFallback from '../../assets/illustrations/medical-team.webp'
+import bubuAvatar from '../../assets/illustrations/bubu-doctor-avatar.jpg'
 import {
   ARTICLE_CATEGORIES,
   SERVICE_PILLS,
@@ -74,9 +75,10 @@ const quickEntries = [
     paths: ['M5 4h14v16H5z', 'M9 4v3h6V4', 'M9 11h6M9 15h6']
   },
   {
-    title: 'AI 健康助手',
-    description: '获取健康科普与就医指引',
+    title: '布布导诊助手',
+    description: '布布陪你挂号、看报告、查费用',
     target: '/patient/ai',
+    avatar: true,
     paths: ['M4 5h16v12H8l-4 3z', 'M9 9h6M9 13h4']
   }
 ]
@@ -329,10 +331,22 @@ onBeforeUnmount(() => {
             :key="item.title"
             type="button"
             class="quick-card"
+            :aria-label="item.title"
             @click="enterProtected(item.target)"
           >
-            <span class="quick-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
+            <span
+              class="quick-icon"
+              :class="{ 'quick-icon-avatar': item.avatar }"
+              :aria-hidden="!item.avatar"
+            >
+              <img
+                v-if="item.avatar"
+                :src="bubuAvatar"
+                alt="布布导诊助手"
+                loading="lazy"
+                decoding="async"
+              />
+              <svg v-else viewBox="0 0 24 24">
                 <path v-for="path in item.paths" :key="path" :d="path" />
               </svg>
             </span>
@@ -864,6 +878,22 @@ onBeforeUnmount(() => {
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.quick-icon-avatar {
+  padding: 0;
+  overflow: hidden;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 5px 14px rgba(11, 61, 145, 0.14);
+}
+
+.quick-icon-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 .quick-copy {

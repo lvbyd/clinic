@@ -165,7 +165,7 @@ public class AiClient {
             return new AiClientException("AI 服务认证失败，请联系管理员检查服务配置");
         }
         if (status == 429) {
-            return new AiClientException("AI 助手当前请求较多，请稍后再试");
+            return new AiClientException("布布当前请求较多，请稍后再试");
         }
         if (status >= 500) {
             return new AiClientException("AI 服务暂时不可用，请稍后再试");
