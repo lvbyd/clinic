@@ -1,7 +1,8 @@
 import request from '../utils/request'
 
 export const scheduleApi = {
-  page: (params) => request.get('/schedule/page', { params }),
+  page: (params, config = {}) =>
+    request.get('/schedule/page', { params, pageError: true, ...config }),
   get: (id) => request.get(`/schedule/${id}`),
   doctors: () => request.get('/schedule/doctors'),
   available: (params) => request.get('/schedule/available', { params }),

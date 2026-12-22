@@ -1,12 +1,12 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { changeOwnPassword } from '../api/auth'
 import { useUserStore } from '../store/user'
+import { useLogout } from '../composables/useLogout'
 
 const store = useUserStore()
-const router = useRouter()
+const logout = useLogout()
 const formRef = ref()
 const saving = ref(false)
 const form = reactive({
@@ -81,10 +81,6 @@ async function submit() {
   }
 }
 
-function logout() {
-  store.reset()
-  router.replace('/login')
-}
 </script>
 
 <template>

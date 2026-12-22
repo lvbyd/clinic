@@ -3,6 +3,7 @@ import TablePage from '../../components/TablePage.vue'
 import { auditApi } from '../../api/audit'
 
 const MODULE_NAMES = {
+  AUTH: '登录认证',
   CHARGE: '收费',
   PHARMACY: '药房',
   PATIENT: '患者账号',
@@ -22,7 +23,9 @@ const ACTION_NAMES = {
   PASSWORD_RESET: '重置密码',
   PROFILE_REBIND: '改绑档案',
   USER_PASSWORD_UPDATE: '修改账号密码',
-  USER_STATUS_UPDATE: '启停账号'
+  USER_STATUS_UPDATE: '启停账号',
+  LOGIN_SUCCESS: '登录成功',
+  LOGIN_FAILED: '登录失败'
 }
 
 function fetchData(params) {
@@ -40,6 +43,7 @@ function fetchData(params) {
     <template #search="{ query }">
       <el-form-item>
         <el-select v-model="query.moduleCode" placeholder="全部模块" clearable style="width: 130px">
+          <el-option label="登录认证" value="AUTH" />
           <el-option label="收费" value="CHARGE" />
           <el-option label="药房" value="PHARMACY" />
           <el-option label="患者账号" value="PATIENT" />
@@ -61,6 +65,8 @@ function fetchData(params) {
           <el-option label="改绑档案" value="PROFILE_REBIND" />
           <el-option label="修改账号密码" value="USER_PASSWORD_UPDATE" />
           <el-option label="启停账号" value="USER_STATUS_UPDATE" />
+          <el-option label="登录成功" value="LOGIN_SUCCESS" />
+          <el-option label="登录失败" value="LOGIN_FAILED" />
         </el-select>
       </el-form-item>
     </template>

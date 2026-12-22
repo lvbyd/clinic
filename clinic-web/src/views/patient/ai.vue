@@ -1030,16 +1030,6 @@ onBeforeUnmount(() => {
   min-height: 44px;
 }
 
-:global(.patient-shell.is-elder) .ai-chat-page {
-  font-size: 1.12em;
-}
-
-:global(.patient-shell.is-elder) .ai-chat-page button,
-:global(.patient-shell.is-elder) .ai-chat-page textarea {
-  min-height: 50px;
-  font-size: 1em;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .tool-spinner,
   .typing-indicator i,

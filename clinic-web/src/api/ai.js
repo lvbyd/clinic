@@ -1,9 +1,17 @@
-import request from '../utils/request'
+import request, { redirectToLogin } from '../utils/request'
+import {
+  createApiError,
+  extractTraceId,
+  isUnauthorized,
+  sanitizeUserMessage
+} from '../utils/apiError'
 
 export const aiApi = {
   health: () => request.get('/ai/health', { silent: true }),
-  conversations: (params) => request.get('/ai/conversations', { params }),
-  messages: (id, params) => request.get(`/ai/conversations/${id}/messages`, { params }),
+  conversations: (params, config = {}) =>
+    request.get('/ai/conversations', { params, pageError: true, ...config }),
+  messages: (id, params, config = {}) =>
+    request.get(`/ai/conversations/${id}/messages`, { params, pageError: true, ...config }),
   deleteConversation: (id, params) => request.delete(`/ai/conversations/${id}`, { params })
 }
 
@@ -35,32 +43,50 @@ export async function streamAiChat({
   const token = localStorage.getItem('clinic_token')
   const selectedPatientId = Number(localStorage.getItem('clinic_selected_patient'))
   const query = selectedPatientId ? `?patientId=${selectedPatientId}` : ''
-  const response = await fetch(`/api/ai/chat${query}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      Accept: 'text/event-stream'
-    },
-    body: JSON.stringify({ conversationId, message }),
-    signal
-  })
+  let response
+  try {
+    response = await fetch(`/api/ai/chat${query}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream'
+      },
+      body: JSON.stringify({ conversationId, message }),
+      signal
+    })
+  } catch (error) {
+    if (error?.name === 'AbortError') throw error
+    throw createApiError({
+      isNetwork: true,
+      isTimeout: error?.name === 'TimeoutError'
+    })
+  }
 
   const contentType = response.headers.get('content-type') || ''
   if (!response.ok) {
-    let messageText = 'AI 助手暂时无法连接，请稍后再试'
+    let body = {}
     try {
-      const body = await response.json()
-      messageText = body.msg || messageText
+      body = await response.json()
     } catch {
       // 不外传服务器原始响应。
     }
-    throw new Error(messageText)
+    throwAiError(createApiError({
+      status: response.status,
+      code: body.code,
+      msg: body.msg,
+      traceId: extractTraceId(response.headers, body)
+    }))
   }
   if (contentType.includes('application/json')) {
     const body = await response.json()
     if (body.code !== 0) {
-      throw new Error(body.msg || 'AI 助手暂时不可用')
+      throwAiError(createApiError({
+        status: response.status,
+        code: body.code,
+        msg: body.msg,
+        traceId: extractTraceId(response.headers, body)
+      }))
     }
     return
   }
@@ -80,12 +106,31 @@ export async function streamAiChat({
       const frame = buffer.slice(0, boundary)
       buffer = buffer.slice(boundary + separator.length)
       const decoded = decodeEvent(frame)
-      if (decoded) onEvent(decoded.event, decoded.data)
+      emitDecodedEvent(decoded, onEvent)
     }
     if (done) break
   }
   if (buffer.trim()) {
     const decoded = decodeEvent(buffer)
-    if (decoded) onEvent(decoded.event, decoded.data)
+    emitDecodedEvent(decoded, onEvent)
   }
+}
+
+function emitDecodedEvent(decoded, onEvent) {
+  if (!decoded) return
+  if (decoded.event === 'error' && decoded.data && typeof decoded.data === 'object') {
+    onEvent(decoded.event, {
+      ...decoded.data,
+      message: sanitizeUserMessage(decoded.data.message, 'AI 助手暂时无法回答，请稍后再试')
+    })
+    return
+  }
+  onEvent(decoded.event, decoded.data)
+}
+
+function throwAiError(error) {
+  if (isUnauthorized(error)) {
+    redirectToLogin()
+  }
+  throw error
 }

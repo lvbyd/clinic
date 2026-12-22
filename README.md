@@ -32,6 +32,7 @@ notepad .env
 - `JWT_SECRET`、`JWT_EXPIRE_HOURS`
 - `AI_ENABLED`、`AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`
 - `CLINIC_REGISTRATION_PAYMENT_MINUTES`
+- `CLINIC_FORCE_PASSWORD_CHANGE`（默认 `true`，演示豁免可设为 `false`）
 
 ### 2. 构建并启动
 
@@ -43,9 +44,9 @@ docker compose ps
 
 首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28` → `m29` → `m30_admin_user_provisioning` → `m30_schedule_allday`
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28` → `m29` → `m30_admin_user_provisioning` → `m30_schedule_allday` → `m31_account_unique_keys`
 
-其中 `m17`、`m18` 在当前仓库不存在；两个 `m30` 脚本相互独立，按 `m30_admin_user_provisioning` → `m30_schedule_allday` 顺序执行即可。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`31` 数字前缀排序，不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+其中 `m17`、`m18` 在当前仓库不存在；两个 `m30` 脚本相互独立，按 `m30_admin_user_provisioning` → `m30_schedule_allday` 顺序执行即可。`m30_*` 命名已冻结，不再新增 `m30` 前缀脚本，后续迁移从 `m31` 起命名。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`32` 数字前缀排序，且必须与 `start-clinic.ps1`、下方「初始化顺序」完全一致；不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
 
 中文导入链路固定为 UTF-8：`deploy/mysql/utf8mb4.cnf` 为容器内 `mysql` 客户端设置 `utf8mb4`，Compose 为 `mysqld` 设置 `utf8mb4`、`utf8mb4_general_ci` 并关闭客户端字符集协商；后端 JDBC 使用 `characterEncoding=UTF-8&connectionCollation=utf8mb4_general_ci`；`sql/*.sql` 均以无 BOM 的 UTF-8 保存。空库初始化时官方 MySQL entrypoint 会按 UTF-8 依次导入这些文件。
 
@@ -116,6 +117,31 @@ docker compose ps
 
 2 GB 内存机器务必按上面的顺序先停止 `backend`/`web`，迁移完成后再停止 `mysql`，确认内存释放后依次构建 `web` 和 `backend`。三个脚本均可重复执行，不会重复插入文章、重置绑定或二次损坏中文。
 
+#### 5.2 账号建号与全天时段升级清单（m29 → m30_admin_user_provisioning → m30_schedule_allday → m31_account_unique_keys）
+
+本次升级涉及医生编号账号、管理员建号与强制改密标记、全天 24 时段号源和账号唯一键兜底。**新后端启动前必须按以下顺序跑完全部脚本**，尤其是 `m30_admin_user_provisioning.sql` 会为 `sys_user` 增加 `must_change_password` 列；如果只跑到 m29 就启动新后端，登录查询该列会直接报 500（Unknown column 'must_change_password'），所有账号都无法登录。升级后不要单独重跑 m29：m29 只负责医生编号账号收敛，不负责号源补齐；全天号源由 `m30_schedule_allday.sql` 负责。新版 m29 已移除排班清理，重跑不会删除 m30 生成的全天号源，整理账号请按本清单整套顺序执行。
+
+```bash
+cd /path/to/clinic
+docker compose stop backend web
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m29_doctor_accounts.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m30_admin_user_provisioning.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m30_schedule_allday.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m31_account_unique_keys.sql
+docker compose stop mysql
+docker compose build web
+docker compose build backend
+docker compose up -d mysql
+docker compose up -d backend web
+docker compose ps
+```
+
+- `m29_doctor_accounts.sql`：仅复用本人绑定且角色为医生的账号；误绑非医生账号不改名、不改角色、不自动解绑，汇总到 `M29_DOCTOR_ACCOUNT_SUMMARY` 的 `unresolved` / `binding_conflicts` 供人工处理。脚本不再清理任何 `schedule` 记录。
+- `m30_admin_user_provisioning.sql`：新增 `sys_user.must_change_password` 与 `system:user:add` 权限；漏跑会导致新后端登录 500。
+- `m30_schedule_allday.sql`：按全天 24 个整点时段补齐未来 14 天号源并同步医院/公告文案；内容与目标一致时不再更新 `update_time`，重复执行无变化。
+- `m31_account_unique_keys.sql`：清理历史重复手机号与重复职工绑定后，为 `sys_user.phone`、`employee.user_id` 增加唯一索引，作为并发建号的数据库兜底。
+- 以上四个脚本均可重复执行；幂等验证覆盖 `m29`、`m30_admin_user_provisioning`、`m30_schedule_allday`、`m31_account_unique_keys` 连续重复执行后全表无变化。
+
 仓库根 `.dockerignore` 不再排除 `clinic-web`；后端 `Dockerfile` 只精确 `COPY pom.xml` 和 `src`，因此不会把前端源码带入后端构建阶段。前端使用自己的 `clinic-web/.dockerignore`。
 
 ### 5. Nginx 中文编码与服务器更新
@@ -177,6 +203,7 @@ JWT 规则：未设置 `JWT_SECRET` 且显式启用 `local` profile 时静默使
 | `JWT_SECRET` | JWT 签名密钥 | 本地开发默认值；生产不少于 32 字节 |
 | `JWT_EXPIRE_HOURS` | 登录令牌有效期 | `12` |
 | `CLINIC_REGISTRATION_PAYMENT_MINUTES` | 未缴挂号保留时限 | `30` |
+| `CLINIC_FORCE_PASSWORD_CHANGE` | 管理员新建账号首次登录是否强制改密（演示豁免可设为 `false`） | `true` |
 | `AI_ENABLED` | 是否启用 AI 助手 | `true` |
 | `AI_BASE_URL` | AI 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | AI 服务密钥 | 空；未配置时明确告警但不阻断医疗业务 |
@@ -219,7 +246,7 @@ java -jar target\clinic-1.0.0.jar
 
 `m29_doctor_accounts.sql` 已将全部 41 名在职临床医生统一编号为 `doctor1`–`doctor41`，工号同步重排为同号的 `D001`–`D041`，无编号的 `doctor` 用户名不再保留。原 `doctor` 账号绑定王建国，现登录名为 `doctor4`、工号 `D004`；改名和重排工号均不改 `sys_user.id`、密码、绑定关系或历史审计引用。新增账号默认密码为 `123456`，数据库只保存复用的 BCrypt 哈希。
 
-医生可使用编号账号登录，也可使用唯一医生姓名登录；存在同名医生时系统会提示改用编号账号，非医生姓名不能作为登录账号。
+医生可使用编号账号登录，也可使用唯一医生姓名登录；存在同名医生时系统会提示改用编号账号，非医生姓名不能作为登录账号，已离职或停用的医生账号拒绝姓名登录。登录成功与失败都会写入关键操作审计（模块 `AUTH`，动作 `LOGIN_SUCCESS` / `LOGIN_FAILED`），记录实际账号与登录标识类型（编号/姓名/手机号），失败只记原因类别不记密码。
 
 | 登录名 | 工号 | 医生姓名 | 科室 | 职称 |
 |---|---|---|---|---|
@@ -272,10 +299,10 @@ java -jar target\clinic-1.0.0.jar
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序：`sql/m1_schema.sql` 至 `sql/m11_schema.sql`，再执行 `sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`、`sql/m29_doctor_accounts.sql`、`sql/m30_admin_user_provisioning.sql`、`sql/m30_schedule_allday.sql`。
+- 初始化顺序（与 `docker-compose.yml`、`start-clinic.ps1` 次序一致）：`sql/m1_schema.sql`、`sql/m2_schema.sql`、`sql/m3_schema.sql`、`sql/m4_schema.sql`、`sql/m5_schema.sql`、`sql/m6_schema.sql`、`sql/m7_patient_schema.sql`、`sql/m8_operations_schema.sql`、`sql/m9_refund_review_schema.sql`、`sql/m10_hospital_content_schema.sql`、`sql/m11_schema.sql`、`sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`、`sql/m29_doctor_accounts.sql`、`sql/m30_admin_user_provisioning.sql`、`sql/m30_schedule_allday.sql`、`sql/m31_account_unique_keys.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
 - `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
-- `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊、健康档案和适老服务所需数据。
+- `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊和健康档案所需数据。
 - `m14_fix.sql` 可重复执行，为旧库中尚未关联员工档案的演示账号补齐绑定，不覆盖已有关系。
 - `m16_visit_decoupling.sql` 可重复执行，解除“每挂号一张处方”的唯一约束，增加复诊来源、报告查看和完成就诊留痕，并将历史就诊状态 `3/8` 映射为 `2（接诊中）`。
 - `m19_role_permissions.sql` 可重复执行，移除管理员的临床、检查、药房和收费权限，将现场挂号拆分为 `registrar` 角色；管理员患者档案、病历与处方均保持只读。
@@ -288,8 +315,10 @@ java -jar target\clinic-1.0.0.jar
 - `m26_seed_portal_articles.sql` 必须晚于 m25，可重复执行：写入“就医服务 / 门诊公告 / 便民服务”三类九条服务动态原文，发布时间在最近 30 天内错开，唯一置顶为“门诊时间说明”。
 - `m27_article_covers.sql` 必须晚于 m26，可重复执行：为 `hospital_announcement` 增加 `cover` 字段，按标题/主题回填九条专属封面、原有公告及科普封面，不新增文章；其他没有封面的存量文章按分类默认图池与文章 ID 轮换补全。
 - `m28_mojibake_fix.sql` 必须晚于 m27，可重复执行：先输出所有可逆双重编码行的修复前后预览，再只在“UTF-8 双重编码特征 + latin1 无损往返 + 反解结果为汉字”同时成立时更新；对 `m2/m11` 中按 ID 固定的科室、员工、患者、药品种子，仅在字段仍含乱码或替换符时回填规范中文。
+- `m30_admin_user_provisioning.sql` 必须晚于 m29，可重复执行：为 `sys_user` 增加 `must_change_password` 与手机号索引，新增 `system:user:add` 权限并仅授予 `admin` 角色。新后端启动前必须执行，否则登录查询 `must_change_password` 列会返回 500。
 - `m30_schedule_allday.sql` 必须晚于 m29，可重复执行：把排班号源改为全天 24 个整点时段（00:00-01:00 … 23:00-24:00），为未来 14 天补齐缺失时段；已有号源与已挂号记录不动、不重复生成，今天已经结束的时段不补（当前小时时段照常补齐）。同时把医院信息与「门诊时间说明」等公告文案改为全天可挂号，幂等更新不重复发文。
-- `m29_doctor_accounts.sql` 必须晚于 m28，可重复执行：按科室 `sort_no`、职称高低、`employee.id` 将 41 名在职临床医生统一映射为 `doctor1`–`doctor41` 与同号工号 `D001`–`D041`；登录名和工号都先置临时值规避唯一键冲突，原 `doctor` 账号和既有编号账号保留 `sys_user.id`、密码、绑定及历史引用；缺失账号使用统一 BCrypt 哈希补建，并同步姓名、手机号和医生角色；同时清理扩展医生未来 14 天未被挂号引用的膨胀重复排班，保证续期后每人每天仍只有 1 个轮转时段。
+- `m31_account_unique_keys.sql` 必须晚于 `m30_schedule_allday.sql`，可重复执行：先把历史演示账号重复手机号规范为独立值并清理其余重复非空手机号与重复 `employee.user_id`，再幂等添加 `uk_sys_user_phone`、`uk_employee_user_id` 唯一索引，用于并发建号唯一键兜底。`m30_*` 命名已冻结，后续迁移从 `m31` 起命名。
+- `m29_doctor_accounts.sql` 必须晚于 m28，可重复执行：按科室 `sort_no`、职称高低、`employee.id` 将 41 名在职临床医生统一映射为 `doctor1`–`doctor41` 与同号工号 `D001`–`D041`；登录名和工号都先置临时值规避唯一键冲突，原 `doctor` 账号和既有编号账号保留 `sys_user.id`、密码、绑定及历史引用；仅复用本人绑定且角色为医生的账号，误绑非医生账号不改名、不改角色也不自动解绑并计入 `unresolved` / `binding_conflicts`；缺失账号使用统一 BCrypt 哈希补建，并同步姓名、手机号和医生角色；脚本不触碰 `schedule`，重跑不会删除全天号源。
 
 ### 迁移缺失后果
 

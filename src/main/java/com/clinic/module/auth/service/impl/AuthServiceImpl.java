@@ -3,6 +3,7 @@ package com.clinic.module.auth.service.impl;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.clinic.common.BizException;
 import com.clinic.common.ErrorCode;
+import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.auth.dto.ChangePasswordDTO;
 import com.clinic.module.auth.dto.LoginDTO;
 import com.clinic.module.auth.dto.LoginVO;
@@ -11,8 +12,8 @@ import com.clinic.module.auth.dto.ResetPasswordDTO;
 import com.clinic.module.auth.dto.UserVO;
 import com.clinic.module.auth.service.AuthService;
 import com.clinic.module.basic.entity.Patient;
+import com.clinic.module.basic.mapper.EmployeeMapper;
 import com.clinic.module.basic.mapper.PatientMapper;
-import com.clinic.module.audit.service.AuditLogService;
 import com.clinic.module.system.entity.SysRole;
 import com.clinic.module.system.entity.SysUser;
 import com.clinic.module.system.mapper.SysRoleMapper;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -32,18 +34,20 @@ public class AuthServiceImpl implements AuthService {
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final PatientMapper patientMapper;
+    private final EmployeeMapper employeeMapper;
     private final PasswordEncoder passwordEncoder;
     private final JwtUtils jwtUtils;
     private final PermissionService permissionService;
     private final AuditLogService auditLogService;
 
     public AuthServiceImpl(SysUserMapper userMapper, SysRoleMapper roleMapper,
-                           PatientMapper patientMapper, PasswordEncoder passwordEncoder,
-                           JwtUtils jwtUtils, PermissionService permissionService,
-                           AuditLogService auditLogService) {
+                           PatientMapper patientMapper, EmployeeMapper employeeMapper,
+                           PasswordEncoder passwordEncoder, JwtUtils jwtUtils,
+                           PermissionService permissionService, AuditLogService auditLogService) {
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
         this.patientMapper = patientMapper;
+        this.employeeMapper = employeeMapper;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtils = jwtUtils;
         this.permissionService = permissionService;
@@ -53,29 +57,93 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public LoginVO login(LoginDTO dto) {
         String loginName = dto.username().trim();
+        String identifierType = identifierTypeOf(loginName);
         SysUser user = userMapper.selectOne(
                 Wrappers.<SysUser>lambdaQuery().eq(SysUser::getUsername, loginName));
         if (user == null) {
-            user = resolveDoctorByRealName(loginName);
+            try {
+                user = resolveDoctorByRealName(loginName);
+            } catch (BizException exception) {
+                auditLoginFailed(loginName, "姓名", resolveSingleUserByRealName(loginName),
+                        nameLoginReason(exception));
+                throw exception;
+            }
+            if (user != null) {
+                identifierType = "姓名";
+            }
         }
         if (user == null || !passwordEncoder.matches(dto.password(), user.getPassword())) {
             if (user == null && (loginName.equals("doctor") || loginName.matches("doctor\\d+"))) {
+                auditLoginFailed(loginName, identifierType, null, "旧编号账号不存在");
                 throw new BizException(ErrorCode.LOGIN_FAILED,
                         "账号 " + loginName + " 不存在，请使用当前 doctorN 编号账号登录");
             }
+            auditLoginFailed(loginName, identifierType, user, user == null ? "账号不存在" : "密码错误");
             throw new BizException(ErrorCode.LOGIN_FAILED);
         }
         if (user.getStatus() == null || user.getStatus() != 1) {
+            auditLoginFailed(loginName, identifierType, user, "账号已停用");
             throw new BizException(ErrorCode.ACCOUNT_DISABLED);
         }
         SysRole role = roleMapper.selectById(user.getRoleId());
         String roleCode = role == null ? "" : role.getRoleCode();
+        String roleName = role == null ? "-" : role.getRoleName();
+        auditLoginSuccess(loginName, identifierType, user, roleName);
         String token = jwtUtils.createToken(user.getId(), user.getUsername(), roleCode);
         return new LoginVO(token, toUserVO(user, role));
     }
 
+    private String identifierTypeOf(String loginName) {
+        if (loginName.matches("^1\\d{10}$")) {
+            return "手机号";
+        }
+        if (loginName.chars().anyMatch(ch -> Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN)) {
+            return "姓名";
+        }
+        return "编号";
+    }
+
+    private String nameLoginReason(BizException exception) {
+        String message = exception.getMessage() == null ? "" : exception.getMessage();
+        if (message.contains("离职")) {
+            return "离职医生不支持姓名登录";
+        }
+        if (message.contains("同名")) {
+            return "医生同名需使用编号账号";
+        }
+        if (message.contains("仅医生")) {
+            return "非医生账号不支持姓名登录";
+        }
+        return "姓名登录失败";
+    }
+
+    private void auditLoginSuccess(String loginName, String identifierType, SysUser user, String roleName) {
+        auditLogService.record("AUTH", "LOGIN_SUCCESS", "SYS_USER", user.getId(),
+                user.getUsername(), user.getId(),
+                "登录成功：实际账号=" + user.getUsername() + "（" + user.getRealName()
+                        + "），角色=" + roleName + "，登录标识=" + loginName
+                        + "，标识类型=" + identifierType,
+                "登录标识类型=" + identifierType + "；登录标识=" + loginName,
+                "结果=成功；实际账号=" + user.getUsername() + "；角色=" + roleName);
+    }
+
+    private void auditLoginFailed(String loginName, String identifierType, SysUser user, String reason) {
+        String actualAccount = user == null ? null : user.getUsername();
+        auditLogService.record("AUTH", "LOGIN_FAILED", "SYS_USER",
+                user == null ? null : user.getId(),
+                actualAccount == null ? loginName : actualAccount,
+                user == null ? null : user.getId(),
+                "登录失败：登录标识=" + loginName + "，标识类型=" + identifierType
+                        + "，原因类别=" + reason
+                        + (actualAccount == null ? "" : "，实际账号=" + actualAccount),
+                "登录标识类型=" + identifierType + "；登录标识=" + loginName,
+                "结果=失败；原因类别=" + reason
+                        + (actualAccount == null ? "" : "；实际账号=" + actualAccount));
+    }
+
     /**
-     * 除编号账号外，医生可使用真实姓名登录；非医生姓名和重名情况都明确拒绝。
+     * 除编号/手机号账号外，医生可使用真实姓名登录；非医生姓名、重名、
+     * 已离职或停用医生账号都明确拒绝。
      */
     private SysUser resolveDoctorByRealName(String realName) {
         SysRole doctorRole = roleMapper.selectOne(Wrappers.<SysRole>lambdaQuery()
@@ -87,13 +155,26 @@ public class AuthServiceImpl implements AuthService {
                 .eq(SysUser::getRealName, realName)
                 .eq(SysUser::getRoleId, doctorRole.getId())
                 .eq(SysUser::getStatus, 1)
-                .last("LIMIT 2"));
-        if (doctors.size() > 1) {
+                .last("LIMIT 5"));
+        List<SysUser> activeDoctors = new ArrayList<>();
+        boolean resignedMatch = false;
+        for (SysUser doctor : doctors) {
+            if (isResignedDoctor(doctor.getId())) {
+                resignedMatch = true;
+                continue;
+            }
+            activeDoctors.add(doctor);
+        }
+        if (activeDoctors.size() > 1) {
             throw new BizException(ErrorCode.BIZ_ERROR,
                     "存在多名同名医生，请使用 doctorN 编号账号登录");
         }
-        if (doctors.size() == 1) {
-            return doctors.get(0);
+        if (activeDoctors.size() == 1) {
+            return activeDoctors.get(0);
+        }
+        if (resignedMatch) {
+            throw new BizException(ErrorCode.BIZ_ERROR,
+                    "该医生已离职或停用，不支持姓名登录，请使用编号账号登录或联系管理员");
         }
         long nonDoctorMatches = userMapper.selectCount(Wrappers.<SysUser>lambdaQuery()
                 .eq(SysUser::getRealName, realName)
@@ -103,6 +184,22 @@ public class AuthServiceImpl implements AuthService {
                     "仅医生账号支持姓名登录，请使用用户名或手机号登录");
         }
         return null;
+    }
+
+    private SysUser resolveSingleUserByRealName(String realName) {
+        List<SysUser> matches = userMapper.selectList(Wrappers.<SysUser>lambdaQuery()
+                .eq(SysUser::getRealName, realName)
+                .eq(SysUser::getStatus, 1)
+                .last("LIMIT 2"));
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
+    private boolean isResignedDoctor(Long userId) {
+        long total = employeeMapper.countDoctorRecordsByUserId(userId);
+        if (total == 0) {
+            return false;
+        }
+        return employeeMapper.countActiveDoctorByUserId(userId) == 0;
     }
 
     @Override

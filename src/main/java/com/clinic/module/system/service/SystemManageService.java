@@ -37,6 +37,7 @@ import com.clinic.module.system.mapper.SysRolePermissionMapper;
 import com.clinic.module.system.mapper.SysUserMapper;
 import com.clinic.security.PermissionService;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -354,11 +355,42 @@ public class SystemManageService {
         user.setMustChangePassword(mustChange ? 1 : 0);
         user.setCreateBy("system:" + operatorId);
         user.setDeleted(0);
-        userMapper.insert(user);
+        try {
+            userMapper.insert(user);
+        } catch (DuplicateKeyException exception) {
+            String key = duplicateKeyOf(exception);
+            if (key.contains("phone")) {
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】手机号已被占用：" + phone,
+                        "手机号 " + phone + " 已被其他账号使用，请更换");
+            }
+            if (key.contains("username")) {
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】登录账号已被占用：" + username,
+                        "登录账号 " + username + " 已被占用（含已删除账号），请更换");
+            }
+            throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                    "【建号拦截】账号信息并发冲突：" + username,
+                    "账号信息已被占用，请刷新后重试");
+        }
 
         if (employee != null) {
+            int bound;
+            try {
+                bound = employeeMapper.bindUserIfUnbound(employee.getId(), user.getId());
+            } catch (DuplicateKeyException exception) {
+                userMapper.physicalDeleteById(user.getId());
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】职工已绑定其他账号：" + employee.getName(),
+                        "职工 " + employee.getName() + " 已被其他账号绑定，请刷新后重试");
+            }
+            if (bound == 0) {
+                userMapper.physicalDeleteById(user.getId());
+                throw reject("USER_CREATE_BLOCKED", null, username, operatorId,
+                        "【建号拦截】职工已绑定其他账号：" + employee.getName(),
+                        "职工 " + employee.getName() + " 已被其他账号绑定，请刷新后重试");
+            }
             employee.setUserId(user.getId());
-            employeeMapper.updateById(employee);
             auditLogService.record("SYSTEM", "USER_EMPLOYEE_BIND", "EMPLOYEE", employee.getId(),
                     employee.getEmpNo(), operatorId,
                     "账号 " + username + " 绑定职工 " + employee.getName() + "（" + employee.getEmpNo() + "）",
@@ -555,6 +587,12 @@ public class SystemManageService {
         }
         Department department = departmentMapper.selectById(deptId);
         return department == null ? null : department.getDeptName();
+    }
+
+    private String duplicateKeyOf(DuplicateKeyException exception) {
+        Throwable cause = exception.getMostSpecificCause();
+        String message = cause == null ? exception.getMessage() : cause.getMessage();
+        return message == null ? "" : message.toLowerCase();
     }
 
     private BizException reject(String actionCode, Long bizId, String bizNo, Long operatorId,

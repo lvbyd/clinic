@@ -46,6 +46,7 @@ services:
       - ./sql/m29_doctor_accounts.sql:/docker-entrypoint-initdb.d/29_m29.sql:ro
       - ./sql/m30_admin_user_provisioning.sql:/docker-entrypoint-initdb.d/30_m30_admin.sql:ro
       - ./sql/m30_schedule_allday.sql:/docker-entrypoint-initdb.d/31_m30_schedule.sql:ro
+      - ./sql/m31_account_unique_keys.sql:/docker-entrypoint-initdb.d/32_m31.sql:ro
     expose:
       - "3306"
     healthcheck:
@@ -82,6 +83,7 @@ services:
       AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
       AI_MODEL: ${AI_MODEL:-deepseek-flash}
       CLINIC_REGISTRATION_PAYMENT_MINUTES: ${CLINIC_REGISTRATION_PAYMENT_MINUTES:-30}
+      CLINIC_FORCE_PASSWORD_CHANGE: ${CLINIC_FORCE_PASSWORD_CHANGE:-true}
     expose:
       - "8080"
     healthcheck:

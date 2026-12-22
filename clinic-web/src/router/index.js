@@ -1,6 +1,9 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import MainLayout from '../layout/MainLayout.vue'
 import { clearPendingRestore, markPendingRestore } from '../utils/portalScroll'
+import { registerPageErrorNavigator, navigateToPageError } from '../utils/pageError'
+import { createApiError } from '../utils/apiError'
+import ErrorPage from '../views/error/ErrorPage.vue'
 
 if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
   // 交由 Vue Router scrollBehavior 与异步恢复工具统一管理，避免刷新/后退原生抢跳
@@ -326,16 +329,54 @@ const router = createRouter({
       ]
     },
     {
+      path: '/error/403',
+      name: 'ForbiddenError',
+      component: ErrorPage,
+      props: { type: 'forbidden' },
+      meta: { title: '无访问权限', errorPage: true }
+    },
+    {
+      path: '/error/500',
+      name: 'ServerError',
+      component: ErrorPage,
+      props: { type: 'server' },
+      meta: { title: '服务暂时不可用', errorPage: true }
+    },
+    {
+      path: '/error/network',
+      name: 'NetworkError',
+      component: ErrorPage,
+      props: { type: 'network' },
+      meta: { title: '网络连接异常', errorPage: true }
+    },
+    {
       path: '/404',
       name: 'NotFound',
-      component: () => import('../views/error/404.vue')
+      component: ErrorPage,
+      props: { type: 'notFound' },
+      meta: { title: '页面不存在', errorPage: true }
     },
     {
       path: '/:pathMatch(.*)*',
       name: 'CatchAll',
-      component: () => import('../views/error/404.vue')
+      component: ErrorPage,
+      props: { type: 'notFound' },
+      meta: { title: '页面不存在' }
     }
   ]
+})
+
+registerPageErrorNavigator({
+  currentPath: () => router.currentRoute.value.fullPath,
+  replace: location => router.replace(location)
+})
+
+router.onError((error, to) => {
+  const chunkMessage = String(error?.message || '')
+  const chunkLoadFailure = /failed to fetch dynamically imported module|importing a module script failed|loading chunk/i.test(chunkMessage)
+  if (chunkLoadFailure) {
+    navigateToPageError(createApiError({ isNetwork: true }), { from: to?.fullPath || '' })
+  }
 })
 
 export function registerMenuRoutes(menus = []) {

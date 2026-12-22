@@ -17,11 +17,13 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.slf4j.MDC;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+    private static final String INTERNAL_MESSAGE = "服务器暂时开小差，请稍后重试";
 
     @ExceptionHandler(BizException.class)
     public Result<Void> handleBiz(BizException e) {
@@ -43,6 +45,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
     public Result<Void> handleAccessDenied(AccessDeniedException e) {
         return Result.fail(ErrorCode.FORBIDDEN);
     }
@@ -60,14 +63,21 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public Result<Void> handleIntegrity(DataIntegrityViolationException exception) {
-        log.error("data integrity violation", exception);
-        return Result.fail(ErrorCode.INTERNAL_ERROR, "数据写入失败：数据库字段或约束不一致，请联系管理员检查数据状态");
+        log.error("data integrity violation traceId={}", traceId(), exception);
+        return Result.fail(ErrorCode.INTERNAL_ERROR, INTERNAL_MESSAGE);
     }
 
     @ExceptionHandler(Exception.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public Result<Void> handleOther(Exception e) {
-        log.error("unexpected exception", e);
-        return Result.fail(ErrorCode.INTERNAL_ERROR, "服务器内部错误");
+        log.error("unexpected exception traceId={}", traceId(), e);
+        return Result.fail(ErrorCode.INTERNAL_ERROR, INTERNAL_MESSAGE);
+    }
+
+    private String traceId() {
+        String traceId = MDC.get(TraceIdFilter.MDC_KEY);
+        return traceId == null || traceId.isBlank() ? "unavailable" : traceId;
     }
 }

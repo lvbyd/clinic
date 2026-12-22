@@ -1,12 +1,14 @@
 import request from '../utils/request'
 
 export const clinicApi = {
-  queue: (params) => request.get('/clinic/queue', { params }),
+  queue: (params, config = {}) => request.get('/clinic/queue', { params, pageError: true, ...config }),
   queueSummary: (params, config = {}) => request.get('/clinic/queue-summary', { params, ...config }),
-  scheduleSummary: (params, config = {}) => request.get('/clinic/my-schedule/summary', { params, ...config }),
-  scheduleDay: (params, config = {}) => request.get('/clinic/my-schedule/day', { params, ...config }),
+  scheduleSummary: (params, config = {}) =>
+    request.get('/clinic/my-schedule/summary', { params, pageError: true, ...config }),
+  scheduleDay: (params, config = {}) =>
+    request.get('/clinic/my-schedule/day', { params, pageError: true, ...config }),
   scheduleDoctors: () => request.get('/clinic/my-schedule/doctors'),
-  visit: (regId) => request.get(`/clinic/visit/${regId}`),
+  visit: (regId, config = {}) => request.get(`/clinic/visit/${regId}`, { pageError: true, ...config }),
   start: (regId) => request.post(`/clinic/visit/${regId}/start`),
   supplementStart: (regId) => request.post(`/clinic/visit/${regId}/supplement-start`),
   completionCheck: (regId) => request.get(`/record/${regId}/completion-check`),

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '../store/user'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
 import { publicText } from '../views/portal/portalRules'
+import { useLogout } from '../composables/useLogout'
 
 const props = defineProps({
   hospital: { type: Object, default: null }
@@ -13,7 +14,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 const mobileNavOpen = ref(false)
-const elderMode = ref(localStorage.getItem('clinic_elder_mode') === '1')
+const logoutAccount = useLogout()
 
 const navItems = [
   { label: '首页', to: '/' },
@@ -54,8 +55,7 @@ function handleUserCommand(command) {
   if (command === 'enter') {
     router.push(store.homePath)
   } else if (command === 'logout') {
-    store.reset()
-    router.replace('/')
+    logout()
   }
 }
 
@@ -65,9 +65,8 @@ function enterSystem() {
 }
 
 function logout() {
-  store.reset()
   mobileNavOpen.value = false
-  router.replace('/')
+  logoutAccount()
 }
 
 function closeDrawer() {
@@ -80,10 +79,6 @@ function onKeydown(event) {
   }
 }
 
-function syncElderMode() {
-  elderMode.value = localStorage.getItem('clinic_elder_mode') === '1'
-}
-
 watch(mobileNavOpen, (open) => {
   document.body.style.overflow = open ? 'hidden' : ''
 })
@@ -93,19 +88,17 @@ watch(() => route.fullPath, () => {
 })
 
 onMounted(() => {
-  window.addEventListener('clinic-elder-change', syncElderMode)
   window.addEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
   document.body.style.overflow = ''
-  window.removeEventListener('clinic-elder-change', syncElderMode)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
 <template>
-  <div id="top" class="portal-shell" :class="{ 'is-elder': elderMode }">
+  <div id="top" class="portal-shell">
     <a class="skip-link" href="#portal-main">跳到主要内容</a>
 
     <header class="portal-header">
@@ -270,17 +263,6 @@ onBeforeUnmount(() => {
   color: var(--ink-primary);
   background: var(--bg-page);
   overflow-x: clip;
-}
-
-.portal-shell.is-elder {
-  font-size: 120%;
-}
-
-.portal-shell.is-elder :deep(.el-button),
-.portal-shell.is-elder .header-btn,
-.portal-shell.is-elder .portal-nav a,
-.portal-shell.is-elder .user-trigger {
-  min-height: 48px;
 }
 
 .skip-link {

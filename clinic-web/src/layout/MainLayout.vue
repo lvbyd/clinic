@@ -7,18 +7,19 @@ import { usePatientStore } from '../store/patient'
 import { usePatientNotificationStore } from '../store/patientNotifications'
 import clinicEmblem from '../assets/images/clinic-emblem.svg'
 import BackButton from '../components/BackButton.vue'
+import { useLogout } from '../composables/useLogout'
 
 const store = useUserStore()
 const staffBadges = useStaffBadgesStore()
 const patientStore = usePatientStore()
 const patientNotificationStore = usePatientNotificationStore()
+const logout = useLogout()
 const route = useRoute()
 const router = useRouter()
 const collapsed = ref(false)
 const patientMenuOpen = ref(false)
 const patientCareOpen = ref(false)
 const patientCarePinned = ref(false)
-const elderMode = ref(localStorage.getItem('clinic_elder_mode') === '1')
 const staffMenuOpen = ref(false)
 const patientMenuButton = ref()
 const patientMenu = ref()
@@ -90,10 +91,6 @@ const isPatientCareRoute = computed(() =>
   patientCareNavigation.some((item) => route.path === item.path
     || route.path.startsWith(`${item.path}/`))
 )
-
-function reloadElderMode() {
-  elderMode.value = localStorage.getItem('clinic_elder_mode') === '1'
-}
 
 function switchPatient(value) {
   patientStore.select(value)
@@ -258,13 +255,6 @@ function refreshBadgesWhenVisible() {
 
 const currentTitle = computed(() => route.meta.title || '工作台')
 const patientInitial = computed(() => store.displayName?.trim().slice(0, 1) || '患')
-
-function logout() {
-  store.reset()
-  patientStore.reset()
-  patientNotificationStore.reset()
-  router.replace('/login')
-}
 
 function clearPatientCareTimer() {
   if (patientCareCloseTimer) {
@@ -434,7 +424,6 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handlePatientCareOutside)
   window.clearInterval(staffBadgeTimer)
   document.removeEventListener('visibilitychange', refreshBadgesWhenVisible)
-  window.removeEventListener('clinic-elder-change', reloadElderMode)
 })
 
 let staffBadgeTimer
@@ -442,7 +431,6 @@ let staffBadgeTimer
 onMounted(() => {
   if (store.isPatient) {
     refreshPatientShell()
-    window.addEventListener('clinic-elder-change', reloadElderMode)
     document.addEventListener('pointerdown', handlePatientCareOutside)
     document.addEventListener('visibilitychange', refreshBadgesWhenVisible)
     return
@@ -457,7 +445,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div v-if="store.isPatient" class="patient-shell" :class="{ 'is-elder': elderMode }">
+  <div v-if="store.isPatient" class="patient-shell">
     <header class="patient-header" @keydown="handlePatientMenuKeydown">
       <div class="patient-header-inner">
         <button
@@ -1068,15 +1056,6 @@ onMounted(() => {
   font-size: 10px;
 }
 
-.patient-shell.is-elder {
-  font-size: 125%;
-}
-
-.patient-shell.is-elder :deep(.el-button) {
-  min-height: 50px;
-  padding-inline: 22px;
-}
-
 .patient-account {
   display: inline-flex;
   align-items: center;
@@ -1203,12 +1182,6 @@ onMounted(() => {
   font-size: 11px;
   font-weight: 850;
   letter-spacing: 0.04em;
-}
-
-.patient-shell.is-elder .patient-ai-fab {
-  min-height: 58px;
-  padding-right: 21px;
-  font-size: 1em;
 }
 
 .patient-main-inner {

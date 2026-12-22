@@ -1,0 +1,116 @@
+package com.clinic;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.support.EncodedResource;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+@SpringBootTest
+@Transactional
+class MigrationRerunIdempotencyIntegrationTest {
+
+    private static final List<String> MIGRATIONS = List.of(
+            "m29_doctor_accounts.sql",
+            "m30_admin_user_provisioning.sql",
+            "m30_schedule_allday.sql",
+            "m31_account_unique_keys.sql");
+
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void rerunningM29ThroughM31TwiceLeavesAllTablesUnchanged() {
+        Map<String, String> before = snapshot();
+        applyAll();
+        Map<String, String> afterFirst = snapshot();
+        applyAll();
+        Map<String, String> afterSecond = snapshot();
+        assertEquals(before, afterFirst, "首次重跑迁移后数据发生了变化");
+        assertEquals(afterFirst, afterSecond, "再次重跑迁移后数据发生了变化");
+    }
+
+    @Test
+    void m29KeepsMisboundNonDoctorAccountAndEmployeeBindingUntouched() {
+        Long employeeId = jdbc.queryForObject("""
+                SELECT e.id FROM employee e JOIN sys_user u ON u.id = e.user_id
+                WHERE u.username = 'doctor41'
+                """, Long.class);
+        Long patientUserId = jdbc.queryForObject(
+                "SELECT id FROM sys_user WHERE username = '13900000001'", Long.class);
+        jdbc.update("UPDATE employee SET user_id = ? WHERE id = ?", patientUserId, employeeId);
+
+        applyOne("m29_doctor_accounts.sql");
+
+        Map<String, Object> misbound = jdbc.queryForMap(
+                "SELECT username, real_name, role_id FROM sys_user WHERE id = ?", patientUserId);
+        assertEquals("13900000001", misbound.get("username"));
+        assertEquals("陈国强", misbound.get("real_name"));
+        assertEquals("patient", jdbc.queryForObject(
+                "SELECT role_code FROM sys_role WHERE id = ?", String.class, misbound.get("role_id")));
+        assertEquals(patientUserId, jdbc.queryForObject(
+                "SELECT user_id FROM employee WHERE id = ?", Long.class, employeeId));
+        assertEquals("D041", jdbc.queryForObject(
+                "SELECT emp_no FROM employee WHERE id = ?", String.class, employeeId));
+    }
+
+    private void applyAll() {
+        for (String file : MIGRATIONS) {
+            applyOne(file);
+        }
+    }
+
+    private void applyOne(String file) {
+        jdbc.execute((ConnectionCallback<Void>) connection -> {
+            EncodedResource resource = new EncodedResource(
+                    new FileSystemResource(Path.of("sql", file)), StandardCharsets.UTF_8);
+            ScriptUtils.executeSqlScript(connection, resource);
+            return null;
+        });
+    }
+
+    private Map<String, String> snapshot() {
+        Map<String, String> data = new LinkedHashMap<>();
+        data.put("sys_user", digest("sys_user",
+                "id,username,password,real_name,IFNULL(phone,''),role_id,status,must_change_password,"
+                        + "IFNULL(create_by,''),IFNULL(DATE_FORMAT(create_time,'%Y%m%d%H%i%s'),''),"
+                        + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
+        data.put("employee", digest("employee",
+                "id,emp_no,name,emp_type,IFNULL(dept_id,0),IFNULL(phone,''),IFNULL(user_id,0),status,"
+                        + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
+        data.put("schedule", digest("schedule",
+                "id,doctor_id,dept_id,work_date,time_slot,total_num,remain_num,reg_fee,version,status,"
+                        + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
+        data.put("hospital_info", digest("hospital_info",
+                "id,IFNULL(service_hours,''),IFNULL(registration_hours,''),"
+                        + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
+        data.put("hospital_announcement", digest("hospital_announcement",
+                "id,notice_code,title,category,IFNULL(summary,''),IFNULL(content,''),is_top,publish_status,"
+                        + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
+        data.put("operation_audit_log", digest("operation_audit_log",
+                "id,module_code,action_code,biz_type,IFNULL(biz_id,0),IFNULL(biz_no,''),"
+                        + "IFNULL(summary,''),deleted"));
+        data.put("sys_role_permission", digest("sys_role_permission",
+                "role_id,permission_id,deleted"));
+        data.put("sys_permission", digest("sys_permission",
+                "id,perm_code,perm_name,perm_type"));
+        return data;
+    }
+
+    private String digest(String table, String columns) {
+        return jdbc.queryForObject(
+                "SELECT CONCAT(COUNT(*), ':', COALESCE(SUM(CRC32(CONCAT_WS('#', " + columns + "))), 0)) FROM " + table,
+                String.class);
+    }
+}

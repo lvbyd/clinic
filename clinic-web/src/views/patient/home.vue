@@ -545,11 +545,6 @@ function recentStatus(record) {
 .science-card:focus-visible { outline:3px solid rgba(22,119,255,.28);outline-offset:3px }
 .science-cover { height:150px;margin:0 0 15px;overflow:hidden;background:#e8f1ff }
 .science-cover img { display:block;width:100%;height:100%;object-fit:cover }
-:global(.patient-shell.is-elder) .health-services,
-:global(.patient-shell.is-elder) .science-section,
-:global(.patient-shell.is-elder) .ai-entry-card,
-:global(.patient-shell.is-elder) .home-lower { display:none; }
-:global(.patient-shell.is-elder) .quick-grid { grid-template-columns:repeat(2,1fr); }
 @media(max-width:760px){.service-grid{grid-template-columns:repeat(2,1fr)}.science-grid{grid-template-columns:1fr}.ai-entry-card{grid-template-columns:auto minmax(0,1fr);padding:18px}.ai-entry-card>b{grid-column:2}.ai-entry-image{display:none}}
 
 .home-hero {

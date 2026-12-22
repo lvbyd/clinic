@@ -2,7 +2,7 @@ import request from '../utils/request'
 
 function crud(base) {
   return {
-    page: (params) => request.get(`${base}/page`, { params }),
+    page: (params, config = {}) => request.get(`${base}/page`, { params, pageError: true, ...config }),
     get: (id) => request.get(`${base}/${id}`),
     create: (data) => request.post(base, data),
     update: (id, data) => request.put(`${base}/${id}`, data),

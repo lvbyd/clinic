@@ -1,11 +1,12 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../store/user'
 import { resetPatientPassword } from '../../api/auth'
 import AuthShell from '../../components/AuthShell.vue'
 import { authSwitchLocation, safeRedirect } from '../../utils/authRedirect'
+import { LOGIN_EXPIRED_MESSAGE } from '../../utils/authSession'
 
 const store = useUserStore()
 const route = useRoute()
@@ -17,6 +18,14 @@ const resetting = ref(false)
 const resetRef = ref()
 const demoMode = import.meta.env.VITE_DEMO_MODE === 'true'
 const registerLink = computed(() => authSwitchLocation('/register', route.query.redirect))
+
+onMounted(() => {
+  if (route.query.reason !== 'expired') return
+  ElMessage.error(LOGIN_EXPIRED_MESSAGE)
+  const query = { ...route.query }
+  delete query.reason
+  router.replace({ path: '/login', query })
+})
 
 const demoAccounts = [
   {

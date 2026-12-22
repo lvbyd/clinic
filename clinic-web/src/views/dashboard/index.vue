@@ -65,7 +65,11 @@ async function loadCard(card) {
   card.loading = true
   card.error = ''
   try {
-    card.data = await dashboardApi.card(card.key)
+    const firstLoad = !card.data
+    card.data = await dashboardApi.card(card.key, {
+      pageError: firstLoad,
+      silent: !firstLoad
+    })
     lastUpdated.value = new Date()
   } catch (error) {
     card.error = error?.message || '数据读取失败'

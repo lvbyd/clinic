@@ -1,8 +1,17 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { safeRedirect } from './authRedirect'
+import {
+  createApiError,
+  displayErrorMessage,
+  extractTraceId,
+  isUnauthorized
+} from './apiError'
+import { navigateToPageError, shouldOpenErrorPage } from './pageError'
+import { getSessionEpoch, isStaleAuthFailure } from './authSession'
 
 const TOKEN_KEY = 'clinic_token'
+let redirectingToLogin = false
 
 const service = axios.create({
   baseURL: '/api',
@@ -10,6 +19,9 @@ const service = axios.create({
 })
 
 service.interceptors.request.use((config) => {
+  if (config.authEpoch === undefined) {
+    config.authEpoch = getSessionEpoch()
+  }
   const token = localStorage.getItem(TOKEN_KEY)
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
@@ -29,39 +41,62 @@ service.interceptors.response.use(
       if (body.code === 0) {
         return body.data
       }
-      if (body.code === 401) {
-        redirectToLogin()
-      }
-      // 400/403/409 是明确的客户端/业务反馈，只展示后端给用户看的那句文案。
-      // 500 及未知异常才由全局兜底信息表示服务端故障。
-      const message = body.msg || '请求失败'
-      if (!response.config?.silent && !String(message).includes('请先修改初始密码')) {
-        ElMessage.error(message)
-      }
-      return Promise.reject(new Error(message))
+      const apiError = createApiError({
+        status: response.status,
+        code: body.code,
+        msg: body.msg,
+        traceId: extractTraceId(response.headers, body)
+      })
+      return rejectRequest(apiError, response.config || {})
     }
     return body
   },
   (error) => {
-    if (error.response && error.response.status === 401) {
-      redirectToLogin()
-    }
-    const msg = error.response?.data?.msg || error.message || '网络异常'
-    if (!error.config?.silent) {
-      ElMessage.error(msg)
-    }
-    return Promise.reject(new Error(msg))
+    const response = error.response
+    const body = response?.data || {}
+    const apiError = createApiError({
+      status: response?.status,
+      code: body.code,
+      msg: body.msg || body.message,
+      traceId: extractTraceId(response?.headers, body),
+      isNetwork: !response,
+      isTimeout: error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT'
+    })
+    return rejectRequest(apiError, error.config || {})
   }
 )
 
-function redirectToLogin() {
+function rejectRequest(apiError, config) {
+  if (isUnauthorized(apiError)) {
+    if (config.ignoreAuthExpired || isStaleAuthFailure(config)) {
+      return Promise.reject(apiError)
+    }
+    redirectToLogin()
+    return Promise.reject(apiError)
+  }
+
+  const isPublicRequest = String(config.url || '').startsWith('/public/')
+  const suppressMessage = Boolean(config.silent)
+    || String(apiError.message).includes('请先修改初始密码')
+  const openErrorPage = shouldOpenErrorPage(apiError, config)
+
+  if (openErrorPage) {
+    navigateToPageError(apiError)
+  } else if (!isPublicRequest && !suppressMessage) {
+    ElMessage.error(displayErrorMessage(apiError))
+  }
+  return Promise.reject(apiError)
+}
+
+export function redirectToLogin() {
   localStorage.removeItem(TOKEN_KEY)
-  if (window.location.pathname === '/login') return
+  if (redirectingToLogin || window.location.pathname === '/login') return
+  redirectingToLogin = true
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
   const redirect = safeRedirect(current)
-  window.location.replace(redirect
-    ? `/login?redirect=${encodeURIComponent(redirect)}`
-    : '/login')
+  const params = new URLSearchParams({ reason: 'expired' })
+  if (redirect) params.set('redirect', redirect)
+  window.location.replace(`/login?${params.toString()}`)
 }
 
 export default service

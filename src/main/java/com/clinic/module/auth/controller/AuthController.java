@@ -49,6 +49,11 @@ public class AuthController {
         return Result.ok(authService.current(loginUser.getId()));
     }
 
+    @PostMapping("/logout")
+    public Result<Void> logout() {
+        return Result.ok();
+    }
+
     @PutMapping("/password")
     public Result<Void> changeOwnPassword(@Valid @RequestBody ChangePasswordDTO dto,
                                           @AuthenticationPrincipal LoginUser loginUser) {

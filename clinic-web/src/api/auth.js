@@ -16,6 +16,14 @@ export function changeOwnPassword(data) {
   return request.put('/auth/password', data)
 }
 
-export function getMe() {
-  return request.get('/auth/me')
+export function getMe(config = {}) {
+  return request.get('/auth/me', config)
+}
+
+export function logout(token) {
+  return request.post('/auth/logout', null, {
+    silent: true,
+    ignoreAuthExpired: true,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  })
 }

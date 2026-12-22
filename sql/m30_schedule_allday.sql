@@ -130,21 +130,25 @@ WHERE e.emp_type = 1
 SET @m30_created_slots = ROW_COUNT();
 SELECT 'M30_SCHEDULE_ALLDAY' AS stage, @m30_created_slots AS created_slots;
 
--- 文案同步：医院基础信息改为全天开放。
+-- 文案同步：医院基础信息改为全天开放（仅在内容不同于目标值时更新，重复执行不改 update_time）。
 UPDATE hospital_info
 SET service_hours = '周一至周日 00:00-24:00 全天开放（演示系统全天可挂号）',
     registration_hours = '挂号与缴费时间：全天 00:00-24:00',
     update_time = NOW()
 WHERE deleted = 0
   AND (service_hours LIKE '%08:00%' OR service_hours IS NULL
-       OR registration_hours LIKE '%08:00%' OR registration_hours IS NULL);
+       OR registration_hours LIKE '%08:00%' OR registration_hours IS NULL)
+  AND (NOT (service_hours <=> '周一至周日 00:00-24:00 全天开放（演示系统全天可挂号）')
+       OR NOT (registration_hours <=> '挂号与缴费时间：全天 00:00-24:00'));
 
 -- 门户公告「门诊服务时间提示」同步为全天可挂号，不新增文章。
 UPDATE hospital_announcement
 SET summary = '门诊与挂号缴费全天开放，节假日安排以最新通知为准。',
     content = '中心普通门诊与挂号缴费服务时间原则上为周一至周日 00:00-24:00 全天开放，线上号源按 1 小时一个时段提供，夜间时段同样可以挂号、缴费、签到与接诊。法定节假日、系统维护或临时调整期间，服务时间可能发生变化，请以医院最新公告为准。',
     update_time = NOW()
-WHERE deleted = 0 AND notice_code = 'NOTICE-002';
+WHERE deleted = 0 AND notice_code = 'NOTICE-002'
+  AND (NOT (summary <=> '门诊与挂号缴费全天开放，节假日安排以最新通知为准。')
+       OR NOT (content <=> '中心普通门诊与挂号缴费服务时间原则上为周一至周日 00:00-24:00 全天开放，线上号源按 1 小时一个时段提供，夜间时段同样可以挂号、缴费、签到与接诊。法定节假日、系统维护或临时调整期间，服务时间可能发生变化，请以医院最新公告为准。'));
 
 -- 服务动态种子《门诊时间说明》同步修订，保持唯一置顶，不重复发文。
 UPDATE hospital_announcement
@@ -155,7 +159,11 @@ SET category = '门诊公告',
     publish_status = 2,
     expire_time = NULL,
     update_time = NOW()
-WHERE deleted = 0 AND (notice_code = 'ANN-HOURS' OR title = '门诊时间说明');
+WHERE deleted = 0 AND (notice_code = 'ANN-HOURS' OR title = '门诊时间说明')
+  AND (NOT (category <=> '门诊公告')
+       OR NOT (summary <=> '周一至周日 00:00–24:00 全天开诊，挂号缴费全天可办。')
+       OR NOT (content <=> '本中心门诊时间为周一至周日 00:00–24:00 全天开放，挂号与缴费服务时间同为全天；线上号源按 1 小时一个时段提供，从 00:00-01:00 到 23:00-24:00 共 24 个时段，夜间时段挂号缴费后同样可以签到与接诊。挂号缴费成功后 7 天内有效。急症请直接到全科诊室或拨打 120。节假日排班以门诊公告最新通知为准。')
+       OR is_top <> 1 OR publish_status <> 2 OR expire_time IS NOT NULL);
 
 UPDATE hospital_announcement
 SET is_top = 0, update_time = NOW()

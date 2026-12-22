@@ -5,10 +5,12 @@ SET NAMES utf8mb4;
 -- 必须晚于 m28，可重复执行。
 --
 -- 排序口径：department.sort_no、职称从高到低、employee.id。
--- 只改现有账号 username 与医生工号 emp_no，不删除账号、不改变 user_id、密码、绑定关系或历史引用。
+-- 只改现有医生账号 username 与医生工号 emp_no，不删除账号、不改变 password 或历史引用。
 -- 新账号统一使用 123456 对应的现有 BCrypt 哈希。
--- 同时清理 m23 扩展医生未来 14 天内未被挂号引用的重复排班，避免工号重排后
--- 续期公式变化导致每人每天出现多个时段；所有已被挂号引用的排班都会保留。
+-- 仅复用“本人绑定、未删除且角色为医生”的账号；误绑非医生账号不改名、不改角色，
+-- 也不自动解绑，保留为 unresolved 由人工处理。
+-- 本脚本不触碰 schedule 排班号源：全天 24 时段号源由 m30_schedule_allday 负责补齐，
+-- 升级后重跑 m29 不会删除现有或全天号源。
 
 -- 1. 角色与权限：角色缺失时由本脚本幂等创建；权限集合与 m19 的 doctor 角色一致。
 INSERT INTO sys_role (role_code, role_name, remark)
@@ -39,6 +41,7 @@ CREATE TEMPORARY TABLE m29_doctor_map (
     dept_name VARCHAR(64) DEFAULT NULL,
     title VARCHAR(32) DEFAULT NULL,
     current_user_id BIGINT DEFAULT NULL,
+    binding_conflict_user_id BIGINT DEFAULT NULL,
     UNIQUE KEY uk_m29_target_username (target_username),
     UNIQUE KEY uk_m29_target_emp_no (target_emp_no),
     UNIQUE KEY uk_m29_employee (employee_id)
@@ -89,13 +92,24 @@ CREATE TEMPORARY TABLE m29_target_emp_nos (
 INSERT INTO m29_target_emp_nos(target_emp_no)
 SELECT target_emp_no FROM m29_doctor_map;
 
--- 只复用本人已绑定、未删除且角色为医生的现有账号；共享异常绑定不会误复用。
+-- 误绑在非医生账号上的职工：不改名、不改角色、不自动解绑，最终汇总进 unresolved。
 UPDATE m29_doctor_map m
 JOIN employee e ON e.id = m.employee_id
 JOIN sys_user u ON u.id = e.user_id
     AND u.deleted = 0
+SET m.binding_conflict_user_id = u.id
+WHERE e.user_id IS NOT NULL
+  AND u.role_id <> @doctor_role_id;
+
+-- 只复用本人已绑定、未删除且角色为医生的现有账号；共享或误绑不会误复用。
+UPDATE m29_doctor_map m
+JOIN employee e ON e.id = m.employee_id
+JOIN sys_user u ON u.id = e.user_id
+    AND u.deleted = 0
+    AND u.role_id = @doctor_role_id
 SET m.current_user_id = u.id
 WHERE e.user_id IS NOT NULL
+  AND m.binding_conflict_user_id IS NULL
   AND (
       SELECT COUNT(*)
       FROM employee other
@@ -134,8 +148,8 @@ WHERE (
 AND NOT EXISTS (
     SELECT 1
     FROM m29_doctor_map m
-    WHERE m.current_user_id = u.id
-      AND m.target_username = u.username
+    WHERE (m.current_user_id = u.id AND m.target_username = u.username)
+       OR m.binding_conflict_user_id = u.id
 );
 
 -- 4. 为尚无账号的医生创建新账号；已存在并复用的账号不修改 password。
@@ -155,6 +169,7 @@ SELECT
     0
 FROM m29_doctor_map m
 WHERE m.current_user_id IS NULL
+  AND m.binding_conflict_user_id IS NULL
   AND NOT EXISTS (
       SELECT 1 FROM sys_user u WHERE u.username = m.target_username
   );
@@ -162,7 +177,8 @@ WHERE m.current_user_id IS NULL
 UPDATE m29_doctor_map m
 JOIN sys_user u ON u.username = m.target_username AND u.deleted = 0
 SET m.current_user_id = u.id
-WHERE m.current_user_id IS NULL;
+WHERE m.current_user_id IS NULL
+  AND m.binding_conflict_user_id IS NULL;
 
 -- 5. 临时名落回最终编号；已有且本来就正确的账号不会进入临时改名流程。
 UPDATE sys_user u
@@ -184,63 +200,22 @@ WHERE NOT (u.real_name <=> m.employee_name)
    OR u.status <> 1
    OR u.deleted <> 0;
 
--- 7. 将每位医生的工号与绑定账号同时对齐到目标编号。
+-- 7. 工号对齐所有在职医生；只有账号解析成功的医生才回填 user_id，误绑冲突保持原绑定。
+UPDATE employee e
+JOIN m29_doctor_map m ON m.employee_id = e.id
+SET e.emp_no = m.target_emp_no,
+    e.update_time = NOW()
+WHERE e.emp_no <> m.target_emp_no;
+
 UPDATE employee e
 JOIN m29_doctor_map m ON m.employee_id = e.id
 JOIN sys_user u ON u.id = m.current_user_id
 SET e.user_id = u.id,
-    e.emp_no = m.target_emp_no,
     e.update_time = NOW()
-WHERE NOT (e.user_id <=> u.id)
-   OR e.emp_no <> m.target_emp_no;
+WHERE NOT (e.user_id <=> u.id);
 
--- 8. m23 扩展医生每人每天保留 1 个轮转时段；有挂号引用时保留全部被引用排班，
--- 只删除多余且没有任何挂号引用的未来号源。m29 重排后按稳定的 create_by='m23'
--- 识别这批医生，不能继续依赖已经重排的 DNNN。
-DROP TEMPORARY TABLE IF EXISTS m29_duplicate_schedule_ids;
-CREATE TEMPORARY TABLE m29_duplicate_schedule_ids (
-    schedule_id BIGINT NOT NULL PRIMARY KEY
-) ENGINE=InnoDB;
-
-INSERT INTO m29_duplicate_schedule_ids(schedule_id)
-SELECT ranked.id
-FROM (
-    SELECT
-        candidate.id,
-        ROW_NUMBER() OVER (
-            PARTITION BY candidate.doctor_id, candidate.work_date
-            ORDER BY CASE WHEN candidate.reference_count > 0 THEN 0 ELSE 1 END,
-                     candidate.id
-        ) AS slot_rank,
-        SUM(CASE WHEN candidate.reference_count > 0 THEN 1 ELSE 0 END)
-            OVER (PARTITION BY candidate.doctor_id, candidate.work_date) AS referenced_slots
-    FROM (
-        SELECT
-            s.id,
-            s.doctor_id,
-            s.work_date,
-            (SELECT COUNT(*) FROM registration r WHERE r.schedule_id = s.id) AS reference_count
-        FROM schedule s
-        JOIN employee e ON e.id = s.doctor_id
-        WHERE e.create_by = 'm23'
-          AND e.emp_type = 1
-          AND e.status = 1
-          AND e.deleted = 0
-          AND s.deleted = 0
-          AND s.work_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 13 DAY)
-    ) candidate
-) ranked
-WHERE ranked.slot_rank > GREATEST(1, ranked.referenced_slots);
-
-DELETE s
-FROM schedule s
-JOIN m29_duplicate_schedule_ids duplicate ON duplicate.schedule_id = s.id;
-SET @m29_removed_schedule_slots = ROW_COUNT();
-SELECT 'M29_SCHEDULE_CLEANUP' AS stage, @m29_removed_schedule_slots AS removed_slots;
-DROP TEMPORARY TABLE IF EXISTS m29_duplicate_schedule_ids;
-
--- 9. 输出最终核对结果。正常结果应为 doctors=accounts=linked=41、unresolved=0、
--- emp_no_mismatch=0；重复执行时 removed_slots 应为 0。
+-- 8. 输出最终核对结果。正常结果应为 doctors=linked_accounts=41、unresolved=0、
+-- binding_conflicts=0、emp_no_mismatch=0；重复执行结果一致。
 SELECT
     'M29_DOCTOR_ACCOUNT_SUMMARY' AS stage,
     COUNT(*) AS doctors,
@@ -248,6 +223,7 @@ SELECT
     COUNT(DISTINCT m.target_username) AS unique_usernames,
     COUNT(DISTINCT m.current_user_id) AS unique_accounts,
     SUM(CASE WHEN u.id IS NULL THEN 1 ELSE 0 END) AS unresolved,
+    SUM(CASE WHEN m.binding_conflict_user_id IS NOT NULL THEN 1 ELSE 0 END) AS binding_conflicts,
     SUM(CASE WHEN e.emp_no <> m.target_emp_no THEN 1 ELSE 0 END) AS emp_no_mismatch,
     SUM(CASE WHEN NOT (u.real_name <=> m.employee_name) THEN 1 ELSE 0 END) AS name_mismatch,
     SUM(CASE WHEN NOT (u.phone <=> m.employee_phone) THEN 1 ELSE 0 END) AS phone_mismatch,
