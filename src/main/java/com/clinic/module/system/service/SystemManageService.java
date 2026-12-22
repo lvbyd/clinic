@@ -216,6 +216,8 @@ public class SystemManageService {
             }
         }
         List<String> before = permissionService.permissionCodesOf(role.getRoleCode());
+        role.setCustomized(1);
+        roleMapper.updateById(role);
         rolePermissionMapper.deleteByRoleId(roleId);
         for (Long permissionId : ids) {
             SysRolePermission relation = new SysRolePermission();

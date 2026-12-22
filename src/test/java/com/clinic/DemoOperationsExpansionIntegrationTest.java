@@ -26,6 +26,10 @@ class DemoOperationsExpansionIntegrationTest {
     void demoOperationsProvideSixtyPatientsAndThirtyDaysOfReportDataIdempotently() {
         applyM32();
         applyM34();
+        String scheduleSnapshot = jdbc.queryForObject("""
+                SELECT GROUP_CONCAT(CONCAT(id, ':', work_date, '#', time_slot) ORDER BY id SEPARATOR '|')
+                FROM schedule WHERE create_by='m34-demo'
+                """, String.class);
         int patients = count("SELECT COUNT(*) FROM patient WHERE deleted=0");
         int registrations = count("""
                 SELECT COUNT(*) FROM registration
@@ -42,6 +46,10 @@ class DemoOperationsExpansionIntegrationTest {
 
         applyM34();
 
+        assertEquals(scheduleSnapshot, jdbc.queryForObject("""
+                SELECT GROUP_CONCAT(CONCAT(id, ':', work_date, '#', time_slot) ORDER BY id SEPARATOR '|')
+                FROM schedule WHERE create_by='m34-demo'
+                """, String.class));
         assertTrue(patients >= 60);
         assertEquals(60, registrations);
         assertEquals(60, paidCharges);
@@ -64,6 +72,20 @@ class DemoOperationsExpansionIntegrationTest {
                              AND c.exam_order_id IS NULL AND c.deleted=0
                 WHERE r.reg_no LIKE 'M34-DEMO-%' AND r.deleted=0
                   AND (c.reg_fee<>r.reg_fee OR c.amount<>r.reg_fee)
+                """));
+        assertEquals(0, count("""
+                SELECT COUNT(*) FROM schedule sc
+                LEFT JOIN registration r ON r.schedule_id=sc.id AND r.deleted=0
+                WHERE sc.create_by='m34-demo' AND r.id IS NULL
+                """));
+        assertEquals(0, count("""
+                SELECT COUNT(*) FROM schedule
+                WHERE create_by='m34-demo'
+                  AND (status<>0 OR remain_num<>0)
+                """));
+        assertEquals(0, count("""
+                SELECT COUNT(*) FROM registration
+                WHERE create_by='m34-demo' AND deleted=0 AND completed_time>NOW()
                 """));
     }
 

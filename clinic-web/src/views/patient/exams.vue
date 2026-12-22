@@ -5,13 +5,15 @@ import * as echarts from 'echarts'
 import { examApi } from '../../api/exam'
 import { experienceApi } from '../../api/experience'
 import { usePatientStore } from '../../store/patient'
+import { usePatientNotificationStore } from '../../store/patientNotifications'
 import examinationPhoto from '../../assets/illustrations/examination.webp'
 import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const patientStore = usePatientStore()
+const patientNotificationStore = usePatientNotificationStore()
 const rows = ref([])
 const loading = ref(true)
-const active = ref('pending')
+const active = ref('reports')
 const status = { 1: '待缴费', 2: '待检查', 3: '检查中', 4: '已出报告', 5: '已取消', 6: '已退费' }
 const abnormal = { 0: '正常', 1: '偏高', 2: '偏低', 3: '异常' }
 const pending = computed(() => rows.value.filter(row => row.order.status === 1))
@@ -53,6 +55,10 @@ async function submitPay() {
     payVisible.value = false
     active.value = 'waiting'
     await load()
+    await Promise.allSettled([
+      patientStore.loadSummary({ force: true, silent: true }),
+      patientNotificationStore.refresh()
+    ])
     const paid = rows.value.find(row => row.order.id === orderId)
     if (paid) await openAppointment(paid, false)
   } finally { paying.value = false }
@@ -121,7 +127,9 @@ onBeforeUnmount(() => trendChart?.dispose())
       <div class="exam-banner-copy"><h1>检查与报告</h1><p>待缴费 {{ pending.length }} 项 · 待检查 {{ waiting.length }} 项 · 已出报告 {{ reports.length }} 项</p></div>
     </section>
     <el-tabs v-model="active">
-      <el-tab-pane :label="`待缴费 ${pending.length}`" name="pending" />
+      <el-tab-pane name="pending">
+        <template #label>待缴费<el-badge v-if="pending.length" :value="pending.length" class="tab-badge" /></template>
+      </el-tab-pane>
       <el-tab-pane :label="`待检查 ${waiting.length}`" name="waiting" />
       <el-tab-pane :label="`已出报告 ${reports.length}`" name="reports" />
     </el-tabs>
@@ -207,4 +215,5 @@ onBeforeUnmount(() => trendChart?.dispose())
 .exam-banner-copy h1{margin:0;font-size:30px}.exam-banner-copy p{margin:6px 0 0;font-size:14px}
 .exam-card{margin-bottom:12px}.exam-head{display:flex;justify-content:space-between;gap:16px}.exam-head>div:first-child{display:flex;flex-direction:column;gap:4px}.exam-head span{color:var(--ink-secondary);font-size:13px}.exam-head em{padding:2px 6px;color:#0f7569;background:#dff4ef;border-radius:5px;font:normal 11px sans-serif}.exam-side{display:flex;align-items:flex-end;flex-direction:column;gap:5px}.exam-side strong{font-size:18px}.status{padding:3px 8px;color:var(--accent);background:var(--accent-soft);border-radius:999px}.fasting{display:inline-flex;margin-top:10px;padding:4px 8px;color:#8e4a25;background:var(--warning-soft);border-radius:999px;font-size:13px}.appointment-banner{display:flex;align-items:center;gap:14px;padding:12px 14px;margin:12px 0;background:#eef8f5;border-radius:10px}.appointment-banner span{color:#627b77}.appointment-banner b{flex:1}.interpret-card{display:flex;flex-direction:column;gap:4px;padding:12px 14px;margin-top:10px;color:#80541c;background:#fff5e3;border-radius:9px}.abnormal{color:#bb4537;font-weight:800}.slot-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin-top:18px}.slot-grid button{display:flex;flex-direction:column;gap:3px;padding:12px;cursor:pointer;background:#f2f8f6;border:1px solid #cfdef3;border-radius:9px}.slot-grid button:disabled{cursor:not-allowed;opacity:.45}.appoint-tip{color:#738581;font-size:12px;line-height:1.7}.report-meta{display:flex;justify-content:space-between;margin-bottom:16px}.trend-chart{height:330px;margin-top:18px}
 @media(max-width:680px){.exam-banner{height:180px}.exam-banner-copy{width:82%;padding:16px}.exam-banner-copy h1{font-size:23px}.exam-head{flex-direction:column}.slot-grid{grid-template-columns:repeat(2,1fr)}.appointment-banner{align-items:flex-start;flex-wrap:wrap}}
+.tab-badge{margin-left:5px}.tab-badge :deep(.el-badge__content){position:static;transform:none}
 </style>

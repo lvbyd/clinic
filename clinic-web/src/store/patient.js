@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { experienceApi } from '../api/experience'
+import { patientApi } from '../api/patient'
 
 const PATIENT_KEY = 'clinic_selected_patient'
 
@@ -7,7 +8,11 @@ export const usePatientStore = defineStore('patient', {
   state: () => ({
     family: [],
     selectedPatientId: Number(localStorage.getItem(PATIENT_KEY)) || null,
-    loaded: false
+    loaded: false,
+    summary: null,
+    summaryLoaded: false,
+    summaryLoading: false,
+    summaryError: ''
   }),
   getters: {
     selected: (state) => state.family.find((item) => item.patientId === state.selectedPatientId)
@@ -28,6 +33,31 @@ export const usePatientStore = defineStore('patient', {
       }
       this.loaded = true
     },
+    async loadSummary({ force = false, silent = false } = {}) {
+      if (this.summaryLoaded && !force) return this.summary
+      if (!silent) {
+        this.summaryLoading = true
+        this.summaryError = ''
+      }
+      try {
+        const result = await patientApi.summary({ silent })
+        if (!result || typeof result !== 'object' || !('pendingChargeCount' in result)) {
+          throw new Error('摘要数据为空')
+        }
+        this.summary = result
+        this.summaryLoaded = true
+        this.summaryError = ''
+        return result
+      } catch (error) {
+        if (!silent) {
+          this.summary = null
+          this.summaryError = '暂时无法读取待办摘要，请重试。'
+        }
+        throw error
+      } finally {
+        this.summaryLoading = false
+      }
+    },
     select(patientId) {
       this.selectedPatientId = Number(patientId) || null
       if (this.selectedPatientId) {
@@ -40,6 +70,10 @@ export const usePatientStore = defineStore('patient', {
       this.family = []
       this.selectedPatientId = null
       this.loaded = false
+      this.summary = null
+      this.summaryLoaded = false
+      this.summaryLoading = false
+      this.summaryError = ''
       localStorage.removeItem(PATIENT_KEY)
     }
   }

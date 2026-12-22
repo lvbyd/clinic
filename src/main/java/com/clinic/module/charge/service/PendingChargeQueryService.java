@@ -13,6 +13,7 @@ import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.clinic.service.PrescriptionPricing;
 import com.clinic.module.exam.entity.ExamItem;
 import com.clinic.module.exam.entity.ExamOrder;
 import com.clinic.module.exam.entity.ExamOrderItem;
@@ -29,8 +30,6 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -205,45 +204,24 @@ public class PendingChargeQueryService {
         Map<Long, Registration> registrations = registrationsOf(regIds);
         Map<Long, Patient> patients = patientsOf(
                 prescriptions.stream().map(Prescription::getPatientId).filter(Objects::nonNull).distinct().toList());
-        Map<Long, List<PendingChargeLineVO>> itemsByPres = prescriptionItemMapper.selectList(
+        Map<Long, List<PrescriptionItem>> prescriptionItems = prescriptionItemMapper.selectList(
                         Wrappers.<PrescriptionItem>lambdaQuery()
                                 .in(PrescriptionItem::getPresId, presIds)
                                 .orderByAsc(PrescriptionItem::getId))
                 .stream()
-                .collect(Collectors.groupingBy(PrescriptionItem::getPresId, LinkedHashMap::new,
-                        Collectors.mapping(item -> new PendingChargeLineVO(item.getMedicineName(), item.getQuantity()),
-                                Collectors.toList())));
-        Set<Long> separatedRegistration = new HashSet<>();
-        if (!regIds.isEmpty()) {
-            chargeMapper.selectList(Wrappers.<Charge>lambdaQuery()
-                            .in(Charge::getRegId, regIds)
-                            .isNull(Charge::getPresId)
-                            .isNull(Charge::getExamOrderId)
-                            .gt(Charge::getRegFee, BigDecimal.ZERO)
-                            .in(Charge::getPayStatus, 1, 2))
-                    .forEach(charge -> separatedRegistration.add(charge.getRegId()));
-        }
-        Map<Long, Long> firstPendingPresByReg = new LinkedHashMap<>();
-        for (Prescription pres : prescriptions) {
-            firstPendingPresByReg.putIfAbsent(pres.getRegId(), pres.getId());
-        }
-        Map<Long, BigDecimal> legacyRegFeeByPres = new HashMap<>();
-        for (Prescription pres : prescriptions) {
-            if (!Objects.equals(firstPendingPresByReg.get(pres.getRegId()), pres.getId())) {
-                continue;
-            }
-            Registration reg = registrations.get(pres.getRegId());
-            if (reg != null && reg.getRegFee() != null && reg.getRegFee().signum() > 0
-                    && !separatedRegistration.contains(reg.getId())) {
-                legacyRegFeeByPres.put(pres.getId(), reg.getRegFee());
-            }
-        }
+                .collect(Collectors.groupingBy(PrescriptionItem::getPresId,
+                        LinkedHashMap::new, Collectors.toList()));
+        Map<Long, List<PendingChargeLineVO>> itemsByPres = prescriptionItems.entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().stream()
+                                .map(item -> new PendingChargeLineVO(item.getMedicineName(), item.getQuantity()))
+                                .toList(),
+                        (left, right) -> left, LinkedHashMap::new));
         List<UnifiedPendingChargeVO> result = new ArrayList<>();
         for (Prescription pres : prescriptions) {
             Registration reg = registrations.get(pres.getRegId());
             Patient patient = patients.get(pres.getPatientId());
-            BigDecimal regFee = legacyRegFeeByPres.getOrDefault(pres.getId(), BigDecimal.ZERO);
-            BigDecimal presAmount = nvl(pres.getTotalAmount());
+            List<PrescriptionItem> lines = prescriptionItems.getOrDefault(pres.getId(), List.of());
+            BigDecimal presAmount = PrescriptionPricing.totalOrStored(lines, pres.getTotalAmount());
             String diagnosis = StringUtils.hasText(pres.getDiagnosis()) ? pres.getDiagnosis() : "处方";
             result.add(new UnifiedPendingChargeVO(
                     "prescription", null, pres.getId(), null,
@@ -252,7 +230,7 @@ public class PendingChargeQueryService {
                     patient == null ? null : patient.getGender(),
                     patient == null ? null : patient.getPhone(),
                     pres.getDiagnosis(), diagnosis,
-                    regFee, presAmount, BigDecimal.ZERO, regFee.add(presAmount),
+                    BigDecimal.ZERO, presAmount, BigDecimal.ZERO, presAmount,
                     pres.getCreateTime(), null, false,
                     itemsByPres.getOrDefault(pres.getId(), List.of())));
         }

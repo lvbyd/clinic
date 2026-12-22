@@ -11,6 +11,7 @@ public record PatientProfileVO(
         String phone,
         String address,
         String allergyHistory,
-        String username
+        String username,
+        String loginPhone
 ) {
 }

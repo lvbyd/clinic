@@ -159,7 +159,7 @@ onMounted(load)
   <div v-loading="loading" class="profile">
     <PatientPageIntro
       title="个人中心"
-      description="核对手机号、住址与过敏史，让接诊时的信息更完整。建档身份信息如有变化，需要到门诊前台办理。"
+      description="核对就诊人联系电话、住址与过敏史，让接诊时的信息更完整。登录手机号用于登录账号，可与就诊人联系电话不同。"
     >
       <el-button @click="router.push('/patient/appointments')">查看我的挂号</el-button>
     </PatientPageIntro>
@@ -182,10 +182,11 @@ onMounted(load)
         <el-descriptions-item label="性别">{{ info.gender === 1 ? '男' : '女' }}</el-descriptions-item>
         <el-descriptions-item label="身份证号">{{ info.idCard || '未填写' }}</el-descriptions-item>
         <el-descriptions-item label="登录账号">{{ info.username }}</el-descriptions-item>
+        <el-descriptions-item label="登录手机号">{{ info.loginPhone || '未绑定' }}</el-descriptions-item>
       </el-descriptions>
 
-      <el-form ref="formRef" :model="form" :rules="rules" label-width="90px" style="margin-top: 20px">
-        <el-form-item label="手机号" prop="phone">
+      <el-form ref="formRef" :model="form" :rules="rules" label-width="120px" style="margin-top: 20px">
+        <el-form-item label="就诊人联系电话" prop="phone">
           <el-input v-model="form.phone" maxlength="11" />
         </el-form-item>
         <el-form-item label="住址">
@@ -251,11 +252,11 @@ onMounted(load)
         title="仅当前档案没有挂号、处方或收费记录时可改绑；改绑后，本账号将显示原门诊档案的历史记录。"
         style="margin-bottom: 14px"
       />
-      <el-form ref="bindRef" :model="bindForm" :rules="bindRules" label-width="100px">
+      <el-form ref="bindRef" :model="bindForm" :rules="bindRules" label-width="120px">
         <el-form-item label="档案姓名" prop="realName">
           <el-input v-model="bindForm.realName" maxlength="64" />
         </el-form-item>
-        <el-form-item label="档案手机号" prop="phone">
+        <el-form-item label="就诊人联系电话" prop="phone">
           <el-input v-model="bindForm.phone" maxlength="11" />
         </el-form-item>
         <el-form-item label="身份证号" prop="idCard">

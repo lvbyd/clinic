@@ -129,6 +129,17 @@ class RoleDashboardIntegrationTest {
     }
 
     @Test
+    void savingAnEmptyPermissionSetMarksTheRoleAsCustomizedAtRoleLevel() {
+        var doctorRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
+                .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "doctor").last("LIMIT 1"));
+        systemManageService.saveRolePermissions(
+                doctorRole.getId(), new SaveRolePermissionsDTO(List.of()), 1L);
+
+        assertEquals(1, roleMapper.selectById(doctorRole.getId()).getCustomized());
+        assertEquals(0, systemManageService.rolePermissionIds(doctorRole.getId()).size());
+    }
+
+    @Test
     void resettingAnotherUsersPasswordIsMarkedHighRiskInAudit() {
         var doctorRole = roleMapper.selectOne(Wrappers.<com.clinic.module.system.entity.SysRole>lambdaQuery()
                 .eq(com.clinic.module.system.entity.SysRole::getRoleCode, "doctor").last("LIMIT 1"));

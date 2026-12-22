@@ -86,7 +86,11 @@ async function clearSessionRoute() {
 }
 
 function newConversation({ updateRoute = true } = {}) {
-  if (streaming.value) return
+  if (abortController) {
+    abortController.abort()
+    abortController = null
+  }
+  streaming.value = false
   conversationSelectionVersion++
   currentConversationId.value = null
   resetMessages()
@@ -186,15 +190,16 @@ async function sendMessage(question = '') {
   }
   messages.value.push(userMessage, assistant)
   const currentAssistant = messages.value[messages.value.length - 1]
+  const controller = new AbortController()
   streaming.value = true
-  abortController = new AbortController()
+  abortController = controller
   await scrollToBottom()
 
   try {
     await streamAiChat({
       message: text,
       conversationId: currentConversationId.value,
-      signal: abortController.signal,
+      signal: controller.signal,
       onEvent(event, data) {
         if (event === 'conversationId') {
           const previous = currentConversationId.value
@@ -205,6 +210,7 @@ async function sendMessage(question = '') {
               query: { sessionId: String(currentConversationId.value) }
             })
           }
+          loadConversations()
         } else if (event === 'tool') {
           currentAssistant.toolLabel = data?.label || '正在查询相关信息…'
           scrollToBottom()
@@ -230,8 +236,10 @@ async function sendMessage(question = '') {
   } finally {
     currentAssistant.streaming = false
     currentAssistant.toolLabel = ''
-    streaming.value = false
-    abortController = null
+    if (abortController === controller) {
+      streaming.value = false
+      abortController = null
+    }
     await loadConversations()
     await scrollToBottom()
   }
@@ -319,7 +327,7 @@ onBeforeUnmount(() => {
       <aside class="history-panel" aria-label="历史会话">
         <div class="history-head">
           <strong>历史会话</strong>
-          <button type="button" :disabled="streaming" @click="newConversation">＋ 新建</button>
+          <button type="button" @click="newConversation">＋ 新建</button>
         </div>
         <div v-if="conversations.length" class="history-list">
           <div
@@ -470,7 +478,7 @@ onBeforeUnmount(() => {
       class="history-drawer"
     >
       <div class="drawer-history">
-        <button type="button" class="drawer-new" :disabled="streaming" @click="newConversation">
+        <button type="button" class="drawer-new" @click="newConversation">
           ＋ 新建会话
         </button>
         <div v-if="conversations.length" class="history-list">

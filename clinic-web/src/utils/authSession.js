@@ -34,6 +34,10 @@ export function shouldIgnoreAuthFailure(config = {}) {
     || voluntaryLogout
 }
 
+export function shouldSuppressBusinessMessage(config = {}) {
+  return isStaleAuthFailure(config) || voluntaryLogout
+}
+
 export function resetAuthSessionState() {
   voluntaryLogout = false
   sessionEpoch = 0

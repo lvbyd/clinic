@@ -95,7 +95,7 @@ public class AiService {
                       SELECT 1 FROM ai_message m
                       WHERE m.conversation_id=ai_conversation.id
                         AND m.deleted=0 AND m.role='user'
-                        AND m.content IS NOT NULL AND m.content<>''
+                        AND m.content IS NOT NULL AND TRIM(m.content)<>''
                   )
                 """, Long.class, user.getId(), patientId);
         List<Map<String, Object>> records = jdbc.queryForList("""
@@ -106,7 +106,7 @@ public class AiService {
                       SELECT 1 FROM ai_message m
                       WHERE m.conversation_id=ai_conversation.id
                         AND m.deleted=0 AND m.role='user'
-                        AND m.content IS NOT NULL AND m.content<>''
+                        AND m.content IS NOT NULL AND TRIM(m.content)<>''
                   )
                 ORDER BY update_time DESC,id DESC LIMIT ? OFFSET ?
                 """, user.getId(), patientId, safeSize, (safePage - 1) * safeSize);
@@ -322,7 +322,7 @@ public class AiService {
                       SELECT 1 FROM ai_message m
                       WHERE m.conversation_id=ai_conversation.id
                         AND m.deleted=0 AND m.role='user'
-                        AND m.content IS NOT NULL AND m.content<>''
+                        AND m.content IS NOT NULL AND TRIM(m.content)<>''
                   )
                 """, conversationId, user.getId(), patientId);
         if (rows.isEmpty()) {

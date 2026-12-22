@@ -48,7 +48,7 @@ function open(row) {
   current.value = row
   Object.keys(forms).forEach(key => delete forms[key])
   row.items.forEach(item => {
-    forms[item.id] = { itemId: item.itemId, resultValue: item.resultValue || '', resultUnit: item.resultUnit || item.unit || '',
+    forms[item.id] = { itemId: item.itemId, resultValue: item.resultValue || '', resultUnit: item.resultUnit || '',
       abnormalFlag: item.abnormalFlag || 0, conclusion: item.conclusion || '' }
   })
   dialog.value = true
@@ -135,11 +135,9 @@ onBeforeUnmount(() => {
         <div class="result-head"><strong>{{ item.itemName }}</strong><span>参考范围：{{ item.referenceRange || '请人工判读' }}</span></div>
         <div class="result-fields">
           <el-form-item label="结果"><el-input v-model="forms[item.id].resultValue" :disabled="readOnly" placeholder="输入数值；影像/心电可留空" @input="handleResult(item)" /></el-form-item>
-          <el-form-item label="单位"><el-input v-model="forms[item.id].resultUnit" :disabled="readOnly" placeholder="单位" /></el-form-item>
+          <el-form-item label="单位"><el-input v-model="forms[item.id].resultUnit" :disabled="readOnly || Boolean(item.resultUnit)" :placeholder="item.resultUnit ? '' : '字典未配置时可填写'" /></el-form-item>
           <el-form-item label="判读">
-            <el-select v-model="forms[item.id].abnormalFlag" :disabled="readOnly">
-              <el-option v-for="(text, value) in abnormalText" :key="value" :label="text" :value="Number(value)" />
-            </el-select>
+            <el-tag type="info">{{ abnormalText[forms[item.id].abnormalFlag] }}</el-tag>
           </el-form-item>
         </div>
         <el-form-item label="结论 / 描述"><el-input v-model="forms[item.id].conclusion" :disabled="readOnly" type="textarea" :rows="2" placeholder="影像、心电、超声填写结论" /></el-form-item>

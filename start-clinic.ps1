@@ -33,7 +33,8 @@ $migrations = @(
     "m31_account_unique_keys.sql",
     "m32_medicine_seed_expansion.sql",
     "m33_role_permission_self_heal.sql",
-    "m34_fee_integrity_and_demo_expansion.sql"
+    "m34_fee_integrity_and_demo_expansion.sql",
+    "m35_prescription_exam_integrity.sql"
 )
 
 $previousMysqlPassword = $env:MYSQL_PWD

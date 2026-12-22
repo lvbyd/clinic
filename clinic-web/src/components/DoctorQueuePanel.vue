@@ -226,7 +226,7 @@ onMounted(load)
           <div class="primary-cell">
             <span>挂号费：<b :class="row.feePaid ? 'paid' : 'unpaid'">{{ row.feePaid ? '已缴' : '未缴' }}</b></span>
             <span>有效期：<b>{{ validityText(row) }}</b></span>
-            <span>联系电话：{{ row.patientPhone || '未登记' }}</span>
+            <span>就诊人联系电话：{{ row.patientPhone || '未登记' }}</span>
           </div>
         </template>
       </el-table-column>

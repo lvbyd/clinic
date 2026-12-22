@@ -375,8 +375,7 @@ public class ChargeService {
             throw new BizException(ErrorCode.BIZ_ERROR, "该处方已被收费，请刷新后重试");
         }
 
-        BigDecimal regFee = hasSeparatedRegistrationCharge(reg.getId()) || reg.getRegFee() == null
-                ? BigDecimal.ZERO : reg.getRegFee();
+        BigDecimal regFee = BigDecimal.ZERO;
         BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
 
         Charge charge = new Charge();
@@ -589,19 +588,10 @@ public class ChargeService {
     }
 
     private BigDecimal pendingAmount(List<Prescription> pending) {
-        Map<Long, Registration> registrations = registrationMapper.selectBatchIds(
-                        pending.stream().map(Prescription::getRegId).distinct().toList())
-                .stream()
-                .collect(Collectors.toMap(Registration::getId, Function.identity()));
         BigDecimal amount = BigDecimal.ZERO;
         for (Prescription prescription : pending) {
-            Registration registration = registrations.get(prescription.getRegId());
-            BigDecimal prescriptionAmount = prescription.getTotalAmount() == null
-                    ? BigDecimal.ZERO : prescription.getTotalAmount();
-            BigDecimal registrationFee = registration == null || registration.getRegFee() == null
-                    || hasSeparatedRegistrationCharge(registration.getId())
-                    ? BigDecimal.ZERO : registration.getRegFee();
-            amount = amount.add(prescriptionAmount).add(registrationFee);
+            amount = amount.add(prescription.getTotalAmount() == null
+                    ? BigDecimal.ZERO : prescription.getTotalAmount());
         }
         return amount;
     }
@@ -622,7 +612,7 @@ public class ChargeService {
     }
 
     private PendingChargeVO toPendingVO(Prescription pres, Patient patient, Registration reg) {
-        BigDecimal regFee = reg == null || reg.getRegFee() == null ? BigDecimal.ZERO : reg.getRegFee();
+        BigDecimal regFee = BigDecimal.ZERO;
         BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
         return new PendingChargeVO(pres.getId(), pres.getPresNo(),
                 pres.getRegId(), reg == null ? null : reg.getRegNo(),

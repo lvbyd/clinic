@@ -158,7 +158,7 @@ onMounted(load)
           <el-form-item label="身份证号" prop="idCard">
             <el-input v-model="form.idCard" maxlength="18" />
           </el-form-item>
-          <el-form-item label="手机号" prop="phone">
+          <el-form-item label="就诊人联系电话" prop="phone">
             <el-input v-model="form.phone" maxlength="11" />
           </el-form-item>
         </div>

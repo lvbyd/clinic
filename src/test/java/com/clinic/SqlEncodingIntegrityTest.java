@@ -32,6 +32,7 @@ class SqlEncodingIntegrityTest {
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m32_medicine_seed_expansion.sql")));
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m33_role_permission_self_heal.sql")));
         assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m34_fee_integrity_and_demo_expansion.sql")));
+        assertTrue(migrations.stream().anyMatch(path -> path.getFileName().toString().equals("m35_prescription_exam_integrity.sql")));
 
         String leadChars = "ãäåæçèé";
         for (Path migration : migrations) {
@@ -59,6 +60,10 @@ class SqlEncodingIntegrityTest {
         assertTrue(m33.contains("customized"));
         String m34 = decodeStrictUtf8(Path.of("sql", "m34_fee_integrity_and_demo_expansion.sql"));
         assertTrue(m34.contains("M34_FEE_AND_DEMO_EXPANSION"));
+        assertTrue(m34.contains("SET @m34_anchor_date = DATE('2025-01-01')"));
+        String m35 = decodeStrictUtf8(Path.of("sql", "m35_prescription_exam_integrity.sql"));
+        assertTrue(m35.contains("M35_PRESCRIPTION_EXAM_INTEGRITY"));
+        assertTrue(m35.contains("result_unit"));
     }
 
     private String decodeStrictUtf8(Path path) throws CharacterCodingException {

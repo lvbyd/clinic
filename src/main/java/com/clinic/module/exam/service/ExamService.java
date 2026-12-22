@@ -31,6 +31,7 @@ import com.clinic.module.basic.entity.Employee;
 import com.clinic.module.basic.mapper.EmployeeMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -109,6 +110,7 @@ public class ExamService {
         for (ExamItem item : items) {
             ExamOrderItem row = new ExamOrderItem(); row.setOrderId(order.getId()); row.setItemId(item.getId());
             row.setItemName(item.getItemName()); row.setPrice(item.getPrice()); row.setUnit(item.getUnit());
+            row.setResultUnit(item.getResultUnit());
             row.setReferenceRange(item.getReferenceRange()); row.setStatus(1); row.setAbnormalFlag(0);
             orderItemMapper.insert(row); rows.add(row);
         }
@@ -184,10 +186,19 @@ public class ExamService {
         }
         Map<Long, ExamOrderItem> byItem = orderItems.stream()
                 .collect(Collectors.toMap(ExamOrderItem::getItemId, Function.identity()));
+        Map<Long, ExamItem> catalog = itemMapper.selectBatchIds(byItem.keySet()).stream()
+                .collect(Collectors.toMap(ExamItem::getId, Function.identity()));
         for (RecordExamItemDTO dto : dtos) {
             ExamOrderItem row = byItem.get(dto.itemId());
             if (row == null) throw new BizException(ErrorCode.NOT_FOUND, "检查明细不存在：" + dto.itemId());
-            row.setResultValue(dto.resultValue()); row.setResultUnit(dto.resultUnit()); row.setConclusion(dto.conclusion());
+            ExamItem definition = catalog.get(dto.itemId());
+            String dictionaryUnit = definition == null ? null : definition.getResultUnit();
+            String fixedUnit = StringUtils.hasText(dictionaryUnit)
+                    ? dictionaryUnit.trim() : row.getResultUnit();
+            row.setResultValue(dto.resultValue());
+            row.setResultUnit(StringUtils.hasText(fixedUnit)
+                    ? fixedUnit : (StringUtils.hasText(dto.resultUnit()) ? dto.resultUnit().trim() : null));
+            row.setConclusion(dto.conclusion());
             row.setAbnormalFlag(dto.abnormalFlag() == null ? inferAbnormal(row.getReferenceRange(), dto.resultValue()) : dto.abnormalFlag());
             row.setExaminerId(user.getId()); row.setExaminedTime(LocalDateTime.now());
             row.setReportedTime(LocalDateTime.now()); row.setStatus(3); orderItemMapper.updateById(row);

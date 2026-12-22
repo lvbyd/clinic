@@ -300,9 +300,7 @@ public class ClinicService {
                 throw new BizException(ErrorCode.PARAM_ERROR, "药品数量必须大于 0");
             }
             BigDecimal price = medicine.getPrice() == null ? BigDecimal.ZERO : medicine.getPrice();
-            BigDecimal subtotal = price.multiply(BigDecimal.valueOf(quantity))
-                    .setScale(2, RoundingMode.HALF_UP);
-            total = total.add(subtotal);
+            BigDecimal subtotal = PrescriptionPricing.subtotal(price, quantity);
 
             PrescriptionItem item = new PrescriptionItem();
             item.setMedicineId(medicine.getId());
@@ -316,6 +314,7 @@ public class ClinicService {
             item.setSubtotal(subtotal);
             items.add(item);
         }
+        total = PrescriptionPricing.total(items);
 
         Prescription pres = new Prescription();
         pres.setPresNo(nextPresNo());
@@ -491,12 +490,13 @@ public class ClinicService {
         List<PrescriptionItemVO> itemVOs = items.stream()
                 .map(i -> new PrescriptionItemVO(i.getMedicineId(), i.getMedicineName(), i.getSpec(),
                         i.getQuantity(), i.getUnitPrice(), i.getDosage(), i.getFrequency(),
-                        i.getDays(), i.getSubtotal()))
+                        i.getDays(), PrescriptionPricing.subtotal(i.getUnitPrice(), i.getQuantity())))
                 .toList();
         return new PrescriptionVO(pres.getId(), pres.getPresNo(), pres.getRegId(),
                 patient == null ? null : patient.getName(),
                 doctor == null ? null : doctor.getName(),
-                pres.getDiagnosis(), pres.getAdvice(), pres.getTotalAmount(),
+                pres.getDiagnosis(), pres.getAdvice(),
+                PrescriptionPricing.totalOrStored(items, pres.getTotalAmount()),
                 pres.getStatus(), pres.getCreateTime(), itemVOs, null, null, null);
     }
 }

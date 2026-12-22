@@ -4,7 +4,16 @@ SET NAMES utf8mb4;
 -- m34：挂号费口径收敛 + 演示运营数据扩充。必须晚于 m33，可重复执行。
 -- 1. 可预约号源统一按医生职称取费：主任 20、副主任 15、主治 10、住院 8。
 -- 2. 仅同步“尚未缴费”的挂号与待缴收费单，不修改已经支付或退款的历史账务事实。
--- 3. 幂等补充 50 名演示患者档案、近 30 天 60 条已完成就诊/挂号/缴费记录和药品消耗流水。
+-- 3. 幂等补充 50 名演示患者档案、基准日前连续 30 个自然日共 60 条已完成就诊/挂号/缴费记录和药品消耗流水。
+-- 4. 演示日期统一种子基准日固定为 2025-01-01，不随 CURDATE 漂移；非整点演示号源不可预约。
+
+SET @m34_anchor_date = DATE('2025-01-01');
+
+-- 清理旧版本跨日重跑遗留的无挂号孤儿演示号源。
+DELETE sc
+FROM schedule sc
+LEFT JOIN registration r ON r.schedule_id=sc.id AND r.deleted=0
+WHERE sc.create_by='m34-demo' AND r.id IS NULL;
 
 UPDATE schedule s
 JOIN employee e ON e.id=s.doctor_id
@@ -46,21 +55,21 @@ CREATE TEMPORARY TABLE m34_days (
     work_date DATE NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 INSERT INTO m34_days VALUES
-(0,DATE_SUB(CURDATE(),INTERVAL 0 DAY)),(1,DATE_SUB(CURDATE(),INTERVAL 1 DAY)),
-(2,DATE_SUB(CURDATE(),INTERVAL 2 DAY)),(3,DATE_SUB(CURDATE(),INTERVAL 3 DAY)),
-(4,DATE_SUB(CURDATE(),INTERVAL 4 DAY)),(5,DATE_SUB(CURDATE(),INTERVAL 5 DAY)),
-(6,DATE_SUB(CURDATE(),INTERVAL 6 DAY)),(7,DATE_SUB(CURDATE(),INTERVAL 7 DAY)),
-(8,DATE_SUB(CURDATE(),INTERVAL 8 DAY)),(9,DATE_SUB(CURDATE(),INTERVAL 9 DAY)),
-(10,DATE_SUB(CURDATE(),INTERVAL 10 DAY)),(11,DATE_SUB(CURDATE(),INTERVAL 11 DAY)),
-(12,DATE_SUB(CURDATE(),INTERVAL 12 DAY)),(13,DATE_SUB(CURDATE(),INTERVAL 13 DAY)),
-(14,DATE_SUB(CURDATE(),INTERVAL 14 DAY)),(15,DATE_SUB(CURDATE(),INTERVAL 15 DAY)),
-(16,DATE_SUB(CURDATE(),INTERVAL 16 DAY)),(17,DATE_SUB(CURDATE(),INTERVAL 17 DAY)),
-(18,DATE_SUB(CURDATE(),INTERVAL 18 DAY)),(19,DATE_SUB(CURDATE(),INTERVAL 19 DAY)),
-(20,DATE_SUB(CURDATE(),INTERVAL 20 DAY)),(21,DATE_SUB(CURDATE(),INTERVAL 21 DAY)),
-(22,DATE_SUB(CURDATE(),INTERVAL 22 DAY)),(23,DATE_SUB(CURDATE(),INTERVAL 23 DAY)),
-(24,DATE_SUB(CURDATE(),INTERVAL 24 DAY)),(25,DATE_SUB(CURDATE(),INTERVAL 25 DAY)),
-(26,DATE_SUB(CURDATE(),INTERVAL 26 DAY)),(27,DATE_SUB(CURDATE(),INTERVAL 27 DAY)),
-(28,DATE_SUB(CURDATE(),INTERVAL 28 DAY)),(29,DATE_SUB(CURDATE(),INTERVAL 29 DAY));
+(0,DATE_SUB(@m34_anchor_date,INTERVAL 0 DAY)),(1,DATE_SUB(@m34_anchor_date,INTERVAL 1 DAY)),
+(2,DATE_SUB(@m34_anchor_date,INTERVAL 2 DAY)),(3,DATE_SUB(@m34_anchor_date,INTERVAL 3 DAY)),
+(4,DATE_SUB(@m34_anchor_date,INTERVAL 4 DAY)),(5,DATE_SUB(@m34_anchor_date,INTERVAL 5 DAY)),
+(6,DATE_SUB(@m34_anchor_date,INTERVAL 6 DAY)),(7,DATE_SUB(@m34_anchor_date,INTERVAL 7 DAY)),
+(8,DATE_SUB(@m34_anchor_date,INTERVAL 8 DAY)),(9,DATE_SUB(@m34_anchor_date,INTERVAL 9 DAY)),
+(10,DATE_SUB(@m34_anchor_date,INTERVAL 10 DAY)),(11,DATE_SUB(@m34_anchor_date,INTERVAL 11 DAY)),
+(12,DATE_SUB(@m34_anchor_date,INTERVAL 12 DAY)),(13,DATE_SUB(@m34_anchor_date,INTERVAL 13 DAY)),
+(14,DATE_SUB(@m34_anchor_date,INTERVAL 14 DAY)),(15,DATE_SUB(@m34_anchor_date,INTERVAL 15 DAY)),
+(16,DATE_SUB(@m34_anchor_date,INTERVAL 16 DAY)),(17,DATE_SUB(@m34_anchor_date,INTERVAL 17 DAY)),
+(18,DATE_SUB(@m34_anchor_date,INTERVAL 18 DAY)),(19,DATE_SUB(@m34_anchor_date,INTERVAL 19 DAY)),
+(20,DATE_SUB(@m34_anchor_date,INTERVAL 20 DAY)),(21,DATE_SUB(@m34_anchor_date,INTERVAL 21 DAY)),
+(22,DATE_SUB(@m34_anchor_date,INTERVAL 22 DAY)),(23,DATE_SUB(@m34_anchor_date,INTERVAL 23 DAY)),
+(24,DATE_SUB(@m34_anchor_date,INTERVAL 24 DAY)),(25,DATE_SUB(@m34_anchor_date,INTERVAL 25 DAY)),
+(26,DATE_SUB(@m34_anchor_date,INTERVAL 26 DAY)),(27,DATE_SUB(@m34_anchor_date,INTERVAL 27 DAY)),
+(28,DATE_SUB(@m34_anchor_date,INTERVAL 28 DAY)),(29,DATE_SUB(@m34_anchor_date,INTERVAL 29 DAY));
 
 DROP TEMPORARY TABLE IF EXISTS m34_slot_nos;
 CREATE TEMPORARY TABLE m34_slot_nos (
@@ -216,8 +225,8 @@ JOIN m34_patient_ids pat
 INSERT INTO schedule
 (doctor_id,dept_id,work_date,time_slot,total_num,remain_num,reg_fee,
  version,status,create_time,update_time,create_by,deleted)
-SELECT doctor_id,dept_id,work_date,time_slot,6,5,reg_fee,
-       0,1,DATE_SUB(reg_time,INTERVAL 1 HOUR),NOW(),'m34-demo',0
+SELECT doctor_id,dept_id,work_date,time_slot,6,0,reg_fee,
+       0,0,DATE_SUB(reg_time,INTERVAL 1 HOUR),NOW(),'m34-demo',0
 FROM m34_reg_seed s
 WHERE NOT EXISTS (
     SELECT 1 FROM schedule existing
@@ -271,6 +280,33 @@ WHERE r.reg_no LIKE 'M34-DEMO-%' AND r.deleted=0
   AND NOT EXISTS (
       SELECT 1 FROM medical_record existing WHERE existing.reg_id=r.id
   );
+
+-- 旧版本曾在当天写入 07:30/17:30 等非整点演示号源；迁移后统一禁止预约。
+UPDATE schedule
+SET remain_num=0,status=0,update_time=NOW()
+WHERE create_by='m34-demo'
+  AND (remain_num<>0 OR status<>0);
+
+-- 修复旧版本可能已写入的未来完成时间，已发生业务事实不倒拨到未来。
+UPDATE medical_record mr
+JOIN registration r ON r.id=mr.reg_id
+SET mr.signed_time=LEAST(COALESCE(mr.signed_time,NOW()),NOW()),
+    mr.update_time=NOW()
+WHERE r.create_by='m34-demo' AND mr.signed_time>NOW();
+
+UPDATE charge c
+JOIN registration r ON r.id=c.reg_id
+SET c.pay_time=LEAST(COALESCE(c.pay_time,NOW()),NOW()),
+    c.update_time=NOW()
+WHERE r.create_by='m34-demo' AND c.pay_time>NOW();
+
+UPDATE registration
+SET reg_time=LEAST(reg_time,NOW()),
+    checkin_time=LEAST(COALESCE(checkin_time,reg_time),NOW()),
+    completed_time=LEAST(completed_time,NOW()),
+    update_time=NOW()
+WHERE create_by='m34-demo'
+  AND (reg_time>NOW() OR checkin_time>NOW() OR completed_time>NOW());
 
 INSERT INTO charge
 (charge_no,patient_id,reg_id,amount,reg_fee,pres_amount,pay_type,channel,pay_status,
@@ -336,3 +372,9 @@ DROP TEMPORARY TABLE IF EXISTS m34_given_names;
 DROP TEMPORARY TABLE IF EXISTS m34_surnames;
 DROP TEMPORARY TABLE IF EXISTS m34_slot_nos;
 DROP TEMPORARY TABLE IF EXISTS m34_days;
+
+-- 若已有旧版演示挂号，本轮按固定基准日生成的新号源没有被挂号引用，收尾清除。
+DELETE sc
+FROM schedule sc
+LEFT JOIN registration r ON r.schedule_id=sc.id AND r.deleted=0
+WHERE sc.create_by='m34-demo' AND r.id IS NULL;

@@ -28,6 +28,7 @@ import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.clinic.service.PrescriptionPricing;
 import com.clinic.module.clinic.support.VisitStatuses;
 import com.clinic.module.patient.dto.BindExistingProfileDTO;
 import com.clinic.module.patient.dto.ChangePasswordDTO;
@@ -133,9 +134,10 @@ public class PatientPortalService {
 
     public PatientProfileVO profile(LoginUser user) {
         Patient patient = currentPatient(user);
+        SysUser account = userMapper.selectById(user.getId());
         return new PatientProfileVO(patient.getId(), patient.getName(), patient.getGender(),
                 patient.getBirthday(), patient.getIdCard(), patient.getPhone(), patient.getAddress(),
-                patient.getAllergyHistory(), user.getUsername());
+                patient.getAllergyHistory(), user.getUsername(), account == null ? null : account.getPhone());
     }
 
     @Transactional
@@ -227,11 +229,14 @@ public class PatientPortalService {
                 .eq(Prescription::getStatus, 2));
         BigDecimal amount = BigDecimal.ZERO;
         if (!pending.isEmpty()) {
-            Map<Long, Registration> regs = registrationsOf(pending);
-            Map<Long, BigDecimal> registrationFees = registrationFeeAllocations(pending, regs);
+            Map<Long, List<PrescriptionItem>> items = itemMapper.selectList(
+                            Wrappers.<PrescriptionItem>lambdaQuery()
+                                    .in(PrescriptionItem::getPresId,
+                                            pending.stream().map(Prescription::getId).toList()))
+                    .stream().collect(Collectors.groupingBy(PrescriptionItem::getPresId));
             for (Prescription pres : pending) {
-                amount = amount.add(pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount())
-                        .add(registrationFees.getOrDefault(pres.getId(), BigDecimal.ZERO));
+                amount = amount.add(PrescriptionPricing.totalOrStored(
+                        items.get(pres.getId()), pres.getTotalAmount()));
             }
         }
         List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
@@ -532,28 +537,6 @@ public class PatientPortalService {
                 schedule.getWorkDate(), schedule.getTimeSlot(), next.getVisitStatus());
     }
 
-    /**
-     * 兼容没有独立挂号费收费单的历史数据：同一挂号的挂号费只分摊到最早一张待缴费处方，
-     * 追加处方不会重复放大待缴金额。新建挂号已有独立收费单，因此不在这里分摊。
-     */
-    private Map<Long, BigDecimal> registrationFeeAllocations(List<Prescription> prescriptions,
-                                                              Map<Long, Registration> regs) {
-        Map<Long, BigDecimal> result = new LinkedHashMap<>();
-        Map<Long, Prescription> firstPendingByReg = new LinkedHashMap<>();
-        prescriptions.stream()
-                .filter(pres -> Integer.valueOf(1).equals(pres.getStatus()))
-                .sorted(java.util.Comparator.comparing(Prescription::getId))
-                .forEach(pres -> firstPendingByReg.putIfAbsent(pres.getRegId(), pres));
-        firstPendingByReg.values().forEach(pres -> {
-            Registration reg = regs.get(pres.getRegId());
-            if (reg != null && reg.getRegFee() != null && reg.getRegFee().signum() > 0
-                    && !chargeService.hasSeparatedRegistrationCharge(reg.getId())) {
-                result.put(pres.getId(), reg.getRegFee());
-            }
-        });
-        return result;
-    }
-
     private List<PatientPrescriptionVO> toPrescriptionVOs(List<Prescription> list) {
         if (list.isEmpty()) {
             return List.of();
@@ -575,26 +558,26 @@ public class PatientPortalService {
         Map<Long, Department> depts = deptIds.isEmpty() ? Collections.emptyMap()
                 : departmentMapper.selectBatchIds(deptIds).stream()
                 .collect(Collectors.toMap(Department::getId, Function.identity()));
-        Map<Long, BigDecimal> registrationFees = registrationFeeAllocations(list, regs);
         List<PatientPrescriptionVO> result = new ArrayList<>();
         for (Prescription pres : list) {
             Registration reg = regs.get(pres.getRegId());
             Employee doctor = reg == null ? null : doctors.get(reg.getDoctorId());
             Department dept = reg == null ? null : depts.get(reg.getDeptId());
-            BigDecimal presAmount = pres.getTotalAmount() == null
-                    ? BigDecimal.ZERO : pres.getTotalAmount();
-            BigDecimal regFee = registrationFees.getOrDefault(pres.getId(), BigDecimal.ZERO);
-            List<PortalPrescriptionItemVO> itemVOs = items.getOrDefault(pres.getId(), List.of())
+            List<PrescriptionItem> prescriptionItems = items.getOrDefault(pres.getId(), List.of());
+            BigDecimal presAmount = PrescriptionPricing.totalOrStored(
+                    prescriptionItems, pres.getTotalAmount());
+            BigDecimal regFee = BigDecimal.ZERO;
+            List<PortalPrescriptionItemVO> itemVOs = prescriptionItems
                     .stream()
                     .map(i -> new PortalPrescriptionItemVO(i.getMedicineName(), i.getSpec(),
                             i.getQuantity(), i.getUnitPrice(), i.getDosage(), i.getFrequency(),
-                            i.getDays(), i.getSubtotal()))
+                            i.getDays(), PrescriptionPricing.subtotal(i.getUnitPrice(), i.getQuantity())))
                     .toList();
             result.add(new PatientPrescriptionVO(pres.getId(), pres.getPresNo(), pres.getRegId(),
                     doctor == null ? null : doctor.getName(),
                     dept == null ? null : dept.getDeptName(),
                     pres.getDiagnosis(), pres.getAdvice(), regFee, presAmount,
-                    regFee.add(presAmount), pres.getStatus(), pres.getCreateTime(), itemVOs));
+                    presAmount, pres.getStatus(), pres.getCreateTime(), itemVOs));
         }
         return result;
     }

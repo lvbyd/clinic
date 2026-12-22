@@ -29,12 +29,13 @@ class MigrationRerunIdempotencyIntegrationTest {
             "m31_account_unique_keys.sql",
             "m32_medicine_seed_expansion.sql",
             "m33_role_permission_self_heal.sql",
-            "m34_fee_integrity_and_demo_expansion.sql");
+            "m34_fee_integrity_and_demo_expansion.sql",
+            "m35_prescription_exam_integrity.sql");
 
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void rerunningM29ThroughM34TwiceLeavesAllTablesUnchanged() {
+    void rerunningM29ThroughM35TwiceLeavesAllTablesUnchanged() {
         Map<String, String> before = snapshot();
         applyAll();
         Map<String, String> afterFirst = snapshot();
@@ -106,6 +107,8 @@ class MigrationRerunIdempotencyIntegrationTest {
                         + "IFNULL(summary,''),deleted"));
         data.put("sys_role_permission", digest("sys_role_permission",
                 "role_id,permission_id,deleted"));
+        data.put("sys_role", digest("sys_role",
+                "id,role_code,customized"));
         data.put("sys_permission", digest("sys_permission",
                 "id,perm_code,perm_name,perm_type"));
         data.put("medicine", digest("medicine",
@@ -116,6 +119,14 @@ class MigrationRerunIdempotencyIntegrationTest {
         data.put("patient", digest("patient",
                 "id,IFNULL(name,''),IFNULL(gender,0),IFNULL(id_card,''),IFNULL(phone,''),"
                         + "IFNULL(create_by,''),deleted"));
+        data.put("prescription", digest("prescription",
+                "id,total_amount,status,deleted"));
+        data.put("prescription_item", digest("prescription_item",
+                "id,quantity,unit_price,subtotal,deleted"));
+        data.put("exam_item", digest("exam_item",
+                "id,item_code,unit,IFNULL(result_unit,''),IFNULL(reference_range,''),deleted"));
+        data.put("exam_order_item", digest("exam_order_item",
+                "id,IFNULL(reference_range,''),IFNULL(result_unit,''),deleted"));
         data.put("registration", digest("registration",
                 "id,reg_no,patient_id,doctor_id,schedule_id,reg_fee,visit_status,active_flag,checkin_time,deleted"));
         data.put("medical_record", digest("medical_record",

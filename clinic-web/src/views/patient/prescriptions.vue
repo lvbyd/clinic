@@ -16,9 +16,11 @@ import {
 } from '../../utils/pendingSort'
 import pharmacyIllustration from '../../assets/illustrations/pharmacy.webp'
 import { usePatientStore } from '../../store/patient'
+import { usePatientNotificationStore } from '../../store/patientNotifications'
 
 const router = useRouter()
 const patientStore = usePatientStore()
+const patientNotificationStore = usePatientNotificationStore()
 const activeTab = ref('pending')
 const pendingItems = ref([])
 const pendingSort = ref(readStoredSort(PENDING_SORT_KEY))
@@ -179,8 +181,12 @@ function changeChargeSize(size) {
 }
 
 async function refreshStatuses() {
-  await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
-  ElMessage.success('取药与退款状态已刷新')
+  try {
+    await Promise.all([loadPending(), loadPrescriptions(), loadCharges()])
+    ElMessage.success('取药与退款状态已刷新')
+  } catch {
+    // 请求层负责提示常规错误；登出后过期的刷新不再弹出成功提示。
+  }
 }
 
 function openPay(pres) {
@@ -235,7 +241,7 @@ async function submitPay() {
     }
     payVisible.value = false
     if (current.value.chargeKind === 'prescription') activeTab.value = 'all'
-    await Promise.allSettled([loadPending(), loadPrescriptions(), loadCharges()])
+    await refreshAfterPayment()
   } finally {
     paying.value = false
   }
@@ -257,8 +263,18 @@ async function payAll() {
     }
     if (failures.length) ElMessage.error(`部分项目缴费失败：${failures.join('；')}`)
     else ElMessage.success('全部待缴费项目已缴清')
-    await Promise.allSettled([loadPending(), loadPrescriptions(), loadCharges()])
+    await refreshAfterPayment()
   } finally { paying.value = false }
+}
+
+async function refreshAfterPayment() {
+  await Promise.allSettled([
+    loadPending(),
+    loadPrescriptions(),
+    loadCharges(),
+    patientStore.loadSummary({ force: true, silent: true }),
+    patientNotificationStore.refresh()
+  ])
 }
 
 function canApplyRefund(row) {

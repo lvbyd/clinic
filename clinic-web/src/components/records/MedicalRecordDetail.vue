@@ -179,7 +179,7 @@ function frequencyText(value) {
               <strong>{{ item.itemName }}</strong>
               <small v-if="item.referenceRange" class="reference-range">参考范围：{{ item.referenceRange }}</small>
               <template v-if="item.resultValue">
-                <span class="result-value">{{ item.resultValue }} {{ item.resultUnit || item.unit }}</span>
+                <span class="result-value">{{ item.resultValue }} {{ item.resultUnit || '—' }}</span>
                 <em :class="{ abnormal: item.abnormalFlag }">{{ item.abnormalFlag ? '异常结果' : '结果已出' }}</em>
               </template>
               <span v-else class="pending-result">尚未出具结果</span>

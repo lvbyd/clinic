@@ -9,9 +9,12 @@ import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.EmployeeMapper;
 import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.charge.service.ChargeService;
+import com.clinic.module.charge.entity.Charge;
+import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.clinic.dto.ArrangeFollowUpDTO;
 import com.clinic.module.clinic.dto.CompleteVisitDTO;
 import com.clinic.module.clinic.dto.PrescriptionDTO;
+import com.clinic.module.charge.dto.CollectDTO;
 import com.clinic.module.clinic.entity.Prescription;
 import com.clinic.module.clinic.entity.VisitCompletionLog;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
@@ -72,6 +75,7 @@ class VisitDecouplingIntegrationTest {
     @Autowired ReportReminderService reminderService;
     @Autowired PatientPortalService portalService;
     @Autowired ChargeService chargeService;
+    @Autowired ChargeMapper chargeMapper;
     @Autowired JdbcTemplate jdbc;
 
     @Test
@@ -302,6 +306,67 @@ class VisitDecouplingIntegrationTest {
                 .add(prescriptionMapper.selectById(pres2).getTotalAmount());
 
         assertEquals(0, added.compareTo(portalService.summary(owner).pendingChargeAmount().subtract(before)));
+    }
+
+    @Test
+    void prescriptionAmountUsesOnePricingRuleInPreviewPendingAndCharge() {
+        Patient patient = patientMapper.selectOne(Wrappers.<Patient>lambdaQuery()
+                .isNotNull(Patient::getUserId).last("LIMIT 1"));
+        LoginUser owner = user(patient.getUserId(), patient.getPhone(), "patient");
+        Visit visit = visit(patient.getId(), 2);
+        LoginUser doctor = doctorOf(visit.registration());
+        Long medicineId = 1L;
+        BigDecimal unitPrice = jdbc.queryForObject(
+                "SELECT price FROM medicine WHERE id=?", BigDecimal.class, medicineId);
+        PrescriptionDTO dto = new PrescriptionDTO(visit.regId(), "诊断", "按医嘱", List.of(
+                new PrescriptionDTO.PrescriptionItemDTO(medicineId, 2, "口服", "tid", 7)));
+
+        Long presId = clinicService.prescribe(dto, doctor);
+        BigDecimal expected = unitPrice.multiply(BigDecimal.valueOf(2));
+
+        var doctorPrescription = clinicService.visit(visit.regId(), doctor).prescriptions().stream()
+                .filter(item -> item.id().equals(presId)).findFirst().orElseThrow();
+        assertEquals(0, expected.compareTo(doctorPrescription.totalAmount()));
+        assertEquals(0, expected.compareTo(prescriptionMapper.selectById(presId).getTotalAmount()));
+        var pending = portalService.pendingUnified(owner, 1, 500, "desc").getRecords().stream()
+                .filter(item -> presId.equals(item.presId())).findFirst().orElseThrow();
+        assertEquals(0, expected.compareTo(pending.presAmount()));
+        assertEquals(0, expected.compareTo(pending.totalAmount()));
+
+        Long chargeId = chargeService.collect(new CollectDTO(presId, 2), owner);
+        Charge charge = chargeMapper.selectById(chargeId);
+        assertEquals(0, expected.compareTo(charge.getPresAmount()));
+        assertEquals(0, expected.compareTo(charge.getAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(charge.getRegFee()));
+    }
+
+    @Test
+    void dictionaryResultUnitWinsAndCompletedVisitRejectsNewDocuments() {
+        Visit visit = visit(1L, 2);
+        LoginUser doctor = doctorOf(visit.registration());
+        recordService.saveDraft(draft(visit.regId(), "血常规复查"), doctor);
+        ExamItem cbc = examItemMapper.selectOne(Wrappers.<ExamItem>lambdaQuery()
+                .eq(ExamItem::getItemCode, "LAB-CBC").last("LIMIT 1"));
+        assertNotNull(cbc);
+        var created = examService.create(new CreateExamOrderDTO(
+                visit.regId(), null, List.of(cbc.getId())), doctor);
+        assertEquals("次", created.items().get(0).getUnit());
+        assertEquals("×10^9/L", created.items().get(0).getResultUnit());
+        examService.pay(created.order().getId(), 2, "test-exam-pay:" + created.order().getId(), doctor);
+        examService.recordBatch(created.order().getId(), List.of(new RecordExamItemDTO(
+                cbc.getId(), "5.8", "次", 0, "未见异常")), doctor);
+        assertEquals("×10^9/L", jdbc.queryForObject(
+                "SELECT result_unit FROM exam_order_item WHERE order_id=? AND item_id=?",
+                String.class, created.order().getId(), cbc.getId()));
+
+        recordService.complete(visit.regId(), new CompleteVisitDTO(true, true), doctor);
+        assertEquals(4, registrationMapper.selectById(visit.regId()).getVisitStatus());
+        assertThrows(BizException.class, () ->
+                clinicService.prescribe(prescription(visit.regId(), 1), doctor));
+        assertThrows(BizException.class, () ->
+                examService.create(examDto(visit.regId()), doctor));
+        assertThrows(BizException.class, () ->
+                recordService.saveDraft(draft(visit.regId(), "完成后修改"), doctor));
     }
 
     @Test

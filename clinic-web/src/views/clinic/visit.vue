@@ -48,6 +48,13 @@ const startHint = computed(() => {
   return '该挂号已爽约，请返回“爽约未到”页签补接诊。'
 })
 
+function backToCompletedQueue() {
+  router.push({
+    path: '/clinic/queue',
+    query: { tab: 'completed', refresh: String(Date.now()) }
+  })
+}
+
 const recordForm = reactive({
   chiefComplaint: '', presentIllness: '', pastHistory: '', physicalExam: '',
   temperature: null, systolicBp: null, diastolicBp: null, pulse: null,
@@ -356,6 +363,7 @@ onMounted(async () => {
           </el-tag>
         </div>
         <div class="head-actions">
+          <el-button v-if="visitStatus === 4" type="primary" plain @click="backToCompletedQueue">返回候诊列表</el-button>
           <el-button plain @click="openPatientRecords">历次病历</el-button>
           <el-button v-if="canArrangeFollowUp" type="primary" plain @click="followUpVisible = true">安排复诊</el-button>
           <span>{{ reg.deptName }} · {{ reg.doctorName }} · {{ formatVisitTime(reg.workDate, reg.timeSlot) }}</span>
@@ -364,7 +372,7 @@ onMounted(async () => {
       <div v-if="reg.allergyHistory" class="allergy-risk"><strong>过敏史</strong><span>{{ reg.allergyHistory }}</span></div>
       <div v-else class="allergy-none">未记录已知过敏史</div>
       <div class="patient-meta">
-        <span>挂号单号 {{ reg.regNo }}</span><span>手机号 {{ reg.patientPhone || '—' }}</span>
+        <span>挂号单号 {{ reg.regNo }}</span><span>就诊人联系电话 {{ reg.patientPhone || '—' }}</span>
         <span>身份证 {{ reg.idCard || '—' }}</span><span>挂号时间 {{ reg.regTime }}</span>
       </div>
     </el-card>
@@ -463,7 +471,7 @@ onMounted(async () => {
                 <ul>
                   <li v-for="item in exam.items" :key="item.id">
                     <strong>{{ item.itemName }}</strong>
-                    <span v-if="item.resultValue">{{ item.resultValue }} {{ item.resultUnit || item.unit }}</span>
+                    <span v-if="item.resultValue">{{ item.resultValue }} {{ item.resultUnit || '—' }}</span>
                     <span v-else>尚未出结果</span>
                     <em v-if="item.conclusion">结论：{{ item.conclusion }}</em>
                   </li>

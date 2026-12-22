@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
 @Transactional
@@ -27,6 +28,7 @@ class RolePermissionSelfHealIntegrationTest {
                 "SELECT id FROM sys_role WHERE role_code='admin'", Long.class);
         Long permissionId = jdbc.queryForObject(
                 "SELECT id FROM sys_permission WHERE perm_code='report:view' AND deleted=0", Long.class);
+        jdbc.update("UPDATE sys_role SET customized=0 WHERE id=?", roleId);
         jdbc.update("UPDATE sys_role_permission SET customized=0,create_by='test-seed' WHERE role_id=?",
                 roleId);
         jdbc.update("""
@@ -56,14 +58,8 @@ class RolePermissionSelfHealIntegrationTest {
                 "SELECT id FROM sys_role WHERE role_code='admin'", Long.class);
         Long missingPermissionId = jdbc.queryForObject(
                 "SELECT id FROM sys_permission WHERE perm_code='report:view' AND deleted=0", Long.class);
-        Long markerPermissionId = jdbc.queryForObject(
-                "SELECT id FROM sys_permission WHERE perm_code='menu:system' AND deleted=0", Long.class);
-        jdbc.update("DELETE FROM sys_role_permission WHERE role_id=? AND permission_id=?",
-                roleId, missingPermissionId);
-        jdbc.update("""
-                UPDATE sys_role_permission SET customized=1
-                WHERE role_id=? AND permission_id=?
-                """, roleId, markerPermissionId);
+        jdbc.update("UPDATE sys_role SET customized=1 WHERE id=?", roleId);
+        jdbc.update("DELETE FROM sys_role_permission WHERE role_id=?", roleId);
 
         applyM33();
 
@@ -71,6 +67,34 @@ class RolePermissionSelfHealIntegrationTest {
                 SELECT COUNT(*) FROM sys_role_permission
                 WHERE role_id=? AND permission_id=? AND deleted=0
                 """, Integer.class, roleId, missingPermissionId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_permission WHERE role_id=? AND deleted=0",
+                Integer.class, roleId));
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT customized FROM sys_role WHERE id=?", Integer.class, roleId));
+    }
+
+    @Test
+    void restoresMissingRoleAndPermissionSeedRows() {
+        Long roleId = jdbc.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code='patient'", Long.class);
+        Long permissionId = jdbc.queryForObject(
+                "SELECT id FROM sys_permission WHERE perm_code='patient:self'", Long.class);
+        jdbc.update("DELETE FROM sys_role_permission WHERE role_id=? OR permission_id=?",
+                roleId, permissionId);
+        jdbc.update("DELETE FROM sys_role WHERE id=?", roleId);
+        jdbc.update("DELETE FROM sys_permission WHERE id=?", permissionId);
+
+        applyM33();
+
+        Long restoredRoleId = jdbc.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code='patient'", Long.class);
+        Long restoredPermissionId = jdbc.queryForObject(
+                "SELECT id FROM sys_permission WHERE perm_code='patient:self'", Long.class);
+        assertTrue(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM sys_role_permission
+                WHERE role_id=? AND permission_id=? AND deleted=0
+                """, Integer.class, restoredRoleId, restoredPermissionId) > 0);
     }
 
     private void applyM33() {

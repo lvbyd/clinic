@@ -17,4 +17,6 @@ public class SysRole {
     private String roleName;
 
     private String remark;
+
+    private Integer customized;
 }

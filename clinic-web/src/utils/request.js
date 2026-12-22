@@ -8,7 +8,12 @@ import {
   isUnauthorized
 } from './apiError'
 import { navigateToPageError, shouldOpenErrorPage } from './pageError'
-import { getSessionEpoch, shouldIgnoreAuthFailure } from './authSession'
+import {
+  getSessionEpoch,
+  isStaleAuthFailure,
+  shouldIgnoreAuthFailure,
+  shouldSuppressBusinessMessage
+} from './authSession'
 
 const TOKEN_KEY = 'clinic_token'
 let redirectingToLogin = false
@@ -36,6 +41,13 @@ service.interceptors.request.use((config) => {
 
 service.interceptors.response.use(
   (response) => {
+    if (isStaleAuthFailure(response.config || {})) {
+      const staleError = createApiError({
+        status: response.status,
+        msg: '请求已随登录状态变更取消'
+      })
+      return Promise.reject(staleError)
+    }
     const body = response.data
     if (body && typeof body.code === 'number') {
       if (body.code === 0) {
@@ -67,6 +79,9 @@ service.interceptors.response.use(
 )
 
 function rejectRequest(apiError, config) {
+  if (shouldSuppressBusinessMessage(config)) {
+    return Promise.reject(apiError)
+  }
   if (isUnauthorized(apiError)) {
     if (shouldIgnoreAuthFailure(config)) {
       return Promise.reject(apiError)

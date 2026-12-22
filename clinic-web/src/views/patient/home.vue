@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { patientApi } from '../../api/patient'
 import { useUserStore } from '../../store/user'
+import { usePatientStore } from '../../store/patient'
 import serviceHallPhoto from '../../assets/illustrations/home-hero.webp'
 import healthManagementPhoto from '../../assets/illustrations/health-management.webp'
 import bubuAvatar from '../../assets/illustrations/bubu-doctor-avatar.jpg'
@@ -16,11 +17,12 @@ import { assignArticleCovers } from '../../utils/articleCover'
 import { formatVisitTime } from '../../utils/schedule'
 
 const store = useUserStore()
-const summary = ref(null)
+const patientStore = usePatientStore()
+const summary = computed(() => patientStore.summary)
 const recent = ref(null)
-const summaryLoading = ref(true)
+const summaryLoading = computed(() => patientStore.summaryLoading)
 const recentLoading = ref(true)
-const summaryError = ref('')
+const summaryError = computed(() => patientStore.summaryError)
 const recentError = ref('')
 const articles = ref([])
 const recommendedDoctors = ref([])
@@ -66,19 +68,10 @@ function displayName(name) {
 }
 
 async function loadSummary() {
-  summaryLoading.value = true
-  summaryError.value = ''
   try {
-    const result = await patientApi.summary()
-    if (!result || typeof result !== 'object' || !('pendingChargeCount' in result)) {
-      throw new Error('摘要数据为空')
-    }
-    summary.value = result
+    await patientStore.loadSummary({ force: true })
   } catch {
-    summary.value = null
-    summaryError.value = '暂时无法读取待办摘要，请重试。'
-  } finally {
-    summaryLoading.value = false
+    // store 已保存面向页面的错误状态
   }
 }
 
