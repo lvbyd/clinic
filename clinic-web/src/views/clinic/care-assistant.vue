@@ -12,11 +12,17 @@ const current = ref(null)
 const messages = ref([])
 const replyText = ref('')
 const prescribeText = ref('')
+const loading = ref(true)
 
 async function load() {
+  loading.value = true
+  try {
   ;[queue.value, evaluations.value, consultations.value] = await Promise.all([
     doctorExperienceApi.queue(), doctorExperienceApi.evaluations(), doctorExperienceApi.consultations()
   ])
+  } finally {
+    loading.value = false
+  }
 }
 
 async function nextPatient() {
@@ -58,7 +64,8 @@ onMounted(load)
 <template>
   <div class="care-page">
     <header><h1>随诊与评价</h1><span>排队叫号、匿名满意度和复诊沟通集中处理。</span></header>
-    <el-tabs v-model="active">
+    <el-skeleton v-if="loading" :rows="6" animated />
+    <el-tabs v-else v-model="active">
       <el-tab-pane :label="`今日候诊 ${queue.length}`" name="queue">
         <div class="toolbar"><el-button type="primary" @click="nextPatient">叫下一位</el-button></div>
         <div class="queue-list"><article v-for="row in queue" :key="row.registrationId"><b>{{ row.queueNo ? `${row.queueNo} 号` : '未签到' }}</b><div><strong>{{ row.patientName }}</strong><p>{{ row.checkedIn ? `签到 ${row.checkinTime}` : '未到院 · 单独分组' }}</p></div><el-tag :type="row.callStatus === 1 ? 'warning' : 'info'">{{ row.callStatus === 1 ? '候诊中' : row.callStatus === 2 ? '已过号' : '等待' }}</el-tag></article><el-empty v-if="!queue.length" description="今日暂无候诊患者" /></div>

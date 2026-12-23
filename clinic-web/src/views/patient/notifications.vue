@@ -17,7 +17,7 @@ const total = ref(0)
 const page = ref(1)
 const pageSize = 20
 const selectedCategory = ref('all')
-const loading = ref(false)
+const loading = ref(true)
 const readingAll = ref(false)
 const expandedIds = ref(new Set())
 
@@ -213,7 +213,8 @@ onMounted(load)
         <span>{{ total }} 条消息 · 按时间倒序</span>
       </div>
 
-      <div v-if="rows.length" class="message-list">
+      <el-skeleton v-if="loading" :rows="5" animated />
+      <div v-else-if="rows.length" class="message-list">
         <article
           v-for="item in rows"
           :key="item.id"

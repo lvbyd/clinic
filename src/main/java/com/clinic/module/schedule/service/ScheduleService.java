@@ -35,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -94,6 +95,8 @@ public class ScheduleService {
         var wrapper = Wrappers.<Schedule>lambdaQuery();
         if (workDate != null) {
             wrapper.eq(Schedule::getWorkDate, workDate);
+        } else {
+            wrapper.ge(Schedule::getWorkDate, LocalDate.now());
         }
         if (deptId != null) {
             wrapper.eq(Schedule::getDeptId, deptId);
@@ -104,7 +107,8 @@ public class ScheduleService {
         if (status != null) {
             wrapper.eq(Schedule::getStatus, status);
         }
-        wrapper.orderByDesc(Schedule::getWorkDate).orderByAsc(Schedule::getTimeSlot);
+        wrapper.orderByAsc(Schedule::getWorkDate).orderByAsc(Schedule::getTimeSlot)
+                .orderByAsc(Schedule::getId);
 
         IPage<Schedule> result = mapper.selectPage(new Page<>(page, size), wrapper);
         Map<Long, Employee> doctors = doctorsOf(result.getRecords());
@@ -264,7 +268,7 @@ public class ScheduleService {
         List<DoctorScheduleVO> result = new ArrayList<>();
         grouped.forEach((doctorId, slots) -> {
             Employee doctor = doctors.get(doctorId);
-            if (doctor == null) {
+            if (!matchesDepartment(doctor, deptId)) {
                 return;
             }
             Department dept = depts.get(slots.get(0).getDeptId());
@@ -284,8 +288,11 @@ public class ScheduleService {
             if (entity == null) {
                 throw new BizException(ErrorCode.NOT_FOUND, "号源不存在");
             }
-            if (entity.getStatus() == 3) {
+            if (entity.getStatus() != 1 && entity.getStatus() != 2) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "该号源已停诊");
+            }
+            if (!matchesDepartment(employeeMapper.selectById(entity.getDoctorId()), entity.getDeptId())) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "该医生的科室已调整，请重新选择号源");
             }
             if (entity.getRemainNum() <= 0 || entity.getStatus() == 2) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "该号源已挂满");
@@ -307,6 +314,10 @@ public class ScheduleService {
             }
         }
         throw new BizException(ErrorCode.BIZ_ERROR, "号源紧张，请稍后重试");
+    }
+
+    private boolean matchesDepartment(Employee doctor, Long deptId) {
+        return doctor != null && Objects.equals(doctor.getDeptId(), deptId);
     }
 
     @Transactional

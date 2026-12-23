@@ -235,7 +235,7 @@ function menuBadge(path) {
 
 function menuBadgeLabel(path) {
   const labels = {
-    '/clinic/queue': '待接诊',
+    '/clinic/queue': '待接诊（今日及已签到有效挂号）',
     '/charge': '待收费与退费审核',
     '/pharmacy/dispense': '待发药',
     '/pharmacy/stock': '库存预警'

@@ -75,12 +75,44 @@ public class PatientExperienceService {
         return jdbc.queryForList("""
                 SELECT pf.id, p.id patientId, p.name, p.gender, p.birthday,
                        TIMESTAMPDIFF(YEAR,p.birthday,CURDATE()) age,
-                       p.id_card idCard, p.phone, p.card_no cardNo,
+                       p.id_card idCard, p.phone contactPhone,
+                       CASE WHEN pf.relation='本人' THEN
+                           CASE WHEN u.username REGEXP '^1[0-9]{10}$' THEN u.username ELSE u.phone END
+                           ELSE NULL END loginPhone,
+                       p.phone, p.card_no cardNo,
                        pf.relation, pf.is_default isDefault
                 FROM patient_family pf JOIN patient p ON p.id=pf.patient_id AND p.deleted=0
+                JOIN sys_user u ON u.id=pf.account_user_id
                 WHERE pf.account_user_id=? AND pf.deleted=0
                 ORDER BY pf.is_default DESC, CASE pf.relation WHEN '本人' THEN 0 ELSE 1 END, pf.id
                 """, user.getId());
+    }
+
+    @Transactional
+    public void supplementIdentity(Long patientId, String value, LoginUser user) {
+        ensureOwnBinding(user);
+        List<Map<String, Object>> matches = jdbc.queryForList("""
+                SELECT p.id,p.id_card,p.birthday FROM patient p
+                JOIN patient_family pf ON pf.patient_id=p.id AND pf.deleted=0
+                WHERE pf.account_user_id=? AND p.id=? AND p.deleted=0 FOR UPDATE
+                """, user.getId(), patientId);
+        if (matches.isEmpty()) {
+            throw new BizException(ErrorCode.FORBIDDEN, "无权修改该就诊人档案");
+        }
+        Map<String, Object> patient = matches.get(0);
+        if (StringUtils.hasText(Objects.toString(patient.get("id_card"), ""))) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "身份证已登记，如需修改请携带证件到门诊前台办理");
+        }
+        String idCard = required(value, "身份证号").trim().toUpperCase(Locale.ROOT);
+        if (!validIdCard(idCard) || patient.get("birthday") == null
+                || !patient.get("birthday").toString().replace("-", "").equals(idCard.substring(6, 14))) {
+            throw new BizException(ErrorCode.PARAM_ERROR, "身份证号无效或与档案出生日期不匹配");
+        }
+        try {
+            jdbc.update("UPDATE patient SET id_card=? WHERE id=?", idCard, patientId);
+        } catch (DuplicateKeyException ex) {
+            throw new BizException(ErrorCode.BIZ_ERROR, "该身份证号已关联其他就诊人档案");
+        }
     }
 
     @Transactional

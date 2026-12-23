@@ -86,7 +86,7 @@ public class DashboardService {
             case "admin-departments" -> adminDepartments();
             case "admin-employees" -> adminEmployees();
             case "admin-visit-trend" -> adminVisitTrend();
-            case "doctor-waiting" -> doctorQueue(user, "doctor-waiting", "待接诊人数", "pending", "当前没有待接诊患者");
+            case "doctor-waiting" -> doctorQueue(user, "doctor-waiting", "待接诊（今日及已签到）", "pending", "当前没有待接诊患者");
             case "doctor-in-progress" -> doctorQueue(user, "doctor-in-progress", "接诊中", "in_progress", "当前没有接诊中的患者");
             case "doctor-no-show" -> doctorQueue(user, "doctor-no-show", "爽约未到", "no_show", "当前没有有效期内未到的患者");
             case "doctor-report-reminders" -> doctorReportReminders(user);
@@ -113,16 +113,16 @@ public class DashboardService {
     private DashboardResult adminRegistrationsToday() {
         String base = """
                 FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                LEFT JOIN patient p ON p.id=r.patient_id JOIN department d ON d.id=r.dept_id
-                JOIN employee e ON e.id=r.doctor_id
-                WHERE r.deleted=0 AND s.work_date=CURDATE()
+                LEFT JOIN patient p ON p.id=r.patient_id LEFT JOIN department d ON d.id=r.dept_id
+                LEFT JOIN employee e ON e.id=r.doctor_id
+                WHERE r.deleted=0 AND s.deleted=0 AND s.work_date=CURDATE()
                 """;
         long count = count("SELECT COUNT(*) " + base);
-        return countResult("admin-registrations-today", "今日挂号量", count, "人",
-                count == 0 ? "今日暂无挂号" : "查看今日全部挂号记录", "info",
+        return countResult("admin-registrations-today", "今日号源挂号量", count, "笔",
+                count == 0 ? "今日暂无挂号" : "查看今日号源全部挂号（含退号/退费）", "info",
                 List.of("日期：" + LocalDate.now()), List.of(),
                 items("SELECT r.reg_no primaryText, COALESCE(p.name,'姓名待确认') secondaryText, " +
-                                "CONCAT(d.dept_name,' · ',e.name,' · ',s.time_slot) metaText, " +
+                                "CONCAT_WS(' · ',d.dept_name,e.name,s.time_slot) metaText, " +
                                 "CASE r.visit_status WHEN 1 THEN '待接诊' WHEN 2 THEN '接诊中' WHEN 4 THEN '已完成' " +
                                 "WHEN 5 THEN '已退号' WHEN 6 THEN '已退费' WHEN 7 THEN '已过期' " +
                                 "WHEN 9 THEN '超时未缴取消' ELSE '处理中' END statusText " +

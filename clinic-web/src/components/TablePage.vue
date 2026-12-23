@@ -142,7 +142,9 @@ defineExpose({ load, search, reset, query })
       </slot>
     </div>
 
-    <div v-else-if="!loading && !rows.length" class="state-panel">
+    <el-skeleton v-else-if="loading" :rows="5" animated aria-label="列表加载中" />
+
+    <div v-else-if="!rows.length" class="state-panel">
       <slot name="empty">
         <AppEmptyState :title="emptyTitle" :description="emptyDescription" compact />
       </slot>

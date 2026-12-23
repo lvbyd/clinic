@@ -28,7 +28,7 @@ public class ReportService {
 
     public OverviewVO overview() {
         LocalDateTime start = LocalDate.now().atStartOfDay();
-        return new OverviewVO(mapper.countVisits(start), mapper.countCharges(start),
+        return new OverviewVO(mapper.countTodayRegistrations(), mapper.countCharges(start),
                 mapper.sumRevenue(start), mapper.countPendingCharge(), mapper.countPendingDispense());
     }
 

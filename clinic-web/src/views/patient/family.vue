@@ -10,6 +10,10 @@ const submitting = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 const formRef = ref()
+const identityOpen = ref(false)
+const identityPatient = ref(null)
+const identityValue = ref('')
+const identitySaving = ref(false)
 const form = reactive({
   name: '', gender: 1, birthday: '', idCard: '', phone: '', relation: '父亲'
 })
@@ -51,6 +55,28 @@ function selectPatient(item) {
 function openForm() {
   Object.assign(form, { name: '', gender: 1, birthday: '', idCard: '', phone: '', relation: '父亲' })
   open.value = true
+}
+
+function openIdentity(item) {
+  identityPatient.value = item
+  identityValue.value = ''
+  identityOpen.value = true
+}
+
+async function saveIdentity() {
+  if (!/^\d{17}[\dXx]$/.test(identityValue.value.trim())) {
+    ElMessage.warning('请输入 18 位身份证号')
+    return
+  }
+  identitySaving.value = true
+  try {
+    await experienceApi.supplementIdentity(identityPatient.value.patientId, identityValue.value.trim())
+    identityOpen.value = false
+    await patientStore.load()
+    ElMessage.success('身份证信息已补录')
+  } finally {
+    identitySaving.value = false
+  }
 }
 
 async function submit() {
@@ -125,7 +151,9 @@ onMounted(load)
           <span class="person-avatar">{{ String(item.name || '未').slice(0, 1) }}</span>
           <div>
             <h2>{{ item.name }} <small>{{ item.relation }}</small></h2>
-            <p>{{ item.gender === 1 ? '男' : '女' }} · {{ item.age }} 岁 · {{ item.phone }}</p>
+            <p>{{ item.gender === 1 ? '男' : '女' }} · {{ item.age }} 岁</p>
+            <p v-if="item.loginPhone">登录手机号 {{ item.loginPhone }}</p>
+            <p>就诊人联系电话 {{ item.contactPhone || item.phone || '未登记' }}</p>
           </div>
           <span v-if="item.isDefault" class="default-tag">默认</span>
         </div>
@@ -136,6 +164,7 @@ onMounted(load)
           <el-button type="primary" :disabled="Number(item.patientId) === patientStore.selectedPatientId" @click="selectPatient(item)">
             {{ Number(item.patientId) === patientStore.selectedPatientId ? '当前就诊人' : '切换至此就诊人' }}
           </el-button>
+          <el-button v-if="!item.idCard" type="warning" plain @click="openIdentity(item)">补录身份证</el-button>
           <el-button
             v-if="!item.isDefault"
             type="primary"
@@ -183,6 +212,15 @@ onMounted(load)
       <template #footer>
         <el-button @click="open = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submit">保存就诊人</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="identityOpen" title="补录身份证" width="min(460px, 92vw)" destroy-on-close>
+      <p>{{ identityPatient?.name }} 的出生日期为 {{ identityPatient?.birthday }}，身份证出生日期需与档案一致。</p>
+      <el-input v-model="identityValue" maxlength="18" placeholder="18 位身份证号" />
+      <template #footer>
+        <el-button @click="identityOpen = false">取消</el-button>
+        <el-button type="primary" :loading="identitySaving" @click="saveIdentity">保存</el-button>
       </template>
     </el-dialog>
   </section>

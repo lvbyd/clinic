@@ -346,8 +346,7 @@ public class RegistrationService {
         LocalDate target = date == null ? LocalDate.now() : date;
         String scheduleScope = "schedule_id IN (SELECT id FROM schedule WHERE deleted=0 AND work_date={0})";
         long total = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
-                .apply(scheduleScope, target)
-                .notIn(Registration::getVisitStatus, 5, 6));
+                .apply(scheduleScope, target));
         long waiting = mapper.selectCount(Wrappers.<Registration>lambdaQuery()
                 .apply(scheduleScope, target)
                 .eq(Registration::getVisitStatus, 1));

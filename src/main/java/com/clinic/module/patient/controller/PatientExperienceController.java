@@ -40,6 +40,13 @@ public class PatientExperienceController {
         return Result.ok();
     }
 
+    @PutMapping("/family/{id}/identity")
+    public Result<Void> supplementIdentity(@PathVariable Long id, @RequestBody Map<String, String> dto,
+                                           @AuthenticationPrincipal LoginUser user) {
+        service.supplementIdentity(id, dto.get("idCard"), user);
+        return Result.ok();
+    }
+
     @DeleteMapping("/family/{id}")
     public Result<Void> removeFamily(@PathVariable Long id, @AuthenticationPrincipal LoginUser user) {
         service.removeFamily(id, user);

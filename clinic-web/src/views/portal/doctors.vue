@@ -91,7 +91,8 @@ onMounted(async () => {
             <div>
               <h1>全部医生</h1>
               <p>
-                当前公开临床医生 {{ doctors.length }} 名，可按科室或姓名/专长筛选，点击医生预选挂号。
+                <span v-if="loading">正在读取临床医生…</span>
+                <span v-else>当前公开临床医生 {{ doctors.length }} 名，可按科室或姓名/专长筛选，点击医生预选挂号。</span>
               </p>
             </div>
             <button type="button" class="back-btn" @click="goBackToPortal(router, '/')">← 返回首页</button>

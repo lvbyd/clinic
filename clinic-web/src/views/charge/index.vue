@@ -31,6 +31,7 @@ const collectVisible = ref(false)
 const collecting = ref(false)
 const current = ref(null)
 const payType = ref(1)
+const summaryLoading = ref(true)
 
 const today = ref({
   count: 0,
@@ -77,7 +78,12 @@ function fetchRefundRequests(params) {
 }
 
 async function loadToday() {
-  today.value = (await chargeApi.today().catch(() => null)) || today.value
+  summaryLoading.value = true
+  try {
+    today.value = await chargeApi.today()
+  } finally {
+    summaryLoading.value = false
+  }
 }
 
 function waitingText(value) {
@@ -195,7 +201,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="charge-page">
-    <section class="charge-summary" aria-label="收费工作摘要">
+    <el-skeleton v-if="summaryLoading" :rows="3" animated aria-label="收费摘要加载中" />
+    <section v-else class="charge-summary" aria-label="收费工作摘要">
       <div class="summary-primary">
         <span>待收费（挂号 / 处方 / 检查全口径）</span>
         <strong>{{ today.pendingCount }} 张</strong>
@@ -453,8 +460,7 @@ onBeforeUnmount(() => {
           <span>{{ current.diagnosis }}</span>
         </div>
         <el-descriptions :column="3" border>
-          <el-descriptions-item label="挂号费">¥{{ Number(current.regFee).toFixed(2) }}</el-descriptions-item>
-          <el-descriptions-item label="处方金额">¥{{ Number(current.presAmount).toFixed(2) }}</el-descriptions-item>
+          <el-descriptions-item label="费用类型">{{ current.chargeKind === 'exam' ? '检查费' : current.chargeKind === 'registration' ? '挂号费' : '处方药费' }}</el-descriptions-item>
           <el-descriptions-item label="应收合计">
             <strong class="amount big">¥{{ Number(current.totalAmount).toFixed(2) }}</strong>
           </el-descriptions-item>
@@ -471,7 +477,7 @@ onBeforeUnmount(() => {
           </el-form-item>
         </el-form>
         <p class="dialog-note">
-          {{ current.chargeKind === 'registration' ? '收费后患者可在就诊日到院签到候诊。' : '收费后处方状态变为「已缴费」，患者即可到药房取药。' }}
+          {{ current.chargeKind === 'exam' ? '收费后检查单进入待检查，患者可按检查要求前往检验科或影像科。' : current.chargeKind === 'registration' ? '收费后患者可在就诊日到院签到候诊。' : '收费后处方状态变为「已缴费」，患者即可到药房取药。' }}
         </p>
       </template>
       <template #footer>

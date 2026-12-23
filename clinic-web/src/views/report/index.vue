@@ -6,6 +6,8 @@ import { formatTimeSlot } from '../../utils/schedule'
 import AppEmptyState from '../../components/AppEmptyState.vue'
 
 const overview = ref({ todayVisits: 0, todayCharges: 0, todayRevenue: 0, pendingCharge: 0, pendingDispense: 0 })
+const loading = ref(true)
+const loadFailed = ref(false)
 const visitRef = ref()
 const revenueRef = ref()
 const deptRef = ref()
@@ -39,7 +41,7 @@ const coreConclusion = computed(() => {
 })
 
 const coreDetail = computed(() => {
-  return `今日挂号 ${overview.value.todayVisits} 人次 · 已收费 ${overview.value.todayCharges} 笔 · 收入 ¥${Number(overview.value.todayRevenue || 0).toFixed(2)}`
+  return `今日号源挂号（含退号/退费）${overview.value.todayVisits} 笔 · 已收费 ${overview.value.todayCharges} 笔 · 收入 ¥${Number(overview.value.todayRevenue || 0).toFixed(2)}`
 })
 
 function init(el, option) {
@@ -164,22 +166,30 @@ function hBarOption(data) {
 }
 
 async function loadAll() {
-  const [ov, visits, revenue, dept, medicine, slot, satisfactionRows] = await Promise.all([
-    reportApi.overview(),
-    reportApi.visitTrend(7),
-    reportApi.revenue(7),
-    reportApi.dept(30),
-    reportApi.medicineTop(30, 10),
-    reportApi.slotHeat(7),
-    reportApi.satisfaction()
-  ])
-  overview.value = ov || overview.value
-  satisfaction.value = satisfactionRows || []
-  visitRows.value = Array.isArray(visits) ? visits : []
-  revenueRows.value = Array.isArray(revenue) ? revenue : []
-  deptRows.value = Array.isArray(dept) ? dept : []
-  medicineRows.value = Array.isArray(medicine) ? medicine : []
-  slotRows.value = Array.isArray(slot) ? slot : []
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const [ov, visits, revenue, dept, medicine, slot, satisfactionRows] = await Promise.all([
+      reportApi.overview(),
+      reportApi.visitTrend(7),
+      reportApi.revenue(7),
+      reportApi.dept(30),
+      reportApi.medicineTop(30, 10),
+      reportApi.slotHeat(7),
+      reportApi.satisfaction()
+    ])
+    overview.value = ov || overview.value
+    satisfaction.value = satisfactionRows || []
+    visitRows.value = Array.isArray(visits) ? visits : []
+    revenueRows.value = Array.isArray(revenue) ? revenue : []
+    deptRows.value = Array.isArray(dept) ? dept : []
+    medicineRows.value = Array.isArray(medicine) ? medicine : []
+    slotRows.value = Array.isArray(slot) ? slot : []
+  } catch {
+    loadFailed.value = true
+  } finally {
+    loading.value = false
+  }
   await nextTick()
   renderCharts()
 }
@@ -232,7 +242,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
+  <el-skeleton v-if="loading" :rows="8" animated />
+  <AppEmptyState v-else-if="loadFailed" title="统计数据加载失败">
+    <el-button @click="loadAll">重试</el-button>
+  </AppEmptyState>
+  <div v-else>
     <section class="conclusion">
       <span>当前结论</span>
       <strong>{{ coreConclusion }}</strong>

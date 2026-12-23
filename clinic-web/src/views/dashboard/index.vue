@@ -13,7 +13,7 @@ const ROLE_CARDS = {
     ['admin-visit-trend', '近 7 天就诊趋势']
   ],
   doctor: [
-    ['doctor-waiting', '待接诊人数'],
+    ['doctor-waiting', '待接诊（今日及已签到）'],
     ['doctor-in-progress', '接诊中'],
     ['doctor-no-show', '爽约未到'],
     ['doctor-report-reminders', '报告已出待查看'],

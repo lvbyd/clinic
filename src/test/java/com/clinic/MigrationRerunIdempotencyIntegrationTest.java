@@ -31,12 +31,13 @@ class MigrationRerunIdempotencyIntegrationTest {
             "m33_role_permission_self_heal.sql",
             "m34_fee_integrity_and_demo_expansion.sql",
             "m35_prescription_exam_integrity.sql",
-                "m36_patient_portal_consistency.sql");
+            "m36_patient_portal_consistency.sql",
+            "m37_hospital_demo_identity.sql");
 
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void rerunningM29ThroughM36TwiceLeavesAllTablesUnchanged() {
+    void rerunningM29ThroughM37TwiceLeavesAllTablesUnchanged() {
         applyAll();
         Map<String, String> afterFirst = snapshot();
         applyAll();
@@ -45,6 +46,24 @@ class MigrationRerunIdempotencyIntegrationTest {
         // repair legacy permission labels or roll the demo batch into the current
         // 30-day window. A second run must be byte-for-byte stable.
         assertEquals(afterFirst, afterSecond, "再次重跑迁移后数据发生了变化");
+    }
+
+    @Test
+    void m37ReplacesDemoPlaceholdersAndPreservesMaintainedContactDetails() {
+        jdbc.update("""
+                UPDATE hospital_info SET hospital_name='社区卫生服务中心', subtitle='居民身边的健康守门人',
+                    address='地址请以医院最新公告为准', phone='请管理员在后台维护咨询电话',
+                    emergency_phone='请管理员在后台维护值班电话' WHERE id=1
+                """);
+        applyOne("m37_hospital_demo_identity.sql");
+        assertEquals("北京协和医院（东单院区）",
+                jdbc.queryForObject("SELECT hospital_name FROM hospital_info WHERE id=1", String.class));
+        assertEquals("北京市东城区帅府园一号",
+                jdbc.queryForObject("SELECT address FROM hospital_info WHERE id=1", String.class));
+        assertEquals("010-69151188", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
+        jdbc.update("UPDATE hospital_info SET phone='管理员维护的电话' WHERE id=1");
+        applyOne("m37_hospital_demo_identity.sql");
+        assertEquals("管理员维护的电话", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
     }
 
     @Test
@@ -99,7 +118,8 @@ class MigrationRerunIdempotencyIntegrationTest {
                 "id,doctor_id,dept_id,work_date,time_slot,total_num,remain_num,reg_fee,version,status,"
                         + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
         data.put("hospital_info", digest("hospital_info",
-                "id,IFNULL(service_hours,''),IFNULL(registration_hours,''),"
+                "id,hospital_name,IFNULL(subtitle,''),IFNULL(address,''),IFNULL(phone,''),IFNULL(emergency_phone,''),"
+                        + "IFNULL(service_hours,''),IFNULL(registration_hours,''),"
                         + "IFNULL(DATE_FORMAT(update_time,'%Y%m%d%H%i%s'),''),deleted"));
         data.put("hospital_announcement", digest("hospital_announcement",
                 "id,notice_code,title,category,IFNULL(summary,''),IFNULL(content,''),is_top,publish_status,"

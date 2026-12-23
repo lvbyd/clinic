@@ -207,12 +207,9 @@ onMounted(load)
         </el-form-item>
       </el-form>
 
-      <el-alert
-        type="info"
-        :closable="false"
-        title="姓名、性别与身份证属于建档信息，如需修改请携带证件到门诊前台办理。"
-      />
+      <el-alert type="info" :closable="false" :title="info.idCard ? '姓名、性别与身份证属于建档信息，如需修改请携带证件到门诊前台办理。' : '当前身份证未登记，可前往就诊人管理补录。'" />
       <div class="account-actions">
+        <el-button v-if="!info.idCard" type="primary" @click="router.push('/patient/family')">补录身份证</el-button>
         <el-button @click="openPassword">修改登录密码</el-button>
         <el-button @click="openBind">关联已有门诊档案</el-button>
         <el-button @click="logout">退出登录</el-button>

@@ -207,7 +207,7 @@ const nextStep = computed(() => {
 const quickActions = computed(() => {
   const value = summary.value
   const prescriptionBadge = value
-    ? Number(value.pendingChargeCount || 0) + Number(value.readyPickupCount || 0)
+    ? Number(value.pendingChargeCount || 0)
     : 0
   return [
     {
@@ -224,7 +224,7 @@ const quickActions = computed(() => {
       description: '处方与检查费用一站处理',
       path: '/patient/prescriptions',
       icon: paymentIcon,
-      badge: value ? Number(value.waitingCount || 0) : 0
+      badge: prescriptionBadge
     },
     {
       key: 'prescriptions',
@@ -232,7 +232,7 @@ const quickActions = computed(() => {
       description: '预约检查并查看结果解读',
       path: '/patient/exams',
       icon: prescriptionIcon,
-      badge: prescriptionBadge
+      badge: 0
     },
     {
       key: 'slips',

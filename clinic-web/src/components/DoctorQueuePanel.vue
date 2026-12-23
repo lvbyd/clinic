@@ -18,7 +18,7 @@ const initialTab = tabs.some(item => item.key === route.query.tab)
   ? route.query.tab
   : Number(route.query.visitStatus) === 2 ? 'in_progress' : 'pending'
 const activeTab = ref(initialTab)
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 const rows = ref([])
 const total = ref(0)
@@ -157,7 +157,7 @@ onMounted(load)
         @click="switchTab(tab.key)"
       >
         <span>{{ tab.label }}</span>
-        <strong>{{ counts[tab.countKey] }}</strong>
+        <strong v-if="!loading && !error">{{ counts[tab.countKey] }}</strong>
       </button>
     </div>
 
@@ -182,11 +182,12 @@ onMounted(load)
       <span>{{ error }}</span>
       <el-button @click="load">重试</el-button>
     </div>
-    <el-empty v-else-if="!loading && !rows.length" :description="emptyTitle">
+    <el-skeleton v-else-if="loading" :rows="5" animated />
+    <el-empty v-else-if="!rows.length" :description="emptyTitle">
       <p>{{ emptyDescription }}</p>
     </el-empty>
 
-    <el-table v-else v-loading="loading" :data="rows" row-key="regId" class="queue-table">
+    <el-table v-else :data="rows" row-key="regId" class="queue-table">
       <el-table-column label="患者" min-width="210">
         <template #default="{ row }">
           <div class="primary-cell">

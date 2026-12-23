@@ -74,9 +74,8 @@ onMounted(async () => {
           <div class="hero-row">
             <div>
               <h1>全部临床科室</h1>
-              <p>
-                当前可挂号临床科室 {{ departments.length }} 个，点击任意科室即可登录并预选该科室挂号。
-              </p>
+              <p v-if="loading">正在读取临床科室…</p>
+              <p v-else>当前可挂号临床科室 {{ departments.length }} 个，口径为启用且开放挂号的科室，点击科室可预选挂号。</p>
             </div>
             <button type="button" class="back-btn" @click="goBackToPortal(router, '/')">← 返回首页</button>
           </div>
@@ -93,7 +92,7 @@ onMounted(async () => {
             aria-label="搜索科室名称"
             class="search-input"
           />
-          <span class="result-count">共 {{ filteredDepartments.length }} 个科室</span>
+          <span v-if="!loading" class="result-count">共 {{ filteredDepartments.length }} 个临床科室</span>
         </div>
 
         <div v-if="loading && !departments.length" class="state-box">

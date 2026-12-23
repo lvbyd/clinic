@@ -124,9 +124,10 @@ onBeforeUnmount(() => trendChart?.dispose())
   <div class="patient-exams" v-loading="loading">
     <section class="exam-banner">
       <img :src="examinationPhoto" alt="检查报告与检验服务插画" width="1600" height="1066" loading="lazy" decoding="async" />
-      <div class="exam-banner-copy"><h1>检查与报告</h1><p>待缴费 {{ pending.length }} 项 · 待检查 {{ waiting.length }} 项 · 已出报告 {{ reports.length }} 项</p></div>
+      <div class="exam-banner-copy"><h1>检查与报告</h1><p v-if="loading">正在加载检查与报告…</p><p v-else>待缴费 {{ pending.length }} 项 · 待检查 {{ waiting.length }} 项 · 已出报告 {{ reports.length }} 项</p></div>
     </section>
-    <el-tabs v-model="active">
+    <el-skeleton v-if="loading" :rows="5" animated aria-label="检查与报告加载中" />
+    <el-tabs v-else v-model="active">
       <el-tab-pane name="pending">
         <template #label>待缴费<el-badge v-if="pending.length" :value="pending.length" class="tab-badge" /></template>
       </el-tab-pane>
@@ -136,7 +137,7 @@ onBeforeUnmount(() => trendChart?.dispose())
     <AppEmptyState v-if="!loading && !shown.length" :title="active === 'pending' ? '暂无待缴费检查' : '当前分组暂无检查单'" :description="active === 'pending' ? '有新的检查缴费项目时会显示在这里。' : '可以查看其他分组，或从自助检查开单开始。'">
       <el-button type="primary" @click="$router.push('/patient/self-exam')">查看自助检查项目</el-button>
     </AppEmptyState>
-    <el-card v-for="row in shown" :key="row.order.id" shadow="never" class="exam-card">
+    <el-card v-for="row in (loading ? [] : shown)" :key="row.order.id" shadow="never" class="exam-card">
       <div class="exam-head">
         <div><strong>{{ row.items.map(i => i.itemName).join('、') }}</strong><span>{{ row.order.orderNo }} · {{ row.order.orderedTime }} <em v-if="row.order.source === '自助开单'">自助</em></span></div>
         <div class="exam-side"><strong>¥{{ Number(row.order.totalAmount).toFixed(2) }}</strong><span class="status">{{ status[row.order.status] }}</span></div>
@@ -164,7 +165,7 @@ onBeforeUnmount(() => trendChart?.dispose())
           <el-table-column prop="referenceRange" label="参考范围" />
           <el-table-column label="异常"><template #default="{ row: item }"><span :class="{ abnormal: item.abnormalFlag }">{{ abnormal[item.abnormalFlag] }}</span></template></el-table-column>
           <el-table-column prop="conclusion" label="检验结论" min-width="180" />
-          <el-table-column label="解读"><template #default="{ row: item }"><el-button link type="primary" @click="openReport(item, row)">解读 / 历史对比</el-button></template></el-table-column>
+          <el-table-column label="报告"><template #default="{ row: item }"><el-button link type="primary" @click="openReport(item, row)">查看报告</el-button></template></el-table-column>
         </el-table>
         <div v-for="item in row.items.filter(i => i.abnormalFlag)" :key="`tip-${item.itemName}`" class="interpret-card">
           <b>{{ item.itemName }} {{ abnormal[item.abnormalFlag] }}</b>

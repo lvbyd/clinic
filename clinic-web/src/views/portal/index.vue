@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
             <h2 id="departments-title">临床科室</h2>
             <p v-if="loadingDepartments">正在读取当前可挂号临床科室…</p>
             <p v-else-if="departmentsError">当前可挂号临床科室暂不可用</p>
-            <p v-else>当前可挂号临床科室 {{ departmentCount }} 个</p>
+            <p v-else>当前可挂号临床科室 {{ departmentCount }} 个（启用且开放挂号）</p>
           </div>
           <router-link class="section-link" to="/portal/departments">全部科室 →</router-link>
         </div>

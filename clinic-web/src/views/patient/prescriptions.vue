@@ -355,7 +355,8 @@ watch(activeTab, (tab) => {
 
     <el-tabs v-model="activeTab">
     <el-tab-pane label="待缴费" name="pending">
-      <div v-loading="loading">
+      <el-skeleton v-if="loading" :rows="5" animated />
+      <div v-else>
         <div v-if="unifiedPending.length" class="pending-summary">
           <span>待缴项目 {{ unifiedPending.length }} 项</span>
           <strong>待缴总金额 ¥{{ pendingTotal.toFixed(2) }}</strong>
@@ -433,7 +434,8 @@ watch(activeTab, (tab) => {
           title="缴费成功后显示“待取药”；药房完成发药后自动变为“已取药”。"
           style="margin-bottom: 12px"
         />
-        <AppEmptyState v-if="!prescriptions.length" title="暂无处方记录" description="医生开具处方后可以在这里查看药品与用法。" />
+        <el-skeleton v-if="loading" :rows="5" animated />
+        <AppEmptyState v-else-if="!prescriptions.length" title="暂无处方记录" description="医生开具处方后可以在这里查看药品与用法。" />
         <template v-else>
           <el-table :data="prescriptions" border size="small">
             <el-table-column type="expand">
@@ -508,7 +510,8 @@ watch(activeTab, (tab) => {
             <el-radio-button value="asc">最早优先</el-radio-button>
           </el-radio-group>
         </div>
-        <AppEmptyState v-if="!charges.length" title="暂无缴费记录" description="完成缴费后，收费单和电子发票会显示在这里。" />
+        <el-skeleton v-if="loading" :rows="5" animated />
+        <AppEmptyState v-else-if="!charges.length" title="暂无缴费记录" description="完成缴费后，收费单和电子发票会显示在这里。" />
         <template v-else>
           <el-table :data="charges" border size="small">
             <el-table-column prop="chargeNo" label="收费单号" width="190" />

@@ -12,9 +12,11 @@ import java.util.Map;
 @Mapper
 public interface ReportMapper {
 
-    @Select("SELECT COUNT(*) FROM registration "
-            + "WHERE deleted = 0 AND reg_time >= #{start} AND visit_status NOT IN (5, 6)")
-    long countVisits(@Param("start") LocalDateTime start);
+    @Select("""
+            SELECT COUNT(*) FROM registration r JOIN schedule s ON s.id=r.schedule_id
+            WHERE r.deleted=0 AND s.deleted=0 AND s.work_date=CURDATE()
+            """)
+    long countTodayRegistrations();
 
     @Select("SELECT COUNT(*) FROM charge "
             + "WHERE deleted = 0 AND pay_status = 2 AND pay_time >= #{start}")

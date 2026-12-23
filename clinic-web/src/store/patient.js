@@ -12,6 +12,7 @@ export const usePatientStore = defineStore('patient', {
     summary: null,
     summaryLoaded: false,
     summaryLoading: false,
+    summaryRequestId: 0,
     summaryError: ''
   }),
   getters: {
@@ -35,12 +36,14 @@ export const usePatientStore = defineStore('patient', {
     },
     async loadSummary({ force = false, silent = false } = {}) {
       if (this.summaryLoaded && !force) return this.summary
+      const requestId = ++this.summaryRequestId
       if (!silent) {
         this.summaryLoading = true
         this.summaryError = ''
       }
       try {
         const result = await patientApi.summary({ silent })
+        if (requestId !== this.summaryRequestId) return this.summary
         if (!result || typeof result !== 'object' || !('pendingChargeCount' in result)) {
           throw new Error('摘要数据为空')
         }
@@ -49,19 +52,22 @@ export const usePatientStore = defineStore('patient', {
         this.summaryError = ''
         return result
       } catch (error) {
+        if (requestId !== this.summaryRequestId) return this.summary
         if (!silent) {
           this.summary = null
           this.summaryError = '暂时无法读取待办摘要，请重试。'
         }
         throw error
       } finally {
-        this.summaryLoading = false
+        if (requestId === this.summaryRequestId) this.summaryLoading = false
       }
     },
     select(patientId) {
+      this.summaryRequestId += 1
       this.selectedPatientId = Number(patientId) || null
       this.summary = null
       this.summaryLoaded = false
+      this.summaryLoading = false
       this.summaryError = ''
       if (this.selectedPatientId) {
         localStorage.setItem(PATIENT_KEY, String(this.selectedPatientId))
@@ -70,6 +76,7 @@ export const usePatientStore = defineStore('patient', {
       }
     },
     reset() {
+      this.summaryRequestId += 1
       this.family = []
       this.selectedPatientId = null
       this.loaded = false

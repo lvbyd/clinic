@@ -14,9 +14,10 @@ const routeVisitStatus = Number(route.query.visitStatus) || undefined
 const store = useUserStore()
 const canRegister = computed(() => store.hasPerm('reg:add'))
 const departments = ref([])
+const loadingDepartments = ref(true)
 const deptId = ref(null)
 const doctors = ref([])
-const loadingDoctors = ref(false)
+const loadingDoctors = ref(true)
 
 const keyword = ref('')
 const patients = ref([])
@@ -26,7 +27,8 @@ const searching = ref(false)
 const picked = ref(null)
 const submitting = ref(false)
 
-const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
+const summary = ref(null)
+const loadingSummary = ref(true)
 const registrations = ref([])
 const loadingList = ref(true)
 let doctorRequestSeq = 0
@@ -105,15 +107,20 @@ function today() {
 }
 
 async function loadDepartments() {
-  departments.value = (await registrationApi.departments()) || []
-  if (!deptId.value && departments.value.length) {
-    deptId.value = departments.value[0].id
+  try {
+    departments.value = (await registrationApi.departments()) || []
+    if (!deptId.value && departments.value.length) {
+      deptId.value = departments.value[0].id
+    }
+  } finally {
+    loadingDepartments.value = false
   }
 }
 
 async function loadDoctors() {
   if (!deptId.value || !date.value) {
     doctors.value = []
+    loadingDoctors.value = false
     return
   }
   const requestSeq = ++doctorRequestSeq
@@ -128,9 +135,14 @@ async function loadDoctors() {
 
 async function loadSummary() {
   const requestSeq = ++summaryRequestSeq
-  const data = await registrationApi.summary({ date: date.value }).catch(() => null)
-  if (requestSeq === summaryRequestSeq && data) {
-    summary.value = data
+  loadingSummary.value = true
+  try {
+    const data = await registrationApi.summary({ date: date.value })
+    if (requestSeq === summaryRequestSeq) summary.value = data
+  } catch {
+    if (requestSeq === summaryRequestSeq) summary.value = null
+  } finally {
+    if (requestSeq === summaryRequestSeq) loadingSummary.value = false
   }
 }
 
@@ -272,8 +284,11 @@ watch(date, () => {
 })
 
 onMounted(async () => {
-  if (canRegister.value) await loadDepartments()
-  await Promise.all([canRegister.value ? loadDoctors() : Promise.resolve(), loadRegistrations(), loadSummary()])
+  await Promise.all([
+    canRegister.value ? loadDepartments().finally(loadDoctors) : Promise.resolve(),
+    loadRegistrations(),
+    loadSummary()
+  ])
 })
 </script>
 
@@ -347,10 +362,12 @@ onMounted(async () => {
             <div class="dept-name">{{ d.name }}</div>
             <div class="dept-loc">{{ d.location || '门诊' }}</div>
           </div>
-          <el-empty v-if="!departments.length" description="暂无可挂号科室" :image-size="50" />
+          <el-skeleton v-if="loadingDepartments" :rows="1" animated />
+          <el-empty v-else-if="!departments.length" description="暂无可挂号科室" :image-size="50" />
         </div>
 
-        <div v-loading="loadingDoctors" class="doctor-area">
+        <el-skeleton v-if="loadingDoctors" :rows="4" animated />
+        <div v-else class="doctor-area">
           <div v-for="doctor in doctors" :key="doctor.doctorId" class="doctor-card">
             <div class="doctor-head">
               <span class="doctor-name">{{ doctor.doctorName }}</span>
@@ -378,7 +395,7 @@ onMounted(async () => {
             </div>
           </div>
           <el-empty
-            v-if="!loadingDoctors && !doctors.length"
+            v-if="!doctors.length"
             :description="`${selectedDept?.name || ''} 该日暂无号源`"
             :image-size="70"
           />
@@ -393,8 +410,12 @@ onMounted(async () => {
         <template #header>
           <div class="panel-header">
             <span>{{ listTitle }}</span>
-            <div v-if="!checkinPendingMode && !cancelPendingMode" class="summary">
-              <el-tag size="small">挂号 {{ summary.total }}</el-tag>
+            <el-skeleton v-if="loadingSummary && !checkinPendingMode && !cancelPendingMode" :rows="1" animated />
+            <el-button v-else-if="!summary && !checkinPendingMode && !cancelPendingMode" link @click="loadSummary">
+              统计加载失败，点击重试
+            </el-button>
+            <div v-else-if="!checkinPendingMode && !cancelPendingMode" class="summary">
+              <el-tag size="small">当日号源挂号（含退号/退费）{{ summary.total }}</el-tag>
               <el-tag size="small" type="warning">待接诊 {{ summary.waiting }}</el-tag>
               <el-tag size="small" type="info">已退号 {{ summary.cancelled }}</el-tag>
             </div>
@@ -410,7 +431,8 @@ onMounted(async () => {
           style="margin-bottom: 12px"
         />
 
-        <el-table v-loading="loadingList" :data="registrations" size="small">
+        <el-skeleton v-if="loadingList" :rows="5" animated />
+        <el-table v-else :data="registrations" size="small">
           <el-table-column label="患者" min-width="150">
             <template #default="{ row }">
               <strong class="secondary-strong">{{ row.patientName }}</strong>

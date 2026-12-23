@@ -18,7 +18,7 @@ const date = ref(today())
 const departments = ref([])
 const deptId = ref(null)
 const doctors = ref([])
-const loading = ref(false)
+const loading = ref(true)
 const submitting = ref(false)
 const picked = ref(null)
 const favorites = ref([])
@@ -58,11 +58,12 @@ async function loadDepartments() {
 }
 
 async function loadSchedules() {
+  const requestSeq = ++scheduleRequestSeq
   if (!deptId.value) {
     doctors.value = []
+    loading.value = false
     return
   }
-  const requestSeq = ++scheduleRequestSeq
   const requestDept = deptId.value
   const requestDate = date.value
   loading.value = true
@@ -190,6 +191,7 @@ onMounted(async () => {
   const favoritesTask = loadFavorites()
   await loadDepartments()
   if (departmentError.value) {
+    loading.value = false
     await favoritesTask
     return
   }
@@ -200,7 +202,8 @@ onMounted(async () => {
       target.setDate(target.getDate() + offset)
       const pad = n => String(n).padStart(2, '0')
       const dateKey = `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`
-      const rows = await patientApi.schedules({ deptId: deptId.value, date: dateKey })
+      const rows = await patientApi.schedules({ deptId: deptId.value, date: dateKey }).catch(() => null)
+      if (!rows) break
       if (rows.some(row => row.doctorName === route.query.doctorName && row.slots?.some(slot => slot.status === 1 && slot.remainNum > 0))) {
         date.value = dateKey
         located = true
@@ -263,7 +266,7 @@ onMounted(async () => {
             <div class="dept-name">{{ d.name }}</div>
             <div class="dept-loc">{{ d.location || '门诊' }}</div>
           </div>
-          <AppEmptyState v-if="!departments.length" compact title="暂无可挂号科室" description="请稍后重试或联系门诊服务台。" />
+          <AppEmptyState v-if="!loading && !departments.length" compact title="暂无可挂号科室" description="请稍后重试或联系门诊服务台。" />
         </div>
 
         <div v-loading="loading" class="doctor-area">
@@ -311,7 +314,7 @@ onMounted(async () => {
             <el-button
               v-if="departmentError"
               type="primary"
-              @click="loadDepartments().then(() => deptId && loadSchedules())"
+              @click="loadDepartments().then(loadSchedules)"
             >
               重新加载
             </el-button>

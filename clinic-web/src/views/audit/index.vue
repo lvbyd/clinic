@@ -7,7 +7,10 @@ const MODULE_NAMES = {
   CHARGE: '收费',
   PHARMACY: '药房',
   PATIENT: '患者账号',
-  SYSTEM: '系统管理'
+  SYSTEM: '系统管理',
+  REGISTRATION: '挂号管理',
+  EXAM: '检查检验',
+  CLINIC: '门诊接诊'
 }
 
 const ACTION_NAMES = {
@@ -25,7 +28,26 @@ const ACTION_NAMES = {
   USER_PASSWORD_UPDATE: '修改账号密码',
   USER_STATUS_UPDATE: '启停账号',
   LOGIN_SUCCESS: '登录成功',
-  LOGIN_FAILED: '登录失败'
+  LOGIN_FAILED: '登录失败',
+  USER_CREATE: '创建账号',
+  USER_CREATE_BLOCKED: '拦截账号创建',
+  USER_PASSWORD_RESET: '重置账号密码',
+  USER_ROLE_UPDATE: '修改账号角色',
+  USER_EMPLOYEE_BIND: '绑定职工账号',
+  ROLE_PERMISSION_BLOCKED: '拦截越权授权',
+  ROLE_ASSIGNMENT_BLOCKED: '拦截越权角色分配',
+  USER_PASSWORD_CHANGE: '修改登录密码',
+  USER_INITIAL_PASSWORD_CHANGE: '修改初始密码',
+  ROLE_PERMISSION_UPDATE: '修改角色权限',
+  SUPPLEMENT_START: '开始补充接诊',
+  ARRANGE_FOLLOW_UP: '安排复诊',
+  COMPLETE_VISIT: '完成就诊',
+  PRESCRIBE: '开具处方',
+  ORDER: '开具检查单',
+  REPORT: '录入检查报告',
+  EXPIRE: '挂号过期',
+  RESCHEDULE: '挂号改期',
+  PAYMENT_TIMEOUT_CANCEL: '未缴费超时取消'
 }
 
 function fetchData(params) {
@@ -43,30 +65,12 @@ function fetchData(params) {
     <template #search="{ query }">
       <el-form-item>
         <el-select v-model="query.moduleCode" placeholder="全部模块" clearable style="width: 130px">
-          <el-option label="登录认证" value="AUTH" />
-          <el-option label="收费" value="CHARGE" />
-          <el-option label="药房" value="PHARMACY" />
-          <el-option label="患者账号" value="PATIENT" />
-          <el-option label="系统管理" value="SYSTEM" />
+          <el-option v-for="(label, code) in MODULE_NAMES" :key="code" :label="label" :value="code" />
         </el-select>
       </el-form-item>
       <el-form-item>
         <el-select v-model="query.actionCode" placeholder="全部动作" clearable style="width: 140px">
-          <el-option label="收费" value="COLLECT" />
-          <el-option label="退费" value="REFUND" />
-          <el-option label="申请退费" value="REFUND_APPLY" />
-          <el-option label="通过退费" value="REFUND_APPROVE" />
-          <el-option label="驳回退费" value="REFUND_REJECT" />
-          <el-option label="发药" value="DISPENSE" />
-          <el-option label="退药" value="DRUG_RETURN" />
-          <el-option label="批次入库" value="STOCK_IN" />
-          <el-option label="修改密码" value="PASSWORD_CHANGE" />
-          <el-option label="重置密码" value="PASSWORD_RESET" />
-          <el-option label="改绑档案" value="PROFILE_REBIND" />
-          <el-option label="修改账号密码" value="USER_PASSWORD_UPDATE" />
-          <el-option label="启停账号" value="USER_STATUS_UPDATE" />
-          <el-option label="登录成功" value="LOGIN_SUCCESS" />
-          <el-option label="登录失败" value="LOGIN_FAILED" />
+          <el-option v-for="(label, code) in ACTION_NAMES" :key="code" :label="label" :value="code" />
         </el-select>
       </el-form-item>
     </template>

@@ -87,6 +87,12 @@ async function load() {
     if (feature.value === 'self-exam') examItems.value = []
   } finally {
     loading.value = false
+    if (feature.value === 'archive') {
+      chart?.dispose()
+      chart = null
+      await nextTick()
+      drawTrend()
+    }
   }
 }
 
@@ -217,7 +223,8 @@ onBeforeUnmount(() => chart?.dispose())
     </nav>
 
     <!-- 三步症状自查 -->
-    <template v-if="feature === 'triage'">
+    <el-skeleton v-if="loading" :rows="6" animated aria-label="健康服务加载中" />
+    <template v-else-if="feature === 'triage'">
       <figure class="feature-illustration"><img :src="triageIllustration" alt="症状自查导诊插画" loading="lazy" decoding="async" /></figure>
       <header class="feature-head"><h1>症状自查</h1><p>按身体部位选择症状，获得就诊科室建议。</p></header>
       <div class="steps"><span :class="{ on: !bodyPart }">1 选部位</span><span :class="{ on: bodyPart && !selectedSymptoms.length }">2 选症状</span><span :class="{ on: triageResult }">3 看结果</span></div>
@@ -283,7 +290,7 @@ onBeforeUnmount(() => chart?.dispose())
           <el-button type="primary" @click="startConsult(doctor)">发起复诊</el-button>
         </article>
       </div>
-      <AppEmptyState v-if="!consultDoctors.length" title="暂无可复诊医生" description="180 天内完成面诊后，可以向原就诊医生发起在线复诊。">
+      <AppEmptyState v-if="!loading && !consultDoctors.length" title="暂无可复诊医生" description="180 天内完成面诊后，可以向原就诊医生发起在线复诊。">
         <el-button type="primary" @click="router.push('/patient/booking')">预约面诊</el-button>
       </AppEmptyState>
       <h2>我的复诊</h2>
@@ -304,7 +311,7 @@ onBeforeUnmount(() => chart?.dispose())
             <article v-for="visit in archive" :key="visit.registrationId">
               <time>{{ visit.visitDate }}</time><i /><div><h3>{{ visit.deptName }} · {{ visit.doctorName }}</h3><p>{{ visit.diagnosis || '未记录诊断' }} {{ visit.advice }}</p><el-collapse><el-collapse-item title="处方、检查与缴费详情"><p>处方：{{ (visit.prescriptions || []).map(p => `${p.medicineName} ×${p.quantity}`).join('、') || '无' }}</p><p>检查：{{ (visit.exams || []).map(e => e.itemName).join('、') || '无' }}</p><p>缴费：{{ (visit.charges || []).map(c => `¥${c.amount}`).join('、') || '无' }}</p></el-collapse-item></el-collapse></div>
             </article>
-            <AppEmptyState v-if="!archive.length" title="暂无就诊记录" description="完成一次就诊后，这里会自动生成健康时间轴。" />
+            <AppEmptyState v-if="!loading && !archive.length" title="暂无就诊记录" description="完成一次就诊后，这里会自动生成健康时间轴。" />
           </div>
         </el-tab-pane>
         <el-tab-pane label="健康趋势">
@@ -316,12 +323,12 @@ onBeforeUnmount(() => chart?.dispose())
             <el-button type="primary" @click="addRecord">保存记录</el-button>
           </div>
           <div ref="chartRef" class="trend-chart" />
-          <AppEmptyState v-if="!records.length" compact title="暂无健康趋势" description="记录 3 次后趋势更清楚。" />
+          <AppEmptyState v-if="!loading && !records.length" compact title="暂无健康趋势" description="记录 3 次后趋势更清楚。" />
         </el-tab-pane>
         <el-tab-pane label="用药提醒">
           <div class="record-form"><el-select v-model="reminderForm.prescriptionId"><el-option v-for="p in dispensedPrescriptions" :key="p.id" :label="p.label" :value="p.id" /></el-select><el-input v-model="reminderForm.time" type="time" /><el-button type="primary" @click="saveReminder">保存每日提醒</el-button></div>
           <p v-for="r in reminders" :key="r.id" class="reminder-row">{{ String(r.remindTime).slice(0,5) }} · {{ r.medicines }}</p>
-          <AppEmptyState v-if="!reminders.length" compact title="暂无用药提醒" description="处方发药后可设置每日站内提醒。" />
+          <AppEmptyState v-if="!loading && !reminders.length" compact title="暂无用药提醒" description="处方发药后可设置每日站内提醒。" />
         </el-tab-pane>
       </el-tabs>
     </template>
