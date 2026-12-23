@@ -14,7 +14,7 @@ const props = defineProps({
 
 const route = useRoute()
 const router = useRouter()
-const loading = ref(false)
+const loading = ref(true)
 const error = ref('')
 const rows = ref([])
 const total = ref(0)

@@ -345,7 +345,6 @@ watch(activeTab, (tab) => {
       title="缴费与取药"
       description="待缴费处方可以直接在线处理；未缴挂号显示 30 分钟缴费倒计时，超时自动取消并释放号源。符合条件的已缴收费单可申请退费审核。"
     >
-      <el-button @click="router.push('/patient/card')">出示就诊卡</el-button>
       <el-button @click="refreshStatuses">刷新状态</el-button>
     </PatientPageIntro>
 

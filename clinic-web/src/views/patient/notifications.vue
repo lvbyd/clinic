@@ -108,10 +108,18 @@ async function load() {
   }
 }
 
-function toggleMessage(item) {
+async function toggleMessage(item) {
   const next = new Set(expandedIds.value)
   if (next.has(item.id)) next.delete(item.id)
-  else next.add(item.id)
+  else {
+    next.add(item.id)
+    if (!item.isRead) {
+      try {
+        await notificationStore.markRead(item.id)
+        item.isRead = 1
+      } catch { next.delete(item.id) }
+    }
+  }
   expandedIds.value = next
 }
 

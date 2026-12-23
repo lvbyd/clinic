@@ -15,7 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const patientStore = usePatientStore()
 const feature = computed(() => route.meta.feature)
-const loading = ref(false)
+const loading = ref(true)
 const chartRef = ref()
 let chart
 

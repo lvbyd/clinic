@@ -169,7 +169,7 @@ onMounted(load)
       <el-input
         v-model="keyword"
         clearable
-        placeholder="患者姓名 / 挂号号 / 手机号"
+        placeholder="患者姓名 / 挂号号 / 就诊人联系电话"
         style="width: 280px"
         @keyup.enter="search"
         @clear="search"

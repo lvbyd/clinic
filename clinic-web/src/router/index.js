@@ -36,7 +36,6 @@ const viewMap = {
   '/patient/hospital': () => import('../views/patient/hospital.vue'),
   '/patient/profile': () => import('../views/patient/profile.vue'),
   '/patient/family': () => import('../views/patient/family.vue'),
-  '/patient/card': () => import('../views/patient/card.vue'),
   '/patient/notifications': () => import('../views/patient/notifications.vue'),
   '/patient/invoice/:chargeId': () => import('../views/patient/invoice.vue'),
   '/patient/triage': () => import('../views/patient/health.vue'),
@@ -84,7 +83,6 @@ const routeMetaMap = {
   '/patient/hospital': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/profile': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/family': { parent: '/patient/profile', backLabel: '返回个人中心' },
-  '/patient/card': { parent: '/patient/profile', backLabel: '返回个人中心' },
   '/patient/notifications': { parent: '/patient/home', backLabel: '返回患者首页' },
   '/patient/invoice/:chargeId': { parent: '/patient/prescriptions', backLabel: '返回缴费记录' },
   '/patient/triage': { parent: '/patient/home', backLabel: '返回患者首页' },
@@ -169,6 +167,12 @@ const router = createRouter({
           name: 'DashboardDetails',
           component: viewMap['/dashboard/details/:cardKey'],
           meta: { title: '工作台明细', ...routeMetaMap['/dashboard/details/:cardKey'] }
+        },
+        {
+          path: 'registration',
+          name: 'menu:/registration',
+          component: viewMap['/registration'],
+          meta: { title: '挂号总览', ...routeMetaMap['/registration'] }
         },
         {
           path: 'schedule',
@@ -265,12 +269,6 @@ const router = createRouter({
           name: 'PatientFamily',
           component: viewMap['/patient/family'],
           meta: { title: '就诊人管理', ...routeMetaMap['/patient/family'] }
-        },
-        {
-          path: 'patient/card',
-          name: 'PatientCard',
-          component: viewMap['/patient/card'],
-          meta: { title: '电子就诊卡', ...routeMetaMap['/patient/card'] }
         },
         {
           path: 'patient/notifications',

@@ -32,7 +32,10 @@ service.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`
   }
   const selectedPatientId = Number(localStorage.getItem('clinic_selected_patient'))
-  if (selectedPatientId && config.url?.startsWith('/patient/')
+  const patientScoped = config.url?.startsWith('/patient/')
+    || config.url?.startsWith('/exam/patient/')
+    || config.url?.startsWith('/record/archive/')
+  if (selectedPatientId && patientScoped
     && !config.url.startsWith('/patient/family') && !config.url.startsWith('/patient/profile')) {
     config.params = { ...(config.params || {}), patientId: selectedPatientId }
   }

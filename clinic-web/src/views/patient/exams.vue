@@ -133,7 +133,7 @@ onBeforeUnmount(() => trendChart?.dispose())
       <el-tab-pane :label="`待检查 ${waiting.length}`" name="waiting" />
       <el-tab-pane :label="`已出报告 ${reports.length}`" name="reports" />
     </el-tabs>
-    <AppEmptyState v-if="!shown.length" title="当前分组暂无检查单" description="可以查看其他分组，或从自助检查开单开始。">
+    <AppEmptyState v-if="!loading && !shown.length" :title="active === 'pending' ? '暂无待缴费检查' : '当前分组暂无检查单'" :description="active === 'pending' ? '有新的检查缴费项目时会显示在这里。' : '可以查看其他分组，或从自助检查开单开始。'">
       <el-button type="primary" @click="$router.push('/patient/self-exam')">查看自助检查项目</el-button>
     </AppEmptyState>
     <el-card v-for="row in shown" :key="row.order.id" shadow="never" class="exam-card">

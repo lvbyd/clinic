@@ -6,9 +6,13 @@ import TablePage from '../../components/TablePage.vue'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { patientApi } from '../../api/patient'
 import { experienceApi } from '../../api/experience'
+import { usePatientStore } from '../../store/patient'
+import { usePatientNotificationStore } from '../../store/patientNotifications'
 import { formatTimeSlot, formatVisitTime } from '../../utils/schedule'
 
 const router = useRouter()
+const patientStore = usePatientStore()
+const notificationStore = usePatientNotificationStore()
 const tableRef = ref()
 const queueOpen = ref(false)
 const queueRegistration = ref(null)
@@ -62,7 +66,7 @@ async function cancel(row) {
   }
   await patientApi.cancel(row.regId, result.value)
   ElMessage.success('退号成功，号源已释放')
-  tableRef.value.load()
+  await Promise.all([tableRef.value.load(), patientStore.loadSummary({ force: true }), notificationStore.refresh()])
 }
 
 function goPrescriptions() {
@@ -250,7 +254,7 @@ async function submitEvaluation() {
   await experienceApi.evaluate(evaluation)
   evaluationOpen.value = false
   ElMessage.success('感谢您的评价，提交后将不再修改')
-  tableRef.value.load()
+  await Promise.all([tableRef.value.load(), patientStore.loadSummary({ force: true }), notificationStore.refresh()])
 }
 
 async function loadFollowUps() {
@@ -264,14 +268,14 @@ async function loadFollowUps() {
 
 onMounted(() => {
   loadFollowUps()
-  countdownTimer = window.setInterval(() => {
+  countdownTimer = window.setInterval(async () => {
     nowMs.value = Date.now()
     if (!refreshingTimedOut && tableRef.value?.query) {
       // 倒计时归零后重新读取，让后端状态切换到“超时已取消”。
       const deadlinePassed = document.querySelector('.payment-countdown.zero')
       if (deadlinePassed) {
         refreshingTimedOut = true
-        tableRef.value.load().finally(() => { refreshingTimedOut = false })
+        await Promise.all([tableRef.value.load(), patientStore.loadSummary({ force: true }), notificationStore.refresh()]).finally(() => { refreshingTimedOut = false })
       }
     }
   }, 1000)

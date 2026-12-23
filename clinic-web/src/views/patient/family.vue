@@ -7,6 +7,7 @@ import { usePatientStore } from '../../store/patient'
 const patientStore = usePatientStore()
 const open = ref(false)
 const submitting = ref(false)
+const loading = ref(true)
 const loadError = ref('')
 const formRef = ref()
 const form = reactive({
@@ -25,14 +26,26 @@ const rules = {
   ]
 }
 const full = computed(() => patientStore.family.length >= 5)
+const maskIdCard = (value) => {
+  const idCard = String(value || '')
+  return idCard.length >= 10 ? idCard.replace(/^(.{6}).*(.{4})$/, '$1********$2') : (idCard || '未登记')
+}
 
 async function load() {
+  loading.value = true
   loadError.value = ''
   try {
     await patientStore.load()
   } catch {
     loadError.value = '暂无法读取就诊人，请检查网络后重试'
+  } finally {
+    loading.value = false
   }
+}
+
+function selectPatient(item) {
+  patientStore.select(item.patientId)
+  window.location.reload()
 }
 
 function openForm() {
@@ -44,10 +57,12 @@ async function submit() {
   await formRef.value.validate()
   submitting.value = true
   try {
-    await experienceApi.addFamily(form)
+    const id = await experienceApi.addFamily(form)
     ElMessage.success('就诊人已添加')
     open.value = false
     await patientStore.load()
+    const added = patientStore.family.find(item => Number(item.patientId) === Number(id))
+    if (added) selectPatient(added)
   } finally {
     submitting.value = false
   }
@@ -56,7 +71,7 @@ async function submit() {
 async function makeDefault(item) {
   await experienceApi.defaultFamily(item.id)
   await patientStore.load()
-  ElMessage.success(`已切换默认就诊人为 ${item.name}`)
+  selectPatient(item)
 }
 
 async function remove(item) {
@@ -104,10 +119,10 @@ onMounted(load)
     >
       <template #default><el-button type="primary" plain @click="load">重新加载</el-button></template>
     </el-alert>
-    <div class="family-grid">
+    <div v-loading="loading" class="family-grid">
       <article v-for="item in patientStore.family" :key="item.id" class="person-card">
         <div class="person-top">
-          <span class="person-avatar">{{ item.name.slice(0, 1) }}</span>
+          <span class="person-avatar">{{ String(item.name || '未').slice(0, 1) }}</span>
           <div>
             <h2>{{ item.name }} <small>{{ item.relation }}</small></h2>
             <p>{{ item.gender === 1 ? '男' : '女' }} · {{ item.age }} 岁 · {{ item.phone }}</p>
@@ -115,10 +130,12 @@ onMounted(load)
           <span v-if="item.isDefault" class="default-tag">默认</span>
         </div>
         <dl>
-          <div><dt>身份证号</dt><dd>{{ item.idCard.replace(/^(.{6}).*(.{4})$/, '$1********$2') }}</dd></div>
-          <div><dt>就诊卡号</dt><dd>{{ item.cardNo || '首次查看时生成' }}</dd></div>
+          <div><dt>身份证号</dt><dd>{{ maskIdCard(item.idCard) }}</dd></div>
         </dl>
         <div class="card-actions">
+          <el-button type="primary" :disabled="Number(item.patientId) === patientStore.selectedPatientId" @click="selectPatient(item)">
+            {{ Number(item.patientId) === patientStore.selectedPatientId ? '当前就诊人' : '切换至此就诊人' }}
+          </el-button>
           <el-button
             v-if="!item.isDefault"
             type="primary"

@@ -294,8 +294,8 @@ public class ScheduleService {
             if (entity.getWorkDate().isBefore(today)) {
                 throw new BizException(ErrorCode.BIZ_ERROR, "不能挂过去的号，请选择今天或之后的号源");
             }
-            if (ScheduleSlots.ended(entity.getTimeSlot(), entity.getWorkDate(), LocalDateTime.now())) {
-                throw new BizException(ErrorCode.BIZ_ERROR, "该时段已经结束，请选择其他时段");
+            if (ScheduleSlots.started(entity.getTimeSlot(), entity.getWorkDate(), LocalDateTime.now())) {
+                throw new BizException(ErrorCode.BIZ_ERROR, "该时段已经开始，请选择其他时段");
             }
             entity.setRemainNum(entity.getRemainNum() - 1);
             if (entity.getRemainNum() == 0) {

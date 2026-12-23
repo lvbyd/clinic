@@ -19,7 +19,6 @@ import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.Period;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -187,36 +186,6 @@ public class PatientExperienceService {
                     WHERE account_user_id=? AND patient_id=? AND deleted=0
                     """, user.getId(), access.ownPatientId(user.getId()));
         }
-    }
-
-    // ---------- 电子就诊卡 ----------
-    public Map<String, Object> card(LoginUser user) {
-        jdbc.update("UPDATE patient SET create_time=COALESCE(create_time,NOW()) WHERE id=?",
-                patient(user));
-        Map<String, Object> row = one("""
-                SELECT id,name,gender,birthday,card_no cardNo,create_time bindTime
-                FROM patient WHERE id=? AND deleted=0
-                """, patient(user));
-        String cardNo = Objects.toString(row.get("cardNo"), "");
-        if (cardNo.isBlank()) {
-            cardNo = String.format("CL%08d", ((Number) row.get("id")).longValue());
-            jdbc.update("UPDATE patient SET card_no=? WHERE id=?", cardNo, row.get("id"));
-        }
-        LocalDate birthday = row.get("birthday") instanceof LocalDate d ? d
-                : ((java.sql.Date) row.get("birthday")).toLocalDate();
-        String check = cardNo.substring(2);
-        int sum = 0;
-        for (int i = 0; i < check.length(); i++) {
-            sum += Character.digit(check.charAt(i), 10) * (i % 2 == 0 ? 3 : 7);
-        }
-        row.put("cardNo", cardNo);
-        row.put("age", Period.between(birthday, LocalDate.now()).getYears());
-        row.put("qrContent", cardNo + check((sum % 10)));
-        return row;
-    }
-
-    private String check(int n) {
-        return String.valueOf((n * 7 + 3) % 10);
     }
 
     // ---------- 到院签到与候诊 ----------
@@ -964,10 +933,10 @@ public class PatientExperienceService {
     public List<Map<String, Object>> consultationDoctors(LoginUser user) {
         return jdbc.queryForList("""
                 SELECT e.id doctorId,e.name doctorName,e.title,e.specialty,d.dept_name deptName,
-                       MAX(r.reg_time) lastVisit
+                       MAX(COALESCE(r.completed_time, (SELECT m.signed_time FROM medical_record m WHERE m.reg_id=r.id AND m.deleted=0), r.reg_time)) lastVisit
                 FROM registration r JOIN employee e ON e.id=r.doctor_id JOIN department d ON d.id=e.dept_id
                 WHERE r.patient_id=? AND r.visit_status=4 AND r.deleted=0
-                  AND COALESCE((SELECT m.signed_time FROM medical_record m WHERE m.reg_id=r.id),r.reg_time)
+                  AND COALESCE(r.completed_time, (SELECT m.signed_time FROM medical_record m WHERE m.reg_id=r.id AND m.deleted=0), r.reg_time)
                       >= DATE_SUB(NOW(),INTERVAL 180 DAY)
                 GROUP BY e.id,e.name,e.title,e.specialty,d.dept_name ORDER BY lastVisit DESC
                 """, patient(user));
@@ -978,9 +947,9 @@ public class PatientExperienceService {
         Long patientId = patient(user);
         Long doctorId = asLong(dto.get("doctorId"));
         List<Long> regs = jdbc.query("""
-                SELECT r.id FROM registration r LEFT JOIN medical_record m ON m.reg_id=r.id
+                SELECT r.id FROM registration r LEFT JOIN medical_record m ON m.reg_id=r.id AND m.deleted=0
                 WHERE r.patient_id=? AND r.doctor_id=? AND r.visit_status=4
-                  AND COALESCE(m.signed_time,r.reg_time)>=DATE_SUB(NOW(),INTERVAL 180 DAY)
+                  AND COALESCE(r.completed_time,m.signed_time,r.reg_time)>=DATE_SUB(NOW(),INTERVAL 180 DAY)
                   AND r.deleted=0 ORDER BY r.id DESC LIMIT 1
                 """, (rs, n) -> rs.getLong(1), patientId, doctorId);
         if (regs.isEmpty()) throw new BizException(ErrorCode.BIZ_ERROR,
@@ -1152,13 +1121,14 @@ public class PatientExperienceService {
     public List<Map<String, Object>> archive(LoginUser user) {
         Long patientId = patient(user);
         List<Map<String, Object>> visits = jdbc.queryForList("""
-                SELECT r.id registrationId,r.reg_no regNo,s.work_date visitDate,r.visit_status visitStatus,
+                SELECT r.id registrationId,r.reg_no regNo,COALESCE(s.work_date,DATE(m.signed_time)) visitDate,r.visit_status visitStatus,
                        d.dept_name deptName,e.name doctorName,
                        COALESCE(m.diagnosis,'') diagnosis,COALESCE(m.advice,'') advice
-                FROM registration r JOIN schedule s ON s.id=r.schedule_id
-                JOIN department d ON d.id=r.dept_id JOIN employee e ON e.id=r.doctor_id
-                LEFT JOIN medical_record m ON m.reg_id=r.id
-                WHERE r.patient_id=? AND r.deleted=0 ORDER BY s.work_date DESC,r.id DESC LIMIT 100
+                FROM medical_record m JOIN registration r ON r.id=m.reg_id
+                LEFT JOIN schedule s ON s.id=r.schedule_id
+                LEFT JOIN department d ON d.id=r.dept_id LEFT JOIN employee e ON e.id=r.doctor_id
+                WHERE m.patient_id=? AND m.deleted=0 AND m.status=2 AND r.visit_status=4
+                  AND r.deleted=0 ORDER BY visitDate DESC,r.id DESC LIMIT 100
                 """, patientId);
         for (Map<String, Object> visit : visits) {
             Long regId = asLong(visit.get("registrationId"));

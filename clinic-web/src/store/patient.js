@@ -15,7 +15,7 @@ export const usePatientStore = defineStore('patient', {
     summaryError: ''
   }),
   getters: {
-    selected: (state) => state.family.find((item) => item.patientId === state.selectedPatientId)
+    selected: (state) => state.family.find((item) => Number(item.patientId) === state.selectedPatientId)
       || state.family.find((item) => item.isDefault)
       || state.family[0],
     selectedLabel() {
@@ -26,7 +26,7 @@ export const usePatientStore = defineStore('patient', {
   actions: {
     async load(config = {}) {
       this.family = await experienceApi.family(config)
-      const stillBound = this.family.some((item) => item.patientId === this.selectedPatientId)
+      const stillBound = this.family.some((item) => Number(item.patientId) === this.selectedPatientId)
       if (!stillBound) {
         const fallback = this.family.find((item) => item.isDefault) || this.family[0]
         this.select(fallback?.patientId)
@@ -60,6 +60,9 @@ export const usePatientStore = defineStore('patient', {
     },
     select(patientId) {
       this.selectedPatientId = Number(patientId) || null
+      this.summary = null
+      this.summaryLoaded = false
+      this.summaryError = ''
       if (this.selectedPatientId) {
         localStorage.setItem(PATIENT_KEY, String(this.selectedPatientId))
       } else {

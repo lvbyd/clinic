@@ -127,8 +127,32 @@ class AllDayScheduleIntegrationTest {
                 String.format("%02d:00-%02d:00", currentHour, currentHour + 1));
         Schedule ended = insert(doctorId, deptId, today,
                 String.format("%02d:00-%02d:00", currentHour - 1, currentHour));
-        assertNotNull(scheduleService.occupy(current.getId()));
+        assertThrows(BizException.class, () -> scheduleService.occupy(current.getId()));
         assertThrows(BizException.class, () -> scheduleService.occupy(ended.getId()));
+    }
+
+    @Test
+    void disabledScheduleCannotBeRestoredAsBookable() {
+        Long deptId = jdbc.queryForObject("""
+                SELECT id FROM department WHERE deleted=0 AND can_reg=1 AND status=1
+                ORDER BY sort_no LIMIT 1
+                """, Long.class);
+        assertNotNull(deptId);
+        String empNo = "AD" + Math.abs(System.nanoTime() % 1_000_000L);
+        jdbc.update("""
+                INSERT INTO employee (emp_no,name,gender,title,emp_type,dept_id,status,create_time,deleted)
+                VALUES (?,?,1,'主治医师',1,?,1,NOW(),0)
+                """, empNo, "停用号源测试医生", deptId);
+        Long doctorId = jdbc.queryForObject(
+                "SELECT id FROM employee WHERE emp_no=? ORDER BY id DESC LIMIT 1",
+                Long.class, empNo);
+        Schedule disabled = insert(doctorId, deptId, LocalDate.now().plusDays(1), "09:00-10:00");
+        jdbc.update("UPDATE schedule SET status=0 WHERE id=?", disabled.getId());
+
+        scheduleService.changeStatus(disabled.getId(), 1);
+
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT status FROM schedule WHERE id=?", Integer.class, disabled.getId()));
     }
 
     @Test

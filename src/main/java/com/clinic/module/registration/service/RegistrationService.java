@@ -213,7 +213,7 @@ public class RegistrationService {
     }
 
     /**
-     * 患者在本挂号仍在有效期内时，将已爽约的原挂号改到同科室未来号源。
+     * 患者在本挂号仍在有效期内时，将未签到的已缴挂号改到同科室未来号源。
      * 原号源与新号源均在事务内用状态条件和乐观锁处理，任一步失败都会整体回滚。
      */
     @Transactional
@@ -241,13 +241,10 @@ public class RegistrationService {
             throw new BizException(ErrorCode.BIZ_ERROR, "挂号已过期，请重新挂号");
         }
         if (!Integer.valueOf(VisitStatuses.WAITING).equals(original.getVisitStatus())) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "只有待就诊的爽约挂号可以改期");
+            throw new BizException(ErrorCode.BIZ_ERROR, "只有待就诊或爽约的已缴挂号可以改期");
         }
         if (original.getCheckinTime() != null) {
             throw new BizException(ErrorCode.BIZ_ERROR, "已签到挂号不能改期");
-        }
-        if (oldSchedule.getWorkDate() == null || !oldSchedule.getWorkDate().isBefore(now.toLocalDate())) {
-            throw new BizException(ErrorCode.BIZ_ERROR, "只有原号源日期已过的爽约挂号可以改期");
         }
         int reschedules = original.getRescheduleCount() == null ? 0 : original.getRescheduleCount();
         if (reschedules >= 2) {

@@ -72,9 +72,9 @@ export function isSlotExpired(dateKey, timeSlot, now = new Date()) {
   if (dateKey > todayKey) return false
   const match = String(timeSlot).match(/^\s*(\d{1,2}):(\d{2})\s*[-~]\s*(\d{1,2}):(\d{2})/)
   if (!match) return false
-  const endMinutes = Number(match[3]) * 60 + Number(match[4])
+  const startMinutes = Number(match[1]) * 60 + Number(match[2])
   const nowMinutes = now.getHours() * 60 + now.getMinutes()
-  return endMinutes <= nowMinutes
+  return startMinutes <= nowMinutes
 }
 
 export const ALL_DAY_SLOTS = Array.from({ length: 24 }, (_, hour) =>

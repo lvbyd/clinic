@@ -5,7 +5,6 @@ export const experienceApi = {
   addFamily: (data) => request.post('/patient/family', data),
   defaultFamily: (id) => request.put(`/patient/family/${id}/default`),
   removeFamily: (id) => request.delete(`/patient/family/${id}`),
-  card: (config = {}) => request.get('/patient/card', { pageError: true, ...config }),
   queue: (id) => request.get(`/patient/registrations/${id}/queue`, { silent: true }),
   checkin: (id) => request.post(`/patient/registrations/${id}/checkin`),
   notifications: (params, config = {}) =>

@@ -28,7 +28,7 @@ const submitting = ref(false)
 
 const summary = ref({ total: 0, waiting: 0, cancelled: 0 })
 const registrations = ref([])
-const loadingList = ref(false)
+const loadingList = ref(true)
 let doctorRequestSeq = 0
 let listRequestSeq = 0
 let summaryRequestSeq = 0
@@ -192,7 +192,7 @@ function choosePatient(row) {
 
 function chooseSlot(doctor, slot) {
   if (isSlotExpired(date.value, slot.timeSlot)) {
-    ElMessage.warning('该时段已经结束，请选择其他时段')
+    ElMessage.warning('该时段已经开始，请选择其他时段')
     return
   }
   picked.value = { doctor, slot }
@@ -263,7 +263,7 @@ async function submitPatient() {
 
 watch([deptId, date], () => {
   picked.value = null
-  loadDoctors()
+  if (canRegister.value) loadDoctors()
 })
 
 watch(date, () => {
@@ -272,15 +272,15 @@ watch(date, () => {
 })
 
 onMounted(async () => {
-  await loadDepartments()
-  await Promise.all([loadDoctors(), loadRegistrations(), loadSummary()])
+  if (canRegister.value) await loadDepartments()
+  await Promise.all([canRegister.value ? loadDoctors() : Promise.resolve(), loadRegistrations(), loadSummary()])
 })
 </script>
 
 <template>
   <div class="registration-page">
-    <div class="workbench">
-    <div class="col col-left">
+    <div class="workbench" :class="{ overview: !canRegister }">
+    <div v-if="canRegister" class="col col-left">
       <el-card shadow="never" class="panel" :class="{ 'is-current': currentStep === 1 }">
         <template #header>
           <div class="panel-header">
@@ -320,7 +320,7 @@ onMounted(async () => {
     </div>
 
     <div class="col col-center">
-      <el-card shadow="never" class="panel" :class="{ 'is-current': currentStep === 2 }">
+      <el-card v-if="canRegister" shadow="never" class="panel" :class="{ 'is-current': currentStep === 2 }">
         <template #header>
           <div class="panel-header">
             <span><b>2</b> 选择科室号源</span>
@@ -385,6 +385,10 @@ onMounted(async () => {
         </div>
       </el-card>
 
+      <div v-if="!canRegister" class="panel-header">
+        <h1>挂号总览</h1>
+        <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD" :clearable="false" />
+      </div>
       <el-card shadow="never" class="panel list-panel">
         <template #header>
           <div class="panel-header">
@@ -432,7 +436,7 @@ onMounted(async () => {
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right" align="right">
+          <el-table-column v-if="canRegister" label="操作" width="150" fixed="right" align="right">
             <template #default="{ row }">
               <el-button
                 v-if="canCheckin(row)"
@@ -460,7 +464,7 @@ onMounted(async () => {
       </el-card>
     </div>
 
-    <div class="col col-right">
+    <div v-if="canRegister" class="col col-right">
       <el-card shadow="never" class="panel confirm-panel" :class="{ ready: canSubmit, 'is-current': currentStep === 3 }">
         <template #header><span><b>3</b> 确认挂号</span></template>
 
@@ -554,6 +558,7 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.workbench.overview { grid-template-columns: minmax(0, 1fr); }
 .workbench {
   display: flex;
   gap: 12px;

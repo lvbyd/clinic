@@ -168,7 +168,6 @@ onMounted(load)
       <template #header><strong>我的健康服务</strong></template>
       <div class="feature-link-grid">
         <button @click="router.push('/patient/family')"><b>就诊人管理</b><span>本人及家人档案</span></button>
-        <button @click="router.push('/patient/card')"><b>电子就诊卡</b><span>出示专用二维码</span></button>
         <button @click="router.push('/patient/notifications')"><b>消息中心</b><span>查看就诊进度</span></button>
         <button @click="router.push('/patient/archive')"><b>健康档案</b><span>时间轴与健康趋势</span></button>
       </div>

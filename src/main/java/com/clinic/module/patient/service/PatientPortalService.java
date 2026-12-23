@@ -137,7 +137,8 @@ public class PatientPortalService {
         SysUser account = userMapper.selectById(user.getId());
         return new PatientProfileVO(patient.getId(), patient.getName(), patient.getGender(),
                 patient.getBirthday(), patient.getIdCard(), patient.getPhone(), patient.getAddress(),
-                patient.getAllergyHistory(), user.getUsername(), account == null ? null : account.getPhone());
+                patient.getAllergyHistory(), user.getUsername(), user.getUsername() != null && user.getUsername().matches("^1\\d{10}$")
+                        ? user.getUsername() : (account == null ? null : account.getPhone()));
     }
 
     @Transactional
@@ -221,34 +222,22 @@ public class PatientPortalService {
         long completed = registrationMapper.selectCount(Wrappers.<Registration>lambdaQuery()
                 .eq(Registration::getPatientId, patient.getId())
                 .eq(Registration::getVisitStatus, 4));
-        List<Prescription> pending = presMapper.selectList(Wrappers.<Prescription>lambdaQuery()
-                .eq(Prescription::getPatientId, patient.getId())
-                .eq(Prescription::getStatus, 1));
         long readyPickup = presMapper.selectCount(Wrappers.<Prescription>lambdaQuery()
                 .eq(Prescription::getPatientId, patient.getId())
                 .eq(Prescription::getStatus, 2));
+        long pendingCount = 0;
         BigDecimal amount = BigDecimal.ZERO;
-        if (!pending.isEmpty()) {
-            Map<Long, List<PrescriptionItem>> items = itemMapper.selectList(
-                            Wrappers.<PrescriptionItem>lambdaQuery()
-                                    .in(PrescriptionItem::getPresId,
-                                            pending.stream().map(Prescription::getId).toList()))
-                    .stream().collect(Collectors.groupingBy(PrescriptionItem::getPresId));
-            for (Prescription pres : pending) {
-                amount = amount.add(PrescriptionPricing.totalOrStored(
-                        items.get(pres.getId()), pres.getTotalAmount()));
-            }
-        }
-        List<ExamOrder> pendingExams = examOrderMapper.selectList(Wrappers.<ExamOrder>lambdaQuery()
-                .eq(ExamOrder::getPatientId, patient.getId()).eq(ExamOrder::getStatus, 1));
-        List<RegistrationChargeVO> pendingRegistrations =
-                chargeService.pendingRegistrationCharges(null, patient.getId());
-        amount = amount.add(pendingExams.stream().map(ExamOrder::getTotalAmount)
-                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
-        amount = amount.add(pendingRegistrations.stream().map(RegistrationChargeVO::totalAmount)
-                .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
+        long page = 1;
+        IPage<UnifiedPendingChargeVO> pendingPage;
+        do {
+            pendingPage = pendingChargeQueryService.pendingUnified(page++, 500, null, null, "desc", patient.getId());
+            pendingCount = pendingPage.getTotal();
+            amount = amount.add(pendingPage.getRecords().stream()
+                    .map(UnifiedPendingChargeVO::totalAmount)
+                    .filter(java.util.Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add));
+        } while (pendingPage.getCurrent() < pendingPage.getPages());
         return new PortalSummaryVO(waiting,
-                pending.size() + pendingExams.size() + pendingRegistrations.size(), amount, completed,
+                pendingCount, amount, completed,
                 readyPickup, nextRegistrationOf(patient));
     }
 
@@ -610,6 +599,9 @@ public class PatientPortalService {
                 reg.getCompletedTime(), validUntil, reschedules,
                 RegistrationLifecycleService.remainingDays(validUntil, today),
                 checkedIn, chargeService.isRegistrationFeePaid(reg.getId(), reg.getRegFee()),
-                expired, noShow, noShow && reschedules < 2, paymentDeadline, paymentPending);
+                expired, noShow, Integer.valueOf(VisitStatuses.WAITING).equals(status)
+                    && !checkedIn && validUntil != null && validUntil.isAfter(now)
+                    && chargeService.isRegistrationFeePaid(reg.getId(), reg.getRegFee())
+                    && reschedules < 2, paymentDeadline, paymentPending);
     }
 }

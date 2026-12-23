@@ -51,6 +51,7 @@ services:
       - ./sql/m33_role_permission_self_heal.sql:/docker-entrypoint-initdb.d/34_m33.sql:ro
       - ./sql/m34_fee_integrity_and_demo_expansion.sql:/docker-entrypoint-initdb.d/35_m34.sql:ro
       - ./sql/m35_prescription_exam_integrity.sql:/docker-entrypoint-initdb.d/36_m35.sql:ro
+      - ./sql/m36_patient_portal_consistency.sql:/docker-entrypoint-initdb.d/37_m36.sql:ro
     expose:
       - "3306"
     healthcheck:

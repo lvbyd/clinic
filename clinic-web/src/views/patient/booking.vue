@@ -95,7 +95,7 @@ function handleDateChange(value) {
 
 function choose(doctor, slot) {
   if (isSlotExpired(date.value, slot.timeSlot)) {
-    ElMessage.warning('该时段已经结束，请选择其他时段')
+    ElMessage.warning('该时段已经开始，请选择其他时段')
     return
   }
   picked.value = { doctor, slot }

@@ -15,6 +15,7 @@ public class PatientWebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(interceptor).addPathPatterns("/api/patient/**");
+        registry.addInterceptor(interceptor).addPathPatterns(
+                "/api/patient/**", "/api/exam/patient/**", "/api/record/archive/**");
     }
 }

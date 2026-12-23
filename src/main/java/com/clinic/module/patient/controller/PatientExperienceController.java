@@ -46,11 +46,6 @@ public class PatientExperienceController {
         return Result.ok();
     }
 
-    @GetMapping("/card")
-    public Result<Map<String, Object>> card(@AuthenticationPrincipal LoginUser user) {
-        return Result.ok(service.card(user));
-    }
-
     @PostMapping("/registrations/{id}/checkin")
     public Result<Map<String, Object>> checkin(@PathVariable Long id,
                                                 @AuthenticationPrincipal LoginUser user) {

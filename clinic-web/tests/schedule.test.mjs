@@ -43,9 +43,14 @@ test('ended and current slots are distinguished for today', () => {
   const now = new Date(2026, 11, 21, 21, 30)
   const today = '2026-12-21'
   assert.equal(isSlotExpired(today, '20:00-21:00', now), true)
-  assert.equal(isSlotExpired(today, '21:00-22:00', now), false)
+  assert.equal(isSlotExpired(today, '21:00-22:00', now), true)
   assert.equal(isSlotExpired(today, '23:00-24:00', now), false)
   assert.equal(isSlotCurrent(today, '21:00-22:00', now), true)
   assert.equal(isSlotCurrent(today, '22:00-23:00', now), false)
   assert.equal(isSlotExpired('2026-12-22', '08:00-09:00', now), false)
+})
+
+test('registration closes at the slot start minute', () => {
+  assert.equal(isSlotExpired('2026-12-21', '09:00-10:00', new Date(2026, 11, 21, 8, 59)), false)
+  assert.equal(isSlotExpired('2026-12-21', '09:00-10:00', new Date(2026, 11, 21, 9, 0)), true)
 })

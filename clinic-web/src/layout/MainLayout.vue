@@ -83,7 +83,6 @@ const patientHealthNavigation = [
 const patientAllNavigation = [
   ...patientNavigation,
   ...patientHealthNavigation,
-  { label: '电子就诊卡', path: '/patient/card' },
   { label: '就诊人管理', path: '/patient/family' },
   { label: '消息中心', path: '/patient/notifications' },
   patientProfileNavigation
