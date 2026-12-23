@@ -63,8 +63,8 @@ const resetForm = reactive({
 const resetRules = {
   realName: [{ required: true, message: '请输入建档姓名', trigger: 'blur' }],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入登录手机号', trigger: 'blur' },
+    { pattern: /^1\d{10}$/, message: '登录手机号格式不正确', trigger: 'blur' }
   ],
   idCard: [
     { required: true, message: '请输入身份证号', trigger: 'blur' },
@@ -163,7 +163,7 @@ async function submitReset() {
           v-model="form.username"
           size="large"
           autocomplete="username"
-          placeholder="请输入编号账号、医生姓名或手机号"
+          placeholder="请输入编号账号、医生姓名或登录手机号"
         />
       </el-form-item>
       <el-form-item label="密码" prop="password">
@@ -226,7 +226,7 @@ async function submitReset() {
     <el-alert
       type="info"
       :closable="false"
-      title="通过原门诊档案的姓名、手机号和身份证核验身份；核验通过后直接设置新密码。"
+      title="通过原门诊档案的姓名、就诊人联系电话和身份证核验身份；核验通过后直接设置新密码。"
       style="margin-bottom: 14px"
     />
     <el-form
@@ -238,7 +238,7 @@ async function submitReset() {
       <el-form-item label="建档姓名" prop="realName">
         <el-input v-model="resetForm.realName" maxlength="64" />
       </el-form-item>
-      <el-form-item label="手机号" prop="phone">
+      <el-form-item label="就诊人联系电话" prop="phone">
         <el-input v-model="resetForm.phone" maxlength="11" />
       </el-form-item>
       <el-form-item label="身份证号" prop="idCard">

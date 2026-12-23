@@ -75,6 +75,32 @@ class RolePermissionSelfHealIntegrationTest {
     }
 
     @Test
+    void auditHistoryProtectsRolesPreviouslySavedWithAnEmptyPermissionSet() {
+        Long roleId = jdbc.queryForObject(
+                "SELECT id FROM sys_role WHERE role_code='admin'", Long.class);
+        jdbc.update("UPDATE sys_role SET customized=0 WHERE id=?", roleId);
+        jdbc.update("DELETE FROM sys_role_permission WHERE role_id=?", roleId);
+        jdbc.update("""
+                INSERT INTO operation_audit_log
+                (module_code,action_code,biz_type,biz_id,operator_name,summary,create_time,deleted)
+                VALUES ('SYSTEM','ROLE_PERMISSION_UPDATE','SYS_ROLE',?,'测试','权限：',NOW(),0)
+                """, roleId);
+
+        applyM33();
+
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT customized FROM sys_role WHERE id=?", Integer.class, roleId));
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM sys_role_permission WHERE role_id=? AND deleted=0",
+                Integer.class, roleId));
+        assertEquals(0, jdbc.queryForObject("""
+                SELECT COUNT(*) FROM sys_permission
+                WHERE perm_code='menu:dashboard' AND perm_name='menu:dashboard'
+                   OR perm_code='menu:dashboard' AND (path IS NULL OR status<>1)
+                """, Integer.class));
+    }
+
+    @Test
     void restoresMissingRoleAndPermissionSeedRows() {
         Long roleId = jdbc.queryForObject(
                 "SELECT id FROM sys_role WHERE role_code='patient'", Long.class);

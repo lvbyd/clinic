@@ -26,7 +26,7 @@ const form = reactive({
 const rules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   idCard: [{ max: 18, message: '身份证号为 18 位', trigger: 'blur' }],
-  phone: [{ pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }]
+  phone: [{ pattern: /^1\d{10}$/, message: '就诊人联系电话格式不正确', trigger: 'blur' }]
 }
 
 function fetchData(params) {
@@ -88,7 +88,7 @@ async function remove(row) {
     title="患者档案"
     :fetch="fetchData"
     :show-status="false"
-    keyword-placeholder="姓名 / 手机号 / 身份证"
+    keyword-placeholder="姓名 / 就诊人联系电话 / 身份证"
   >
     <template #toolbar>
       <el-button v-permission="'patient:manage'" type="primary" @click="openCreate">新增患者</el-button>
@@ -102,7 +102,7 @@ async function remove(row) {
         </el-table-column>
         <el-table-column prop="birthday" label="出生日期" width="130" />
         <el-table-column prop="idCard" label="身份证号" width="190" />
-        <el-table-column prop="phone" label="手机号" width="130" />
+        <el-table-column prop="phone" label="就诊人联系电话" width="150" />
         <el-table-column prop="address" label="住址" min-width="180" show-overflow-tooltip />
         <el-table-column label="过敏史" min-width="150">
           <template #default="{ row }">
@@ -138,7 +138,7 @@ async function remove(row) {
       <el-form-item label="身份证号" prop="idCard">
         <el-input v-model="form.idCard" maxlength="18" />
       </el-form-item>
-      <el-form-item label="手机号" prop="phone">
+      <el-form-item label="就诊人联系电话" prop="phone">
         <el-input v-model="form.phone" maxlength="11" />
       </el-form-item>
       <el-form-item label="住址">

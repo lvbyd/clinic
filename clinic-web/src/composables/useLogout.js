@@ -19,6 +19,7 @@ export function useLogout() {
     patientStore.reset()
     patientNotificationStore.reset()
     staffBadges.reset()
+    ElMessage.closeAll()
     ElMessage.success(LOGOUT_SUCCESS_MESSAGE)
     router.replace('/')
   }

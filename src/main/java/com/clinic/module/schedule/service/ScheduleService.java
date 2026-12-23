@@ -211,6 +211,8 @@ public class ScheduleService {
         Schedule entity = require(id);
         if (status == 3) {
             entity.setStatus(3);
+        } else if (entity.getStatus() == 0) {
+            entity.setStatus(0);
         } else {
             entity.setStatus(entity.getRemainNum() > 0 ? 1 : 2);
         }

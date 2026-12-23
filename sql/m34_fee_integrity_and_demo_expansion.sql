@@ -4,10 +4,10 @@ SET NAMES utf8mb4;
 -- m34：挂号费口径收敛 + 演示运营数据扩充。必须晚于 m33，可重复执行。
 -- 1. 可预约号源统一按医生职称取费：主任 20、副主任 15、主治 10、住院 8。
 -- 2. 仅同步“尚未缴费”的挂号与待缴收费单，不修改已经支付或退款的历史账务事实。
--- 3. 幂等补充 50 名演示患者档案、基准日前连续 30 个自然日共 60 条已完成就诊/挂号/缴费记录和药品消耗流水。
--- 4. 演示日期统一种子基准日固定为 2025-01-01，不随 CURDATE 漂移；非整点演示号源不可预约。
+-- 3. 幂等补充 50 名演示患者档案、以昨日为滚动锚点的近 30 天 60 条就诊/缴费记录和药品消耗流水。
+-- 4. 演示记录使用固定批次业务号判重，每次重跑将既有批次滚动到当前近 30 天；非整点号源不可预约。
 
-SET @m34_anchor_date = DATE('2025-01-01');
+SET @m34_anchor_date = DATE_SUB(CURDATE(),INTERVAL 1 DAY);
 
 -- 清理旧版本跨日重跑遗留的无挂号孤儿演示号源。
 DELETE sc
@@ -255,6 +255,20 @@ WHERE NOT EXISTS (
     WHERE existing.reg_no=CONCAT('M34-DEMO-',LPAD(s.seq,4,'0'))
 );
 
+-- 固定演示批次按日期锚点滚动复用原业务号，避免跨日重跑累积新记录。
+UPDATE registration r
+JOIN m34_reg_seed s ON r.reg_no=CONCAT('M34-DEMO-',LPAD(s.seq,4,'0'))
+JOIN schedule sc ON sc.doctor_id=s.doctor_id AND sc.work_date=s.work_date
+                AND sc.time_slot=s.time_slot AND sc.deleted=0
+SET r.patient_id=s.patient_id,r.doctor_id=s.doctor_id,r.dept_id=s.dept_id,
+    r.schedule_id=sc.id,r.reg_fee=sc.reg_fee,
+    r.reg_time=LEAST(s.reg_time,NOW()),
+    r.checkin_time=LEAST(s.checkin_time,NOW()),
+    r.completed_time=LEAST(s.completed_time,NOW()),
+    r.valid_until=TIMESTAMP(DATE_ADD(s.work_date,INTERVAL 6 DAY),'23:59:59'),
+    r.update_time=NOW()
+WHERE r.deleted=0;
+
 INSERT INTO medical_record
 (reg_id,patient_id,doctor_id,chief_complaint,present_illness,past_history,
  allergy_snapshot,physical_exam,temperature,systolic_bp,diastolic_bp,pulse,
@@ -281,11 +295,23 @@ WHERE r.reg_no LIKE 'M34-DEMO-%' AND r.deleted=0
       SELECT 1 FROM medical_record existing WHERE existing.reg_id=r.id
   );
 
+UPDATE medical_record mr
+JOIN registration r ON r.id=mr.reg_id
+SET mr.signed_time=LEAST(r.completed_time,NOW()),
+    mr.create_time=r.reg_time,mr.update_time=NOW()
+WHERE r.create_by='m34-demo' AND r.deleted=0 AND mr.deleted=0;
+
 -- 旧版本曾在当天写入 07:30/17:30 等非整点演示号源；迁移后统一禁止预约。
 UPDATE schedule
 SET remain_num=0,status=0,update_time=NOW()
 WHERE create_by='m34-demo'
   AND (remain_num<>0 OR status<>0);
+
+UPDATE schedule sc
+JOIN registration r ON r.schedule_id=sc.id AND r.deleted=0
+SET sc.remain_num=0,sc.status=0,sc.update_time=NOW()
+WHERE r.create_by='m34-demo' AND sc.time_slot IN ('07:30-08:30','17:30-18:30')
+  AND (sc.remain_num<>0 OR sc.status<>0);
 
 -- 修复旧版本可能已写入的未来完成时间，已发生业务事实不倒拨到未来。
 UPDATE medical_record mr
@@ -307,6 +333,14 @@ SET reg_time=LEAST(reg_time,NOW()),
     update_time=NOW()
 WHERE create_by='m34-demo'
   AND (reg_time>NOW() OR checkin_time>NOW() OR completed_time>NOW());
+
+UPDATE registration r
+JOIN m34_reg_seed s ON r.reg_no=CONCAT('M34-DEMO-',LPAD(s.seq,4,'0'))
+SET r.reg_time=LEAST(s.reg_time,NOW()),
+    r.checkin_time=LEAST(s.checkin_time,NOW()),
+    r.completed_time=LEAST(s.completed_time,NOW()),
+    r.update_time=NOW()
+WHERE r.deleted=0;
 
 INSERT INTO charge
 (charge_no,patient_id,reg_id,amount,reg_fee,pres_amount,pay_type,channel,pay_status,
@@ -334,6 +368,18 @@ WHERE c.charge_no LIKE 'M34C%' AND c.deleted=0
       WHERE existing.txn_no=CONCAT('M34T',RIGHT(c.charge_no,4))
   );
 
+UPDATE charge c
+JOIN registration r ON r.id=c.reg_id
+SET c.pay_time=LEAST(DATE_SUB(r.checkin_time,INTERVAL 20 MINUTE),NOW()),
+    c.create_time=r.reg_time,c.update_time=NOW()
+WHERE r.create_by='m34-demo' AND c.create_by='m34-demo' AND c.deleted=0;
+
+UPDATE payment_transaction t
+JOIN charge c ON c.id=t.charge_id
+JOIN registration r ON r.id=c.reg_id
+SET t.paid_time=c.pay_time,t.create_time=c.pay_time,t.update_time=NOW()
+WHERE r.create_by='m34-demo' AND t.create_by='m34-demo' AND t.deleted=0;
+
 -- 药品净消耗榜也使用固定演示流水；仅写历史日志，不再次扣减当前库存。
 INSERT INTO stock_log
 (medicine_id,batch_id,type,quantity,biz_no,operator_id,remark,create_time,deleted)
@@ -357,6 +403,15 @@ WHERE NOT EXISTS (
     WHERE existing.biz_no=CONCAT('M34-ST-',LPAD(d.day_offset,2,'0'),'-',slots.slot_no)
       AND existing.deleted=0
 );
+
+UPDATE stock_log sl
+JOIN m34_days d ON sl.biz_no=CONCAT('M34-ST-',LPAD(d.day_offset,2,'0'),'-1')
+SET sl.create_time=DATE_ADD(d.work_date,INTERVAL 10 HOUR)
+WHERE sl.deleted=0;
+UPDATE stock_log sl
+JOIN m34_days d ON sl.biz_no=CONCAT('M34-ST-',LPAD(d.day_offset,2,'0'),'-2')
+SET sl.create_time=DATE_ADD(d.work_date,INTERVAL 15 HOUR)
+WHERE sl.deleted=0;
 
 SELECT 'M34_FEE_AND_DEMO_EXPANSION' AS stage,
        (SELECT COUNT(*) FROM patient WHERE deleted=0) AS patient_count,

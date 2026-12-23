@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { isVoluntaryLogout } from '../../utils/authSession'
 import { patientApi } from '../../api/patient'
 import PatientPageIntro from '../../components/PatientPageIntro.vue'
 import { examApi } from '../../api/exam'
@@ -261,8 +262,10 @@ async function payAll() {
         failures.push(`${item.displayName}：${error?.message || '缴费失败'}`)
       }
     }
-    if (failures.length) ElMessage.error(`部分项目缴费失败：${failures.join('；')}`)
-    else ElMessage.success('全部待缴费项目已缴清')
+    if (!isVoluntaryLogout()) {
+      if (failures.length) ElMessage.error(`部分项目缴费失败：${failures.join('；')}`)
+      else ElMessage.success('全部待缴费项目已缴清')
+    }
     await refreshAfterPayment()
   } finally { paying.value = false }
 }

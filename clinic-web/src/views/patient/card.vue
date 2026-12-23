@@ -37,7 +37,7 @@ onMounted(load)
 
 <template>
   <section class="patient-feature card-page" v-loading="loading">
-    <header><h1>电子就诊卡</h1><p>到院时出示二维码即可核对身份。二维码仅含卡号与校验位，不含身份证号或手机号。</p></header>
+    <header><h1>电子就诊卡</h1><p>到院时出示二维码即可核对身份。二维码仅含卡号与校验位，不含身份证号或联系方式。</p></header>
     <div v-if="card" class="card-layout">
       <article class="health-card">
         <div class="card-head"><span class="emblem">＋</span><div><strong>社区卫生服务中心</strong><small>电子就诊卡</small></div><span>COMMUNITY CARE</span></div>

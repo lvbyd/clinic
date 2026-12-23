@@ -142,7 +142,7 @@ docker compose ps
 - `m31_account_unique_keys.sql`：清理历史重复手机号与重复职工绑定后，为 `sys_user.phone`、`employee.user_id` 增加唯一索引，作为并发建号的数据库兜底。
 - 以上四个脚本均可重复执行；幂等验证覆盖 `m29`、`m30_admin_user_provisioning`、`m30_schedule_allday`、`m31_account_unique_keys` 连续重复执行后全表无变化。
 
-#### 5.3 全流程修复、权限自愈、药品/演示数据扩充与计价统一（m32 → m33 → m34 → m35）
+#### 5.7 当前版本升级：权限自愈、药品与演示数据、计价和检验单位（m32 → m33 → m34 → m35）
 
 新后端会读取 `medicine.manufacturer`、`medicine.prescription_type`、`sys_role.customized` 和 `exam_item.result_unit`。已部署服务器升级时必须先停止 `backend`/`web`，按 `m32 → m33 → m34 → m35` 顺序执行，再重建并启动容器；漏跑会因缺列报错。
 
@@ -163,8 +163,9 @@ docker compose ps
 
 - `m32_medicine_seed_expansion.sql` 必须在 m31 后执行：增加厂家、处方药/非处方药字段，以药品编码判重新增 M035–M120 共 86 种；全新基础库从 4 种扩到 90 种，已有 34 种的库扩到 120 种。不更新既有药品价格和库存。
 - `m33_role_permission_self_heal.sql` 必须在 m32 后执行：这是“一键修复迁移”。它为 `sys_role` 增加角色级 `customized` 标记并回填历史关联标记，随后补齐缺失角色/权限定义和默认关联；保存过空权限集的人工角色仍保持 `customized=1`，迁移不会覆盖。脚本不删除额外授权，重复执行有效关联数不变。
-- `m34_fee_integrity_and_demo_expansion.sql` 必须在 m33 后执行：未来号源统一按职称生成挂号费（主任 20、副主任 15、主治 10、住院 8），仅同步未缴挂号及待缴收费单。演示数据日期固定锚定 `2025-01-01` 并覆盖此前连续 30 个自然日，不再随 `CURDATE` 漂移；07:30/17:30 非整点演示号源不可预约，并清理跨日重跑遗留的孤儿号源、纠正旧数据的未来完成时间。
+- `m34_fee_integrity_and_demo_expansion.sql` 必须在 m33 后执行：未来号源统一按职称生成挂号费（主任 20、副主任 15、主治 10、住院 8），仅同步未缴挂号及待缴收费单。固定演示业务号作为批次标记，日期按昨日为锚点滚动覆盖近 30 天，跨日重跑复用原记录；07:30/17:30 非整点演示号源不可预约，并清理孤儿号源、纠正未来完成时间。
 - `m35_prescription_exam_integrity.sql` 必须在 m34 后执行：打通 `exam_item.result_unit` 并回填已知检验结果单位；仅纠正未缴处方及未支付收费单，处方金额统一为明细单价快照×数量，已支付/已退款历史不变。`m32` 至 `m35` 均可重复执行。
+- 跨版本升级必须重跑本节列出的原地修订迁移。即使服务器已经执行过旧版 `m33` 或 `m34`，也要按 `m32 → m33 → m34 → m35` 顺序再次执行，才能回填审计日志中的空权限角色并将演示批次滚动到当前近 30 天。升级前先停止 backend/web，执行完全部脚本后再重建启动。
 
 仓库根 `.dockerignore` 不再排除 `clinic-web`；后端 `Dockerfile` 只精确 `COPY pom.xml` 和 `src`，因此不会把前端源码带入后端构建阶段。前端使用自己的 `clinic-web/.dockerignore`。
 

@@ -41,3 +41,13 @@ test('voluntary logout and passive expiry use distinct user messages', () => {
   assert.equal(LOGIN_EXPIRED_MESSAGE, '登录已失效，请重新登录')
   assert.notEqual(LOGOUT_SUCCESS_MESSAGE, LOGIN_EXPIRED_MESSAGE)
 })
+
+test('login failures remain visible during the logout suppression window', () => {
+  resetAuthSessionState()
+  beginVoluntaryLogout()
+
+  assert.equal(shouldSuppressBusinessMessage({ url: '/auth/login', authEpoch: getSessionEpoch() }), false)
+  assert.equal(shouldSuppressBusinessMessage({ url: '/patient/summary', authEpoch: getSessionEpoch() }), true)
+
+  resetAuthSessionState()
+})

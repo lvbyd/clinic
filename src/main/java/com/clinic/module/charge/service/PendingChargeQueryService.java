@@ -221,7 +221,7 @@ public class PendingChargeQueryService {
             Registration reg = registrations.get(pres.getRegId());
             Patient patient = patients.get(pres.getPatientId());
             List<PrescriptionItem> lines = prescriptionItems.getOrDefault(pres.getId(), List.of());
-            BigDecimal presAmount = PrescriptionPricing.totalOrStored(lines, pres.getTotalAmount());
+            BigDecimal presAmount = PrescriptionPricing.total(lines);
             String diagnosis = StringUtils.hasText(pres.getDiagnosis()) ? pres.getDiagnosis() : "处方";
             result.add(new UnifiedPendingChargeVO(
                     "prescription", null, pres.getId(), null,

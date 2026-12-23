@@ -273,7 +273,7 @@ async function remove(row) {
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button v-permission="'schedule:edit'" text type="primary" @click="openEdit(row)">编辑</el-button>
-            <el-button v-permission="'schedule:edit'" plain :type="row.status === 3 ? 'success' : 'warning'" @click="changeStatus(row)">
+            <el-button v-permission="'schedule:edit'" plain :disabled="row.status === 0" :type="row.status === 3 ? 'success' : 'warning'" @click="changeStatus(row)">
               {{ row.status === 3 ? '恢复' : '停诊' }}
             </el-button>
             <el-button v-permission="'schedule:delete'" type="danger" plain @click="remove(row)">删除</el-button>

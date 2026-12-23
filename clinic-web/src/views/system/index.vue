@@ -111,8 +111,8 @@ const createRules = {
     }
   ],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入登录手机号', trigger: 'blur' },
+    { pattern: /^1[3-9]\d{9}$/, message: '登录手机号格式不正确', trigger: 'blur' }
   ],
   password: [
     { required: true, message: '请输入初始密码', trigger: 'blur' },
@@ -362,7 +362,7 @@ onMounted(loadRoles)
         ref="tableRef"
         title="系统用户列表"
         :fetch="fetchUsers"
-        keyword-placeholder="登录账号 / 姓名 / 手机号"
+        keyword-placeholder="登录账号 / 姓名 / 登录手机号"
       >
         <template #toolbar>
           <el-button v-permission="'system:user:add'" type="success" @click="openCreateDialog">新建账号</el-button>
@@ -387,7 +387,7 @@ onMounted(loadRoles)
             <el-table-column prop="id" label="ID" width="70" />
             <el-table-column prop="username" label="登录账号" width="150" />
             <el-table-column prop="realName" label="姓名" width="120" />
-            <el-table-column prop="phone" label="手机号" width="130" />
+        <el-table-column prop="phone" label="登录手机号" width="130" />
             <el-table-column label="角色" width="110">
               <template #default="{ row }">
                 <el-tag size="small" :type="ROLE_TAG_TYPE[row.roleCode] || 'info'">
@@ -638,8 +638,8 @@ onMounted(loadRoles)
           placeholder="绑定职工时自动取职工姓名"
         />
       </el-form-item>
-      <el-form-item label="手机号" prop="phone">
-        <el-input v-model="createForm.phone" maxlength="11" placeholder="11 位手机号，不可与已有账号重复" />
+      <el-form-item label="登录手机号" prop="phone">
+        <el-input v-model="createForm.phone" maxlength="11" placeholder="11 位登录手机号，不可与已有账号重复" />
       </el-form-item>
       <el-form-item label="初始密码" prop="password">
         <el-input v-model="createForm.password" type="password" show-password placeholder="默认 123456，可修改" />

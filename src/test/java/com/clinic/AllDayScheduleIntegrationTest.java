@@ -54,6 +54,22 @@ class AllDayScheduleIntegrationTest {
     }
 
     @Test
+    void disabledScheduleCannotBeRestoredByAdministrators() {
+        Long deptId = jdbc.queryForObject(
+                "SELECT id FROM department WHERE deleted=0 AND can_reg=1 LIMIT 1", Long.class);
+        Long doctorId = jdbc.queryForObject(
+                "SELECT id FROM employee WHERE emp_type=1 AND deleted=0 LIMIT 1", Long.class);
+        Schedule disabled = insert(doctorId, deptId, LocalDate.now().plusDays(1), "07:30-08:30");
+        disabled.setStatus(0);
+        scheduleMapper.updateById(disabled);
+
+        scheduleService.changeStatus(disabled.getId(), 1);
+
+        assertEquals(0, jdbc.queryForObject(
+                "SELECT status FROM schedule WHERE id=?", Integer.class, disabled.getId()));
+    }
+
+    @Test
     void renewalFillsTwentyFourSlotsPerFutureDayWithoutDuplicates() {
         scheduleService.renewFutureSchedules();
         scheduleService.renewFutureSchedules();

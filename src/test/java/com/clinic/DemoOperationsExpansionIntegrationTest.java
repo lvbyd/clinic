@@ -62,6 +62,11 @@ class DemoOperationsExpansionIntegrationTest {
                 SELECT COUNT(DISTINCT DATE(reg_time)) FROM registration
                 WHERE reg_no LIKE 'M34-DEMO-%' AND deleted=0
                 """) >= 30);
+        assertEquals(0, count("""
+                SELECT COUNT(*) FROM registration
+                WHERE reg_no LIKE 'M34-DEMO-%' AND deleted=0
+                  AND DATE(reg_time)>DATE_SUB(CURDATE(),INTERVAL 1 DAY)
+                """));
         assertTrue(count("""
                 SELECT COUNT(DISTINCT DATE(pay_time)) FROM charge
                 WHERE charge_no LIKE 'M34C%' AND pay_status=2 AND deleted=0

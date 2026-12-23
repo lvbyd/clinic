@@ -80,7 +80,7 @@ const patientForm = reactive({
 })
 const patientRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
-  phone: [{ pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }]
+  phone: [{ pattern: /^1\d{10}$/, message: '就诊人联系电话格式不正确', trigger: 'blur' }]
 }
 
 const selectedDept = computed(() => departments.value.find((d) => d.id === deptId.value))
@@ -175,7 +175,7 @@ function handleDateChange(value) {
 
 async function searchPatients() {
   if (!keyword.value.trim()) {
-    ElMessage.warning('请输入姓名、手机号或身份证号')
+    ElMessage.warning('请输入姓名、就诊人联系电话或身份证号')
     return
   }
   searching.value = true
@@ -290,7 +290,7 @@ onMounted(async () => {
         </template>
         <el-input
           v-model="keyword"
-          placeholder="姓名 / 手机号 / 身份证号"
+          placeholder="姓名 / 就诊人联系电话 / 身份证号"
           clearable
           @keyup.enter="searchPatients"
         >
@@ -311,7 +311,7 @@ onMounted(async () => {
               <strong>{{ p.name }}</strong>
               <span class="muted">{{ p.gender === 1 ? '男' : '女' }}</span>
             </div>
-            <div class="line muted">{{ p.phone || '无手机号' }} · {{ p.idCard || '无身份证' }}</div>
+            <div class="line muted">就诊人联系电话 {{ p.phone || '未填写' }} · {{ p.idCard || '无身份证' }}</div>
             <div v-if="p.allergyHistory" class="allergy">过敏：{{ p.allergyHistory }}</div>
           </div>
         </div>
@@ -536,7 +536,7 @@ onMounted(async () => {
       <el-form-item label="身份证号">
         <el-input v-model="patientForm.idCard" maxlength="18" />
       </el-form-item>
-      <el-form-item label="手机号" prop="phone">
+      <el-form-item label="就诊人联系电话" prop="phone">
         <el-input v-model="patientForm.phone" maxlength="11" />
       </el-form-item>
       <el-form-item label="住址">

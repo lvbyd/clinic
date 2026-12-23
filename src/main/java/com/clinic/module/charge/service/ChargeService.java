@@ -15,7 +15,10 @@ import com.clinic.module.charge.entity.RefundRequest;
 import com.clinic.module.charge.mapper.ChargeMapper;
 import com.clinic.module.charge.mapper.RefundRequestMapper;
 import com.clinic.module.clinic.entity.Prescription;
+import com.clinic.module.clinic.entity.PrescriptionItem;
 import com.clinic.module.clinic.mapper.PrescriptionMapper;
+import com.clinic.module.clinic.mapper.PrescriptionItemMapper;
+import com.clinic.module.clinic.service.PrescriptionPricing;
 import com.clinic.module.basic.entity.Patient;
 import com.clinic.module.basic.mapper.PatientMapper;
 import com.clinic.module.registration.entity.Registration;
@@ -58,6 +61,7 @@ public class ChargeService {
 
     private final ChargeMapper chargeMapper;
     private final PrescriptionMapper presMapper;
+    private final PrescriptionItemMapper prescriptionItemMapper;
     private final PatientMapper patientMapper;
     private final RegistrationMapper registrationMapper;
     private final SysUserMapper userMapper;
@@ -72,6 +76,7 @@ public class ChargeService {
     private final ScheduleMapper scheduleMapper;
 
     public ChargeService(ChargeMapper chargeMapper, PrescriptionMapper presMapper,
+                         PrescriptionItemMapper prescriptionItemMapper,
                          PatientMapper patientMapper, RegistrationMapper registrationMapper,
                          SysUserMapper userMapper, RefundRequestMapper refundRequestMapper,
                          PharmacyService pharmacyService,
@@ -83,6 +88,7 @@ public class ChargeService {
                                  ScheduleMapper scheduleMapper) {
         this.chargeMapper = chargeMapper;
         this.presMapper = presMapper;
+        this.prescriptionItemMapper = prescriptionItemMapper;
         this.patientMapper = patientMapper;
         this.registrationMapper = registrationMapper;
         this.userMapper = userMapper;
@@ -376,7 +382,7 @@ public class ChargeService {
         }
 
         BigDecimal regFee = BigDecimal.ZERO;
-        BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
+        BigDecimal presAmount = prescriptionTotal(pres);
 
         Charge charge = new Charge();
         charge.setChargeNo(nextChargeNo());
@@ -590,10 +596,16 @@ public class ChargeService {
     private BigDecimal pendingAmount(List<Prescription> pending) {
         BigDecimal amount = BigDecimal.ZERO;
         for (Prescription prescription : pending) {
-            amount = amount.add(prescription.getTotalAmount() == null
-                    ? BigDecimal.ZERO : prescription.getTotalAmount());
+            amount = amount.add(prescriptionTotal(prescription));
         }
         return amount;
+    }
+
+    private BigDecimal prescriptionTotal(Prescription prescription) {
+        List<PrescriptionItem> items = prescriptionItemMapper.selectList(
+                Wrappers.<PrescriptionItem>lambdaQuery()
+                        .eq(PrescriptionItem::getPresId, prescription.getId()));
+        return PrescriptionPricing.total(items);
     }
 
     private String nextChargeNo() {
@@ -613,7 +625,7 @@ public class ChargeService {
 
     private PendingChargeVO toPendingVO(Prescription pres, Patient patient, Registration reg) {
         BigDecimal regFee = BigDecimal.ZERO;
-        BigDecimal presAmount = pres.getTotalAmount() == null ? BigDecimal.ZERO : pres.getTotalAmount();
+        BigDecimal presAmount = prescriptionTotal(pres);
         return new PendingChargeVO(pres.getId(), pres.getPresNo(),
                 pres.getRegId(), reg == null ? null : reg.getRegNo(),
                 pres.getPatientId(), patient == null ? null : patient.getName(),

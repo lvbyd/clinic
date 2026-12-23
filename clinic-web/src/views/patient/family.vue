@@ -20,8 +20,8 @@ const rules = {
     { pattern: /^\d{17}[\dXx]$/, message: '请输入 18 位身份证号', trigger: 'blur' }
   ],
   phone: [
-    { required: true, message: '请填写手机号', trigger: 'blur' },
-    { pattern: /^1\d{10}$/, message: '请输入 11 位手机号', trigger: 'blur' }
+    { required: true, message: '请填写就诊人联系电话', trigger: 'blur' },
+    { pattern: /^1\d{10}$/, message: '请输入 11 位就诊人联系电话', trigger: 'blur' }
   ]
 }
 const full = computed(() => patientStore.family.length >= 5)

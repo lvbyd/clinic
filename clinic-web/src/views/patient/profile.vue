@@ -26,7 +26,7 @@ const form = reactive({
 })
 
 const rules = {
-  phone: [{ pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }]
+  phone: [{ pattern: /^1\d{10}$/, message: '就诊人联系电话格式不正确', trigger: 'blur' }]
 }
 
 const passwordForm = reactive({
@@ -66,8 +66,8 @@ const bindForm = reactive({
 const bindRules = {
   realName: [{ required: true, message: '请输入门诊档案姓名', trigger: 'blur' }],
   phone: [
-    { required: true, message: '请输入门诊档案手机号', trigger: 'blur' },
-    { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入就诊人联系电话', trigger: 'blur' },
+    { pattern: /^1\d{10}$/, message: '就诊人联系电话格式不正确', trigger: 'blur' }
   ],
   idCard: [
     { required: true, message: '请输入身份证号', trigger: 'blur' },

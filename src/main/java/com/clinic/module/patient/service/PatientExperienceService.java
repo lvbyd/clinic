@@ -950,8 +950,8 @@ public class PatientExperienceService {
         Long orderId = jdbc.queryForObject("SELECT id FROM exam_order WHERE order_no=? FOR UPDATE", Long.class, orderNo);
         for (Map<String, Object> item : items) {
             jdbc.update("""
-                    INSERT INTO exam_order_item(order_id,item_id,item_name,price,unit,reference_range,status,create_time,deleted)
-                    SELECT ?,i.id,i.item_name,i.price,i.unit,i.reference_range,1,NOW(),0
+                    INSERT INTO exam_order_item(order_id,item_id,item_name,price,unit,reference_range,result_unit,status,create_time,deleted)
+                    SELECT ?,i.id,i.item_name,i.price,i.unit,i.reference_range,i.result_unit,1,NOW(),0
                     FROM exam_item i WHERE i.id=?
                     """, orderId, item.get("id"));
         }

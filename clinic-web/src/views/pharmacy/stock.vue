@@ -289,7 +289,7 @@ onMounted(loadSummary)
     <el-dialog v-model="traceVisible" :title="`批次追溯 · ${traceBatch}`" width="720px">
       <el-table v-loading="traceLoading" :data="traceRows">
         <el-table-column prop="presNo" label="处方号"/><el-table-column prop="patientName" label="患者"/>
-        <el-table-column prop="patientPhone" label="手机号"/><el-table-column prop="quantity" label="发药数量"/>
+        <el-table-column prop="patientPhone" label="就诊人联系电话"/><el-table-column prop="quantity" label="发药数量"/>
         <el-table-column prop="returnedQuantity" label="退回数量"/><el-table-column prop="dispensedTime" label="发药时间"/>
       </el-table>
     </el-dialog>

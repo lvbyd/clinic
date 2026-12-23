@@ -5,6 +5,7 @@ import {
   isUnauthorized,
   sanitizeUserMessage
 } from '../utils/apiError'
+import { aiChatPath, resolvePatientId } from '../utils/aiContext.js'
 
 export const aiApi = {
   health: () => request.get('/ai/health', { silent: true }),
@@ -37,15 +38,14 @@ function decodeEvent(frame) {
 export async function streamAiChat({
   message,
   conversationId = null,
+  patientId = resolvePatientId(),
   signal,
   onEvent
 }) {
   const token = localStorage.getItem('clinic_token')
-  const selectedPatientId = Number(localStorage.getItem('clinic_selected_patient'))
-  const query = selectedPatientId ? `?patientId=${selectedPatientId}` : ''
   let response
   try {
-    response = await fetch(`/api/ai/chat${query}`, {
+    response = await fetch(aiChatPath(patientId), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

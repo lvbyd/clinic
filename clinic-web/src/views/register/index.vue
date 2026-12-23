@@ -25,8 +25,8 @@ const form = reactive({
 const rules = {
   realName: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   phone: [
-    { required: true, message: '请输入手机号', trigger: 'blur' },
-    { pattern: /^1\d{10}$/, message: '手机号格式不正确', trigger: 'blur' }
+    { required: true, message: '请输入登录手机号', trigger: 'blur' },
+    { pattern: /^1\d{10}$/, message: '登录手机号格式不正确', trigger: 'blur' }
   ],
   idCard: [{ pattern: /^\d{17}[\dXx]$/, message: '身份证号为 18 位', trigger: 'blur' }],
   password: [
@@ -73,7 +73,7 @@ async function submit() {
 <template>
   <AuthShell
     title="创建患者账号"
-    description="注册后可在手机上完成挂号、查看处方与在线缴费；手机号将作为登录账号。"
+    description="注册后可在手机上完成挂号、查看处方与在线缴费；登录手机号将作为账号。"
   >
     <el-form
       ref="formRef"
@@ -86,7 +86,7 @@ async function submit() {
       <el-form-item label="姓名" prop="realName">
         <el-input v-model="form.realName" size="large" placeholder="请输入真实姓名" autocomplete="name" />
       </el-form-item>
-      <el-form-item label="手机号" prop="phone">
+      <el-form-item label="登录手机号" prop="phone">
         <el-input
           v-model="form.phone"
           size="large"

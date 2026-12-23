@@ -60,7 +60,7 @@ class SqlEncodingIntegrityTest {
         assertTrue(m33.contains("customized"));
         String m34 = decodeStrictUtf8(Path.of("sql", "m34_fee_integrity_and_demo_expansion.sql"));
         assertTrue(m34.contains("M34_FEE_AND_DEMO_EXPANSION"));
-        assertTrue(m34.contains("SET @m34_anchor_date = DATE('2025-01-01')"));
+        assertTrue(m34.contains("SET @m34_anchor_date = DATE_SUB(CURDATE(),INTERVAL 1 DAY)"));
         String m35 = decodeStrictUtf8(Path.of("sql", "m35_prescription_exam_integrity.sql"));
         assertTrue(m35.contains("M35_PRESCRIPTION_EXAM_INTEGRITY"));
         assertTrue(m35.contains("result_unit"));

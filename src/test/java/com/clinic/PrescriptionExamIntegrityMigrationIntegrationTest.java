@@ -41,6 +41,10 @@ class PrescriptionExamIntegrityMigrationIntegrationTest {
         insertItem(paidId, "24.60");
         insertCharge("C35P" + suffix, patientId, regId, paidId,
                 "31.20", "6.60", "24.60", 2);
+        Long emptyId = insertPrescription("M35E" + suffix, regId, patientId, doctorId,
+                "24.60", 1);
+        insertCharge("C35E" + suffix, patientId, regId, emptyId,
+                "24.60", "0.00", "24.60", 1);
 
         applyM35();
 
@@ -59,6 +63,10 @@ class PrescriptionExamIntegrityMigrationIntegrationTest {
                 "SELECT total_amount FROM prescription WHERE id=?", BigDecimal.class, paidId));
         assertMoney("31.20", jdbc.queryForObject(
                 "SELECT amount FROM charge WHERE pres_id=? AND pay_status=2", BigDecimal.class, paidId));
+        assertMoney("0.00", jdbc.queryForObject(
+                "SELECT total_amount FROM prescription WHERE id=?", BigDecimal.class, emptyId));
+        assertMoney("0.00", jdbc.queryForObject(
+                "SELECT amount FROM charge WHERE pres_id=? AND pay_status=1", BigDecimal.class, emptyId));
     }
 
     private Long insertPrescription(String presNo, Long regId, Long patientId, Long doctorId,

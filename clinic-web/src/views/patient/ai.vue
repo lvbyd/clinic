@@ -1,16 +1,20 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { usePatientStore } from '../../store/patient'
 import { aiApi, streamAiChat } from '../../api/ai'
 import { extractDepartmentRecommendations, renderSafeMarkdown } from '../../utils/safeMarkdown'
 import bubuAvatar from '../../assets/illustrations/bubu-doctor-avatar.jpg'
 
 const router = useRouter()
 const route = useRoute()
+const patientStore = usePatientStore()
 const healthState = ref('loading')
 const health = ref(null)
 const conversations = ref([])
+const historyLoading = ref(false)
+const historyError = ref(false)
 const currentConversationId = ref(null)
 const messages = ref([])
 const input = ref('')
@@ -19,6 +23,7 @@ const historyOpen = ref(false)
 const messageScroll = ref()
 let abortController = null
 let conversationSelectionVersion = 0
+let historyRequestVersion = 0
 
 const quickQuestions = [
   '解读我最近的检查报告',
@@ -44,7 +49,7 @@ const statusCopy = computed(() => {
 })
 
 function patientParams() {
-  const id = Number(localStorage.getItem('clinic_selected_patient'))
+  const id = Number(patientStore.selectedPatientId || localStorage.getItem('clinic_selected_patient'))
   return id ? { patientId: id } : {}
 }
 
@@ -59,11 +64,22 @@ async function loadHealth() {
 }
 
 async function loadConversations() {
+  const patientId = Number(patientStore.selectedPatientId || localStorage.getItem('clinic_selected_patient')) || null
+  const requestVersion = ++historyRequestVersion
+  historyLoading.value = true
   try {
-    const data = await aiApi.conversations({ page: 1, size: 50, ...patientParams() })
+    const data = await aiApi.conversations({ page: 1, size: 50, ...(patientId ? { patientId } : {}) })
+    if (requestVersion !== historyRequestVersion) return null
     conversations.value = data?.records || []
-  } catch {
-    conversations.value = []
+    historyError.value = false
+    return patientId
+  } catch (error) {
+    if (requestVersion !== historyRequestVersion) return null
+    historyError.value = true
+    ElMessage.error(error?.message || '历史会话加载失败，请重试')
+    return null
+  } finally {
+    if (requestVersion === historyRequestVersion) historyLoading.value = false
   }
 }
 
@@ -103,8 +119,9 @@ async function selectConversation(item, { updateRoute = true } = {}) {
   const conversationId = Number(item.id)
   if (!Number.isSafeInteger(conversationId) || conversationId <= 0) return
   const selectionVersion = ++conversationSelectionVersion
+  const patientId = Number(patientStore.selectedPatientId || localStorage.getItem('clinic_selected_patient')) || null
   try {
-    const data = await aiApi.messages(conversationId, patientParams())
+    const data = await aiApi.messages(conversationId, patientId ? { patientId } : {})
     if (selectionVersion !== conversationSelectionVersion) return
     currentConversationId.value = conversationId
     messages.value = (data?.messages || [])
@@ -128,7 +145,7 @@ async function selectConversation(item, { updateRoute = true } = {}) {
     await scrollToBottom()
   } catch {
     if (selectionVersion === conversationSelectionVersion) {
-      newConversation({ updateRoute: true })
+      ElMessage.error('历史会话打开失败，请重试或从历史列表重新打开')
     }
   }
 }
@@ -144,6 +161,11 @@ async function syncConversationFromRoute() {
   if (currentConversationId.value === sessionId && messages.value.length) return
   const item = conversations.value.find(conversation => Number(conversation.id) === sessionId)
   await selectConversation(item || { id: sessionId }, { updateRoute: false })
+}
+
+async function retryHistory() {
+  await loadConversations()
+  if (sessionIdFromRoute()) await syncConversationFromRoute()
 }
 
 async function deleteConversation(item) {
@@ -190,6 +212,7 @@ async function sendMessage(question = '') {
   }
   messages.value.push(userMessage, assistant)
   const currentAssistant = messages.value[messages.value.length - 1]
+  const selectionVersion = conversationSelectionVersion
   const controller = new AbortController()
   streaming.value = true
   abortController = controller
@@ -199,8 +222,10 @@ async function sendMessage(question = '') {
     await streamAiChat({
       message: text,
       conversationId: currentConversationId.value,
+      patientId: Number(patientStore.selectedPatientId || localStorage.getItem('clinic_selected_patient')) || null,
       signal: controller.signal,
       onEvent(event, data) {
+        if (selectionVersion !== conversationSelectionVersion) return
         if (event === 'conversationId') {
           const previous = currentConversationId.value
           currentConversationId.value = Number(data?.conversationId) || null
@@ -228,6 +253,7 @@ async function sendMessage(question = '') {
       }
     })
   } catch (error) {
+    if (selectionVersion !== conversationSelectionVersion) return
     if (error?.name === 'AbortError') {
       currentAssistant.stopped = true
     } else {
@@ -273,6 +299,12 @@ function openDepartment(name) {
 
 watch(() => route.query.sessionId, () => {
   if (configured.value) syncConversationFromRoute()
+})
+
+watch(() => patientStore.selectedPatientId, async () => {
+  newConversation({ updateRoute: false })
+  await loadConversations()
+  if (configured.value) await syncConversationFromRoute()
 })
 
 onMounted(async () => {
@@ -329,7 +361,11 @@ onBeforeUnmount(() => {
           <strong>历史会话</strong>
           <button type="button" @click="newConversation">＋ 新建</button>
         </div>
-        <div v-if="conversations.length" class="history-list">
+        <div v-if="historyError" class="history-empty history-error">
+          <strong>历史会话加载失败</strong>
+          <button type="button" :disabled="historyLoading" @click="retryHistory">{{ historyLoading ? '正在重试…' : '重试' }}</button>
+        </div>
+        <div v-else-if="conversations.length" class="history-list">
           <div
             v-for="item in conversations"
             :key="item.id"
@@ -481,7 +517,11 @@ onBeforeUnmount(() => {
         <button type="button" class="drawer-new" @click="newConversation">
           ＋ 新建会话
         </button>
-        <div v-if="conversations.length" class="history-list">
+        <div v-if="historyError" class="history-empty history-error">
+          <strong>历史会话加载失败</strong>
+          <button type="button" :disabled="historyLoading" @click="retryHistory">{{ historyLoading ? '正在重试…' : '重试' }}</button>
+        </div>
+        <div v-else-if="conversations.length" class="history-list">
           <div
             v-for="item in conversations"
             :key="item.id"

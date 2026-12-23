@@ -37,6 +37,17 @@ WHERE EXISTS (
     WHERE rp.role_id=r.id AND rp.customized=1
 );
 
+-- m33 首次发布前，系统管理页的角色调整均写入审计日志。
+-- 按操作事件标记角色级 customized，覆盖“保存为空集”而无关联行可标记的情况。
+UPDATE sys_role r
+JOIN operation_audit_log a
+  ON a.module_code='SYSTEM'
+ AND a.action_code='ROLE_PERMISSION_UPDATE'
+ AND a.biz_type='SYS_ROLE'
+ AND (a.biz_id=r.id OR a.biz_no=r.role_code)
+SET r.customized=1
+WHERE r.customized=0;
+
 DROP TEMPORARY TABLE IF EXISTS m33_role_permission_seed;
 CREATE TEMPORARY TABLE m33_role_permission_seed (
     role_code VARCHAR(64) NOT NULL,
@@ -93,6 +104,101 @@ SELECT DISTINCT s.perm_code,s.perm_code,
        CASE WHEN s.perm_code LIKE 'menu:%' THEN 1 ELSE 2 END,
        1,'m33',0
 FROM m33_role_permission_seed s;
+
+UPDATE sys_permission p
+JOIN m33_role_permission_seed s ON s.perm_code=p.perm_code
+SET p.perm_name=CASE p.perm_code
+        WHEN 'menu:dashboard' THEN '工作台'
+        WHEN 'menu:registration' THEN '挂号管理'
+        WHEN 'menu:schedule' THEN '排班管理'
+        WHEN 'menu:report' THEN '统计报表'
+        WHEN 'menu:audit' THEN '审计日志'
+        WHEN 'menu:hospital' THEN '医院信息'
+        WHEN 'menu:department' THEN '科室管理'
+        WHEN 'menu:employee' THEN '职工管理'
+        WHEN 'menu:medicine' THEN '药品管理'
+        WHEN 'menu:patient' THEN '患者管理'
+        WHEN 'menu:system' THEN '系统管理'
+        WHEN 'menu:clinic' THEN '门诊接诊'
+        WHEN 'menu:dispense' THEN '药房发药'
+        WHEN 'menu:stock' THEN '库存管理'
+        WHEN 'menu:exam' THEN '检查工作台'
+        WHEN 'menu:charge' THEN '收费管理'
+        WHEN 'menu:patient-home' THEN '患者首页'
+        WHEN 'menu:patient-booking' THEN '预约挂号'
+        WHEN 'menu:patient-appointments' THEN '我的挂号'
+        WHEN 'menu:patient-prescriptions' THEN '处方缴费'
+        WHEN 'menu:patient-slips' THEN '缴费记录'
+        WHEN 'menu:patient-exams' THEN '检查报告'
+        WHEN 'menu:patient-records' THEN '病历档案'
+        WHEN 'menu:patient-hospital' THEN '医院信息'
+        WHEN 'menu:patient-profile' THEN '个人资料'
+        WHEN 'basic:view' THEN '查看基础档案'
+        WHEN 'basic:add' THEN '新增基础档案'
+        WHEN 'basic:edit' THEN '编辑基础档案'
+        WHEN 'basic:delete' THEN '删除基础档案'
+        WHEN 'schedule:view' THEN '查看排班'
+        WHEN 'schedule:add' THEN '新增排班'
+        WHEN 'schedule:edit' THEN '编辑排班'
+        WHEN 'schedule:delete' THEN '删除排班'
+        WHEN 'reg:view' THEN '查看挂号'
+        WHEN 'reg:add' THEN '新增挂号'
+        WHEN 'reg:cancel' THEN '退号'
+        WHEN 'clinic:view' THEN '查看接诊'
+        WHEN 'clinic:prescribe' THEN '接诊开方'
+        WHEN 'pharmacy:view' THEN '查看发药'
+        WHEN 'pharmacy:dispense' THEN '发药'
+        WHEN 'stock:view' THEN '查看库存'
+        WHEN 'stock:edit' THEN '编辑库存'
+        WHEN 'dispense:trace' THEN '批次追溯'
+        WHEN 'charge:view' THEN '查看收费'
+        WHEN 'charge:add' THEN '收费'
+        WHEN 'charge:refund' THEN '退费'
+        WHEN 'payment:view' THEN '查看支付流水'
+        WHEN 'report:view' THEN '查看报表'
+        WHEN 'system:view' THEN '查看系统管理'
+        WHEN 'system:edit' THEN '编辑系统管理'
+        WHEN 'audit:view' THEN '查看审计'
+        WHEN 'hospital:view' THEN '查看医院信息'
+        WHEN 'hospital:edit' THEN '编辑医院信息'
+        WHEN 'patient:self' THEN '患者自助'
+        WHEN 'exam:view' THEN '查看检查'
+        WHEN 'exam:order' THEN '开检查单'
+        WHEN 'exam:execute' THEN '执行检查'
+        WHEN 'exam:report' THEN '出具检查报告'
+        WHEN 'record:view' THEN '查看病历'
+        WHEN 'record:edit' THEN '编辑病历'
+        ELSE p.perm_name
+    END,
+    p.path=CASE p.perm_code
+        WHEN 'menu:dashboard' THEN '/dashboard'
+        WHEN 'menu:registration' THEN '/registration'
+        WHEN 'menu:schedule' THEN '/schedule'
+        WHEN 'menu:report' THEN '/report'
+        WHEN 'menu:audit' THEN '/audit'
+        WHEN 'menu:hospital' THEN '/hospital'
+        WHEN 'menu:department' THEN '/basic/department'
+        WHEN 'menu:employee' THEN '/basic/employee'
+        WHEN 'menu:medicine' THEN '/basic/medicine'
+        WHEN 'menu:patient' THEN '/basic/patient'
+        WHEN 'menu:system' THEN '/system'
+        WHEN 'menu:clinic' THEN '/clinic/queue'
+        WHEN 'menu:dispense' THEN '/pharmacy/dispense'
+        WHEN 'menu:stock' THEN '/pharmacy/stock'
+        WHEN 'menu:exam' THEN '/exam/workbench'
+        WHEN 'menu:charge' THEN '/charge'
+        WHEN 'menu:patient-home' THEN '/patient/home'
+        WHEN 'menu:patient-booking' THEN '/patient/booking'
+        WHEN 'menu:patient-appointments' THEN '/patient/appointments'
+        WHEN 'menu:patient-prescriptions' THEN '/patient/prescriptions'
+        WHEN 'menu:patient-slips' THEN '/patient/slips'
+        WHEN 'menu:patient-exams' THEN '/patient/exams'
+        WHEN 'menu:patient-records' THEN '/patient/records'
+        WHEN 'menu:patient-hospital' THEN '/patient/hospital'
+        WHEN 'menu:patient-profile' THEN '/patient/profile'
+        ELSE p.path
+    END,
+    p.status=1,p.deleted=0,p.update_time=NOW();
 
 UPDATE sys_permission p
 JOIN m33_role_permission_seed s ON s.perm_code=p.perm_code

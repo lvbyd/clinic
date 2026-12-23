@@ -59,12 +59,13 @@ CREATE TEMPORARY TABLE m35_prescription_totals (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 INSERT INTO m35_prescription_totals(pres_id,total_amount)
-SELECT pi.pres_id,
-       ROUND(SUM(COALESCE(pi.unit_price,0)*COALESCE(pi.quantity,0)),2)
-FROM prescription_item pi
-JOIN prescription p ON p.id=pi.pres_id AND p.deleted=0 AND p.status=1
-WHERE pi.deleted=0
-GROUP BY pi.pres_id;
+SELECT p.id,
+       ROUND(COALESCE(SUM(CASE WHEN pi.deleted=0
+           THEN COALESCE(pi.unit_price,0)*COALESCE(pi.quantity,0) ELSE 0 END),0),2)
+FROM prescription p
+LEFT JOIN prescription_item pi ON pi.pres_id=p.id
+WHERE p.deleted=0 AND p.status=1
+GROUP BY p.id;
 
 UPDATE prescription_item pi
 JOIN m35_prescription_totals total ON total.pres_id=pi.pres_id

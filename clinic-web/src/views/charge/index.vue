@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
           :fetch="fetchPending"
           :initial-query="{ kind: route.query.kind, sort: pendingSort }"
           :show-status="false"
-          keyword-placeholder="单号 / 患者姓名 / 手机号"
+          keyword-placeholder="单号 / 患者姓名 / 就诊人联系电话"
           empty-title="暂无待收费项目"
           empty-description="挂号费、处方费或检查费生成后，会按创建时间统一排序显示在这里。"
         >
@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
                 <template #default="{ row }">
                   <div class="primary-cell">
                     <strong>{{ row.patientName }}</strong>
-                    <span>{{ row.patientPhone || '无手机号' }}</span>
+                    <span>就诊人联系电话 {{ row.patientPhone || '未填写' }}</span>
                   </div>
                   <small>{{ row.reason || '未填写申请原因' }}</small>
                 </template>

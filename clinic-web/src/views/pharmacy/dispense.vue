@@ -203,7 +203,7 @@ onBeforeUnmount(() => {
             <span>{{ detail.allergyHistory }}</span>
           </div>
           <p class="secondary-meta">
-            {{ detail.presNo }} · {{ detail.patientPhone || '无手机号' }} · {{ detail.advice || '无医嘱' }}
+            {{ detail.presNo }} · 就诊人联系电话 {{ detail.patientPhone || '未填写' }} · {{ detail.advice || '无医嘱' }}
           </p>
         </section>
 
