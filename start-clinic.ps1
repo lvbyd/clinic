@@ -36,7 +36,8 @@ $migrations = @(
     "m34_fee_integrity_and_demo_expansion.sql",
     "m35_prescription_exam_integrity.sql",
     "m36_patient_portal_consistency.sql",
-    "m37_hospital_demo_identity.sql"
+    "m37_hospital_demo_identity.sql",
+    "m38_hospital_name.sql"
 )
 
 $previousMysqlPassword = $env:MYSQL_PWD

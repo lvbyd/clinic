@@ -248,7 +248,6 @@ onBeforeUnmount(() => {
 
         <div class="footer-bottom">
           <span>© {{ new Date().getFullYear() }} {{ hospitalName }} 版权所有</span>
-          <span>备案号：待填写</span>
         </div>
       </div>
     </footer>

@@ -44,9 +44,9 @@ docker compose ps
 
 首次创建空数据卷时，MySQL 会严格按以下顺序执行现有迁移：
 
-`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28` → `m29` → `m30_admin_user_provisioning` → `m30_schedule_allday` → `m31_account_unique_keys` → `m32_medicine_seed_expansion` → `m33_role_permission_self_heal` → `m34_fee_integrity_and_demo_expansion` → `m35_prescription_exam_integrity` → `m36_patient_portal_consistency` → `m37_hospital_demo_identity`
+`m1` → `m2` → … → `m16` → `m19` → `m20` → `m21` → `m22` → `m23` → `m24` → `m25` → `m26` → `m27` → `m28` → `m29` → `m30_admin_user_provisioning` → `m30_schedule_allday` → `m31_account_unique_keys` → `m32_medicine_seed_expansion` → `m33_role_permission_self_heal` → `m34_fee_integrity_and_demo_expansion` → `m35_prescription_exam_integrity` → `m36_patient_portal_consistency` → `m37_hospital_demo_identity` → `m38_hospital_name`
 
-其中 `m17`、`m18` 在当前仓库不存在；两个 `m30` 脚本相互独立，按 `m30_admin_user_provisioning` → `m30_schedule_allday` 顺序执行即可。`m30_*` 命名已冻结，不再新增 `m30` 前缀脚本，后续迁移从 `m31` 起命名。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`38` 数字前缀排序，且必须与 `start-clinic.ps1`、下方「初始化顺序」完全一致；不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
+其中 `m17`、`m18` 在当前仓库不存在；两个 `m30` 脚本相互独立，按 `m30_admin_user_provisioning` → `m30_schedule_allday` 顺序执行即可。`m30_*` 命名已冻结，不再新增 `m30` 前缀脚本，后续迁移从 `m31` 起命名。挂载到 `docker-entrypoint-initdb.d` 的文件以 `01`–`39` 数字前缀排序，且必须与 `start-clinic.ps1`、下方「初始化顺序」完全一致；不能改成直接挂载整个 `sql` 目录，否则会按字典序执行 `m10` 早于 `m2`。
 
 中文导入链路固定为 UTF-8：`deploy/mysql/utf8mb4.cnf` 为容器内 `mysql` 客户端设置 `utf8mb4`，Compose 为 `mysqld` 设置 `utf8mb4`、`utf8mb4_general_ci` 并关闭客户端字符集协商；后端 JDBC 使用 `characterEncoding=UTF-8&connectionCollation=utf8mb4_general_ci`；`sql/*.sql` 均以无 BOM 的 UTF-8 保存。空库初始化时官方 MySQL entrypoint 会按 UTF-8 依次导入这些文件。
 
@@ -142,9 +142,9 @@ docker compose ps
 - `m31_account_unique_keys.sql`：清理历史重复手机号与重复职工绑定后，为 `sys_user.phone`、`employee.user_id` 增加唯一索引，作为并发建号的数据库兜底。
 - 以上四个脚本均可重复执行；幂等验证覆盖 `m29`、`m30_admin_user_provisioning`、`m30_schedule_allday`、`m31_account_unique_keys` 连续重复执行后全表无变化。
 
-#### 5.8 当前版本升级：权限自愈、药品与演示数据、计价、检验单位和门户资料（m32 → m33 → m34 → m35 → m36 → m37）
+#### 5.8 当前版本升级：权限自愈、药品与演示数据、计价、检验单位和门户资料（m32 → m33 → m34 → m35 → m36 → m37 → m38）
 
-新后端会读取 `medicine.manufacturer`、`medicine.prescription_type`、`sys_role.customized` 和 `exam_item.result_unit`。已部署服务器升级时必须先停止 `backend`/`web`，按 `m32 → m33 → m34 → m35 → m36 → m37` 顺序执行，再重建并启动容器。涉及字段变更的脚本漏跑时，后端会因缺列报错。
+新后端会读取 `medicine.manufacturer`、`medicine.prescription_type`、`sys_role.customized` 和 `exam_item.result_unit`。已部署服务器升级时必须先停止 `backend`/`web`，按 `m32 → m33 → m34 → m35 → m36 → m37 → m38` 顺序执行，再重建并启动容器。涉及字段变更的脚本漏跑时，后端会因缺列报错。
 
 ```bash
 cd /path/to/clinic
@@ -155,6 +155,7 @@ docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --def
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m35_prescription_exam_integrity.sql
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m36_patient_portal_consistency.sql
 docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m37_hospital_demo_identity.sql
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --default-character-set=utf8mb4 -uroot clinic' < sql/m38_hospital_name.sql
 docker compose stop mysql
 docker compose build web
 docker compose build backend
@@ -169,7 +170,8 @@ docker compose ps
 - `m35_prescription_exam_integrity.sql` 必须在 m34 后执行：打通 `exam_item.result_unit` 并回填已知检验结果单位；仅纠正未缴处方及未支付收费单，处方金额统一为明细单价快照×数量，已支付/已退款历史不变。`m32` 至 `m35` 均可重复执行。
 - `m36_patient_portal_consistency.sql` 必须在 m35 后执行，校正患者数字账号的登录手机号，修复遗留 registrar 悬空角色并清理电子就诊卡消息链接。就诊人联系电话继续由 patient.phone 保存。
 - `m37_hospital_demo_identity.sql` 在 m36 后执行，仅替换默认演示机构名称、地址和电话的占位组合，保留后台已维护的机构资料。
-- 跨版本升级必须重跑本节列出的原地修订迁移。即使服务器已经执行过旧版 `m33` 或 `m34`，也要按 `m32 → m33 → m34 → m35 → m36 → m37` 顺序再次执行，才能回填审计日志中的空权限角色并将演示批次滚动到当前近 30 天。升级前先停止 backend/web，执行完全部脚本后再重建启动。
+- `m38_hospital_name.sql` 在 m37 后执行，将默认演示机构信息统一更正为虚构的「阳光社区卫生服务中心」及对应地址、咨询电话与演示说明；兼容替换 `m10` 占位行和旧版 `m37` 预设行，保留后台已维护的机构资料。已部署服务器升级时需手动执行该脚本，执行后门户显示「阳光社区卫生服务中心」。
+- 跨版本升级必须重跑本节列出的原地修订迁移。即使服务器已经执行过旧版 `m33` 或 `m34`，也要按 `m32 → m33 → m34 → m35 → m36 → m37 → m38` 顺序再次执行，才能回填审计日志中的空权限角色、将演示批次滚动到当前近 30 天并更正门户医院名称。升级前先停止 backend/web，执行完全部脚本后再重建启动。
 
 仓库根 `.dockerignore` 不再排除 `clinic-web`；后端 `Dockerfile` 只精确 `COPY pom.xml` 和 `src`，因此不会把前端源码带入后端构建阶段。前端使用自己的 `clinic-web/.dockerignore`。
 
@@ -328,7 +330,7 @@ java -jar target\clinic-1.0.0.jar
 ## 数据库
 
 - 当前共 37 张表，包含 M16 的完成就诊留痕表；不创建 AI 表。
-- 初始化顺序（与 `docker-compose.yml`、`start-clinic.ps1` 次序一致）：`sql/m1_schema.sql`、`sql/m2_schema.sql`、`sql/m3_schema.sql`、`sql/m4_schema.sql`、`sql/m5_schema.sql`、`sql/m6_schema.sql`、`sql/m7_patient_schema.sql`、`sql/m8_operations_schema.sql`、`sql/m9_refund_review_schema.sql`、`sql/m10_hospital_content_schema.sql`、`sql/m11_schema.sql`、`sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`、`sql/m29_doctor_accounts.sql`、`sql/m30_admin_user_provisioning.sql`、`sql/m30_schedule_allday.sql`、`sql/m31_account_unique_keys.sql`、`sql/m32_medicine_seed_expansion.sql`、`sql/m33_role_permission_self_heal.sql`、`sql/m34_fee_integrity_and_demo_expansion.sql`、`sql/m35_prescription_exam_integrity.sql`、`sql/m36_patient_portal_consistency.sql`、`sql/m37_hospital_demo_identity.sql`。
+- 初始化顺序（与 `docker-compose.yml`、`start-clinic.ps1` 次序一致）：`sql/m1_schema.sql`、`sql/m2_schema.sql`、`sql/m3_schema.sql`、`sql/m4_schema.sql`、`sql/m5_schema.sql`、`sql/m6_schema.sql`、`sql/m7_patient_schema.sql`、`sql/m8_operations_schema.sql`、`sql/m9_refund_review_schema.sql`、`sql/m10_hospital_content_schema.sql`、`sql/m11_schema.sql`、`sql/m12_seed_enrich.sql`、`sql/m13_huayitong.sql`、`sql/m14_fix.sql`、`sql/m15_ai.sql`、`sql/m16_visit_decoupling.sql`、`sql/m19_role_permissions.sql`、`sql/m20_review_fixes.sql`、`sql/m21_appointment_validity.sql`、`sql/m22_p2_integrity.sql`、`sql/m23_seed_departments_doctors.sql`、`sql/m24_merge_registrar_cashier.sql`、`sql/m25_payment_policy_and_accounts.sql`、`sql/m26_seed_portal_articles.sql`、`sql/m27_article_covers.sql`、`sql/m28_mojibake_fix.sql`、`sql/m29_doctor_accounts.sql`、`sql/m30_admin_user_provisioning.sql`、`sql/m30_schedule_allday.sql`、`sql/m31_account_unique_keys.sql`、`sql/m32_medicine_seed_expansion.sql`、`sql/m33_role_permission_self_heal.sql`、`sql/m34_fee_integrity_and_demo_expansion.sql`、`sql/m35_prescription_exam_integrity.sql`、`sql/m36_patient_portal_consistency.sql`、`sql/m37_hospital_demo_identity.sql`、`sql/m38_hospital_name.sql`。
 - `m11_schema.sql` 包含权限、病历、检查、支付流水、发药明细、历史回填与相对日期演示数据。
 - `m12_seed_enrich.sql` 可重复执行，扩充科室、12 名医生、27 个检查项目；基础数据使用只补缺写入，排班种子只负责 `D001–D012` 并用审计标记只补一次，不覆盖人工修改或复活已删除记录。
 - `m13_huayitong.sql` 可重复执行，增加就诊人、候诊、消息、预约、评价、症状自查、自助开单、在线复诊和健康档案所需数据。

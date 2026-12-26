@@ -29,13 +29,13 @@ onMounted(() => {
 
 const demoAccounts = [
   {
-    label: '患者演示',
+    label: '患者登录',
     meta: '在线挂号与缴费',
     username: '13900000001',
     password: '123456'
   },
   {
-    label: '医护演示',
+    label: '医护登录',
     meta: '院内工作台',
     username: 'admin',
     password: '123456'
@@ -198,7 +198,7 @@ async function submitReset() {
 
     <template v-if="demoMode" #demo>
       <details class="auth-demo">
-        <summary>演示账号与快捷选择</summary>
+        <summary>常用账号与快捷选择</summary>
         <div class="auth-demo-choices">
           <button
             v-for="account in demoAccounts"

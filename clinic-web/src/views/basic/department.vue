@@ -75,7 +75,7 @@ async function remove(row) {
 <template>
   <TablePage ref="tableRef" title="科室管理" :fetch="fetchData" keyword-placeholder="科室名称 / 编码">
     <template #toolbar>
-      <el-alert type="info" :closable="false" title="本列表包含全部科室，门户展示启用且开放挂号的临床科室（演示数据 20 个）。" />
+      <el-alert type="info" :closable="false" title="本列表包含全部科室，门户展示启用且开放挂号的临床科室。" />
       <el-button v-permission="'basic:add'" type="primary" @click="openCreate">新增科室</el-button>
     </template>
 

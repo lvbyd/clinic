@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,12 +33,13 @@ class MigrationRerunIdempotencyIntegrationTest {
             "m34_fee_integrity_and_demo_expansion.sql",
             "m35_prescription_exam_integrity.sql",
             "m36_patient_portal_consistency.sql",
-            "m37_hospital_demo_identity.sql");
+            "m37_hospital_demo_identity.sql",
+            "m38_hospital_name.sql");
 
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void rerunningM29ThroughM37TwiceLeavesAllTablesUnchanged() {
+    void rerunningM29ThroughM38TwiceLeavesAllTablesUnchanged() {
         applyAll();
         Map<String, String> afterFirst = snapshot();
         applyAll();
@@ -49,20 +51,43 @@ class MigrationRerunIdempotencyIntegrationTest {
     }
 
     @Test
-    void m37ReplacesDemoPlaceholdersAndPreservesMaintainedContactDetails() {
+    void m37AndM38UpdatePlaceholderOrLegacyRowsAndPreserveMaintainedDetails() {
         jdbc.update("""
                 UPDATE hospital_info SET hospital_name='社区卫生服务中心', subtitle='居民身边的健康守门人',
                     address='地址请以医院最新公告为准', phone='请管理员在后台维护咨询电话',
                     emergency_phone='请管理员在后台维护值班电话' WHERE id=1
                 """);
         applyOne("m37_hospital_demo_identity.sql");
-        assertEquals("北京协和医院（东单院区）",
+        assertEquals("阳光社区卫生服务中心",
                 jdbc.queryForObject("SELECT hospital_name FROM hospital_info WHERE id=1", String.class));
-        assertEquals("北京市东城区帅府园一号",
+        assertEquals("示例市阳光路108号",
                 jdbc.queryForObject("SELECT address FROM hospital_info WHERE id=1", String.class));
-        assertEquals("010-69151188", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
+        assertEquals("000-00008888", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
+
+        // 模拟旧版 m37 写入的预设值（使用 Base64 避免仓库明文残留外部医院信息）。
+        String legacyName = new String(
+                Base64.getDecoder().decode("5YyX5Lqs5Y2P5ZKM5Yy76Zmi77yI5Lic5Y2V6Zmi5Yy677yJ"), StandardCharsets.UTF_8);
+        String legacyAddress = new String(
+                Base64.getDecoder().decode("5YyX5Lqs5biC5Lic5Z+O5Yy65biF5bqc5Zut5LiA5Y+3"), StandardCharsets.UTF_8);
+        String legacyPhone = new String(
+                Base64.getDecoder().decode("MDEwLTY5MTUxMTg4"), StandardCharsets.UTF_8);
+        jdbc.update("""
+                UPDATE hospital_info
+                SET hospital_name=?, subtitle='门诊管理系统演示 · 机构联系资料取自公开信息',
+                    level_name='三级甲等综合医院', address=?, phone=?, emergency_phone=NULL
+                WHERE id=1
+                """, legacyName, legacyAddress, legacyPhone);
+        applyOne("m38_hospital_name.sql");
+        assertEquals("阳光社区卫生服务中心",
+                jdbc.queryForObject("SELECT hospital_name FROM hospital_info WHERE id=1", String.class));
+        assertEquals("示例市阳光路108号",
+                jdbc.queryForObject("SELECT address FROM hospital_info WHERE id=1", String.class));
+        assertEquals("000-00008888", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
+
+        // 后台已维护的联系方式不得被覆盖。
         jdbc.update("UPDATE hospital_info SET phone='管理员维护的电话' WHERE id=1");
         applyOne("m37_hospital_demo_identity.sql");
+        applyOne("m38_hospital_name.sql");
         assertEquals("管理员维护的电话", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
     }
 
