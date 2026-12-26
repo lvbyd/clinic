@@ -132,13 +132,13 @@ SELECT 'M30_SCHEDULE_ALLDAY' AS stage, @m30_created_slots AS created_slots;
 
 -- 文案同步：医院基础信息改为全天开放（仅在内容不同于目标值时更新，重复执行不改 update_time）。
 UPDATE hospital_info
-SET service_hours = '周一至周日 00:00-24:00 全天开放（演示系统全天可挂号）',
+SET service_hours = '周一至周日 00:00-24:00 全天开放',
     registration_hours = '挂号与缴费时间：全天 00:00-24:00',
     update_time = NOW()
 WHERE deleted = 0
   AND (service_hours LIKE '%08:00%' OR service_hours IS NULL
        OR registration_hours LIKE '%08:00%' OR registration_hours IS NULL)
-  AND (NOT (service_hours <=> '周一至周日 00:00-24:00 全天开放（演示系统全天可挂号）')
+  AND (NOT (service_hours <=> '周一至周日 00:00-24:00 全天开放')
        OR NOT (registration_hours <=> '挂号与缴费时间：全天 00:00-24:00'));
 
 -- 门户公告「门诊服务时间提示」同步为全天可挂号，不新增文章。

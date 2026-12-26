@@ -49,7 +49,8 @@ class MigrationManifestConsistencyTest {
                 "m35_prescription_exam_integrity.sql",
                 "m36_patient_portal_consistency.sql",
                 "m37_hospital_demo_identity.sql",
-                "m38_hospital_name.sql")));
+                "m38_hospital_name.sql",
+                "m39_service_hours_wording.sql")));
 
         long m30Count = sqlFiles.stream().filter(name -> name.startsWith("m30_")).count();
         assertEquals(2, m30Count, "m30 命名已冻结，只允许 m30_admin_user_provisioning 与 m30_schedule_allday");
@@ -61,8 +62,9 @@ class MigrationManifestConsistencyTest {
                         "m35_prescription_exam_integrity.sql",
                         "m36_patient_portal_consistency.sql",
                         "m37_hospital_demo_identity.sql",
-                        "m38_hospital_name.sql"),
-                composeOrder.subList(composeOrder.size() - 10, composeOrder.size()));
+                        "m38_hospital_name.sql",
+                        "m39_service_hours_wording.sql"),
+                composeOrder.subList(composeOrder.size() - 11, composeOrder.size()));
     }
 
     private List<String> composeOrder() throws Exception {

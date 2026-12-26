@@ -305,7 +305,7 @@ public class SystemManageService {
         }
         if (!isStrongPassword(rawPassword) && !forcePasswordChange) {
             throw new BizException(ErrorCode.BIZ_ERROR,
-                    "初始密码需至少 8 位且同时包含字母和数字；演示豁免关闭时不允许弱口令");
+                    "初始密码需至少 8 位且同时包含字母和数字；当前不允许使用弱口令");
         }
 
         Integer requiredEmpType = ROLE_EMPLOYEE_TYPE.get(roleCode);

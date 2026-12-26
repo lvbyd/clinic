@@ -34,12 +34,13 @@ class MigrationRerunIdempotencyIntegrationTest {
             "m35_prescription_exam_integrity.sql",
             "m36_patient_portal_consistency.sql",
             "m37_hospital_demo_identity.sql",
-            "m38_hospital_name.sql");
+            "m38_hospital_name.sql",
+            "m39_service_hours_wording.sql");
 
     @Autowired JdbcTemplate jdbc;
 
     @Test
-    void rerunningM29ThroughM38TwiceLeavesAllTablesUnchanged() {
+    void rerunningM29ThroughM39TwiceLeavesAllTablesUnchanged() {
         applyAll();
         Map<String, String> afterFirst = snapshot();
         applyAll();
@@ -89,6 +90,23 @@ class MigrationRerunIdempotencyIntegrationTest {
         applyOne("m37_hospital_demo_identity.sql");
         applyOne("m38_hospital_name.sql");
         assertEquals("管理员维护的电话", jdbc.queryForObject("SELECT phone FROM hospital_info WHERE id=1", String.class));
+    }
+
+    @Test
+    void m39RemovesDemoWordingFromDefaultServiceHoursAndPreservesCustomHours() {
+        jdbc.update("""
+                UPDATE hospital_info
+                SET service_hours='周一至周日 00:00-24:00 全天开放（演示系统全天可挂号）'
+                WHERE id=1
+                """);
+        applyOne("m39_service_hours_wording.sql");
+        assertEquals("周一至周日 00:00-24:00 全天开放",
+                jdbc.queryForObject("SELECT service_hours FROM hospital_info WHERE id=1", String.class));
+
+        jdbc.update("UPDATE hospital_info SET service_hours='周一至周五 08:00-17:30' WHERE id=1");
+        applyOne("m39_service_hours_wording.sql");
+        assertEquals("周一至周五 08:00-17:30",
+                jdbc.queryForObject("SELECT service_hours FROM hospital_info WHERE id=1", String.class));
     }
 
     @Test

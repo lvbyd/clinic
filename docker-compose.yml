@@ -54,6 +54,7 @@ services:
       - ./sql/m36_patient_portal_consistency.sql:/docker-entrypoint-initdb.d/37_m36.sql:ro
       - ./sql/m37_hospital_demo_identity.sql:/docker-entrypoint-initdb.d/38_m37.sql:ro
       - ./sql/m38_hospital_name.sql:/docker-entrypoint-initdb.d/39_m38.sql:ro
+      - ./sql/m39_service_hours_wording.sql:/docker-entrypoint-initdb.d/40_m39.sql:ro
     expose:
       - "3306"
     healthcheck:
